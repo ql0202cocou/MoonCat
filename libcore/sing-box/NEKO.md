@@ -1,8 +1,8 @@
 # Neko patches on sing-box
 
 This directory is a vendored copy of upstream
-[SagerNet/sing-box](https://github.com/SagerNet/sing-box) **v1.14.8** plus the
-NekoBox patch set (`1.14.8-neko-1`). The patches originate from
+[SagerNet/sing-box](https://github.com/SagerNet/sing-box) **v1.14.9** plus the
+NekoBox patch set (`1.14.9-neko-1`). The patches originate from
 `MatsuriDayo/sing-box` (`aed32ee3066cdbc7d471e3e0415c5134088962df`,
 `1.12.19-neko-1`); upstream NekoBox is unmaintained, so this fork maintains and
 rebases the patches itself. When rebasing onto a newer upstream sing-box
@@ -18,7 +18,7 @@ Functional neko commits (on top of the 1.12.x upstream base):
 | `7cf44f37` | nekoutils: add selector callback | `nekoutils/callback.go`, group selector callback |
 | `721602a8` | dialer: add DoNotSelectInterface | dialer option to skip VPN interface selection. Regression tests (with the neko-2 entry points below): `common/dialer/default_neko_test.go` (fork-added, part of the patch artifact) builds a `DefaultDialer` with a network strategy but no network manager, so any of the four entry points taking the interface-selection path panics on the nil manager |
 | ~~`0bc13363`~~ | ~~temp fix gvisor close~~ | **removed 2026-08-28**: upstream sing-tun's `GVisor.Close()` already contains the same fix (`Attach(nil)` + `CleanupEndpoints().Abort()`), and the patch's `unsafe.Pointer` field punning no longer matches sing-tun's `GVisor` layout (extra fields), so the punned `stack` was always nil — dead code that would read a garbage pointer on the next layout change |
-| `d294d39b` | outbound/vless: disable flow when mux is enable | still unaddressed upstream as of 1.14.8 (`protocol/vless/outbound.go` unchanged in 1.14.7 and 1.14.8; 1.14.5 only passes `DomainResolver` to the TLS client and skips the TLS dialer when no TLS config is built; the flow / multiplex handling is unchanged) |
+| `d294d39b` | outbound/vless: disable flow when mux is enable | still unaddressed upstream as of 1.14.9 (`protocol/vless/outbound.go` unchanged in 1.14.7, 1.14.8 and 1.14.9; 1.14.5 only passes `DomainResolver` to the TLS client and skips the TLS dialer when no TLS config is built; the flow / multiplex handling is unchanged) |
 | `44169a9b` | fix needCacheFile | `box.go` creates the cache service only when `experimental.cache_file` is present and enabled; a Clash API configuration alone does not enable it. 1.14.1: upstream itself removed the `|| options.PlatformLogWriter != nil` clause from `needClashAPI` (clash mode separation); the patch now only removes it from `needCacheFile`. 1.14.2-neko-1: the same clause also moved into the condition that creates `trafficcontrol.Manager` + `clashmode.Manager`; libcore always passes `PlatformLogWriter`, so both were always created — one more tracker per connection plus retained closed-connection metadata, though the app only reads them with the Clash API on. The patch drops the clause there too (back to the 1.14.0 condition `needClashAPI \|\| needAPIService`); without a clash mode manager, `clash_mode` rule items simply never match, and the app never emits them. 1.14.3: upstream rewrote `New` / `Start` / `Close` around a lifecycle scope, but both patched conditions are unchanged lines and the hunks applied as they were. 1.14.4: `trafficcontrol.NewManager` lost its `outboundManager` argument on the line after the second patched condition, so that hunk was rejected and re-applied by hand; the condition itself is unchanged upstream. 1.14.5 / 1.14.6 move the outbound / DNS manager initialization and add rule-action validation further down in `New`; both patched conditions and their neighbours are unchanged and the hunks applied as they were. `box.go` is unchanged in 1.14.8. Pinned by `TestBoxInstanceOptionalServicesNeedExplicitConfig` in `libcore/box_test.go` (minimal config registers neither the cache service nor the traffic manager and leaves no `cache.db`; positive controls for `cache_file` / `clash_api`). Mutation check (repeated on 1.14.3): with either clause restored the other box tests still pass and only leave a `cache.db` in the working directory (the cache service then also restores the selector's stored choice on start); the new test fails on it |
 
 Accepted upstream behavior (no patch):
@@ -41,7 +41,8 @@ Accepted upstream behavior (no patch):
   `RejectAfterTime` after a long doze count as expired and trigger a new
   handshake) and its timers wait in `WaitActive` before firing instead of
   after. Neither closes a connection on `DevicePause`, so the conclusion
-  above stands. Re-checked on 1.14.8 (source): sing 46da6330808e does not
+  above stands. Re-checked on 1.14.9: sing, wireguard-go and
+  `transport/wireguard/` are the same as in 1.14.8. Re-checked on 1.14.8 (source): sing 46da6330808e does not
   touch `service/pause`, wireguard-go stays at afd160a056dc, and
   `transport/wireguard/` is unchanged. Re-checked on 1.14.7 (source): sing fdbcdfd4788f does not
   touch `service/pause`, wireguard-go stays at afd160a056dc, and
@@ -112,8 +113,8 @@ Accepted upstream behavior (no patch):
   `default_interface`, so it still takes the monitor path, and
   `dispatchInterfaceUpdateLocked` still sends `NetworkPause` when the
   default interface is nil. `noNetworkPauseManager` stays.
-  Re-checked on 1.14.8: `route/network.go` is unchanged and no new caller
-  of `NetworkPause` was added.
+  Re-checked on 1.14.8 and 1.14.9: `route/network.go` is unchanged and no new
+  caller of `NetworkPause` was added.
 - Idle connections of unreferenced outbounds and DNS servers (new in 1.14.3,
   `route/reference.go`, fd9a076d / 07130365). After start and on every
   URL-test-history or clash-mode update (a selector switch notifies the
@@ -154,7 +155,7 @@ Accepted upstream behavior (no patch):
   in libcore. Their member `dns-group-N` servers stay referenced through
   their DNS rules, and `dns-local` stays referenced as the default domain
   resolver. Kept as upstream. `route/reference.go` is unchanged in 1.14.6,
-  1.14.7 and 1.14.8.
+  1.14.7, 1.14.8 and 1.14.9.
 - REALITY client: fixed self-reported version.
   `common/tls/reality_client.go` `ClientHandshake` writes a constant client
   version into the REALITY session id (`SessionId[0..2] = 1, 8, 2`, i.e.
@@ -170,8 +171,9 @@ Accepted upstream behavior (no patch):
   `errRealityVerificationFailed` in `common/tls/client.go` with the same
   text, and `ClientHandshake` no longer closes the connection for it (the
   goroutine owns and closes it). The version bytes and key shares are
-  unchanged; the canary test reads both files. v1.14.8 changes neither
-  file nor uTLS (still v1.9.0-alpha.1); the canary passes unchanged.
+  unchanged; the canary test reads both files. v1.14.8 and v1.14.9
+  change neither file nor uTLS (still v1.9.0-alpha.1); the canary passes
+  unchanged.
   Measured on an emulator (2026-11-30, the vendored 1.14.6-neko-1 command
   line built from libcore's module graph, an Xray v26.11.9 server in a
   separate process; `experiments/core-probe/xray/vision` VT-11 plus ad-hoc
@@ -232,7 +234,7 @@ Additional patches maintained by this fork (not from MatsuriDayo):
 ### WireGuard `ClientBind` 重开与 Cookie 回复的同步
 
 `transport/wireguard/client_bind.go` 的 `Open` 与 `connect` 共用 `connAccess`，
-保证新一轮的 `done` 和 `bindCtx` 一起发布。上游 1.14.7 与 1.14.8 的 `Open` 仍未加锁（该文件两版均未改），补丁照旧。
+保证新一轮的 `done` 和 `bindCtx` 一起发布。上游 1.14.7 至 1.14.9 的 `Open` 仍未加锁（该文件三版均未改），补丁照旧。
 固定的 wireguard-go `afd160a056dc`（相对 `e4d85ef2ed38` 只改了 `StdNetBind` 的端口选择）
 在 `BindUpdate` 中持有 `net` 写锁，关闭旧 bind 并等待接收协程退出；普通数据和
 握手发送持有 `net` 读锁。但 `RoutineHandshake` 的 `SendHandshakeCookie`
@@ -257,14 +259,14 @@ The randomized fingerprint advertises X25519MLKEM768 and sends its key share in 
 ## Replayable patch artifact
 
 The whole patch set is materialized as a single replayable diff,
-`libcore/patches/sing-box-v1.14.8-neko-1.diff`: a clean clone of upstream tag
-v1.14.8 plus this file applied with `patch -p1` reproduces this directory
+`libcore/patches/sing-box-v1.14.9-neko-1.diff`: a clean clone of upstream tag
+v1.14.9 plus this file applied with `patch -p1` reproduces this directory
 exactly. Excluded from the artifact (and from the verification comparison):
 `.git`, the top-level `clients/` git submodule placeholders (not carried here;
 deleted from the upstream clone before diffing — `--exclude=clients` would also
 drop `docs/clients/`, which is compared like everything else), and this
 `NEKO.md` (a management document, not part of the patches). `check_versions`
-also pins the tag to upstream commit `b5576563db0e9cd475f2140d40c269e99dab0085`. Everything else is
+also pins the tag to upstream commit `45705f2fd5aaece9b64ee55802b5ec04e658c6a0`. Everything else is
 in the diff — modified upstream files, new files (`boxapi/`, `nekoutils/`, the
 fork's `*_test.go` additions) and the `go.mod`/`go.sum` divergence documented
 below. `./run lib check_versions` replays the artifact against a fresh clone
@@ -275,11 +277,11 @@ root):
 
 ```bash
 TMP=$(mktemp -d)
-git clone --depth 1 --branch v1.14.8 https://github.com/SagerNet/sing-box "$TMP/a"
+git clone --depth 1 --branch v1.14.9 https://github.com/SagerNet/sing-box "$TMP/a"
 rm -rf "$TMP/a/clients"
 cp -R libcore/sing-box "$TMP/b"
 (cd "$TMP" && command diff -ruN --exclude=.git --exclude=NEKO.md a b) \
-  > libcore/patches/sing-box-v1.14.8-neko-1.diff
+  > libcore/patches/sing-box-v1.14.9-neko-1.diff
 ```
 
 The `a`/`b` directory names are load-bearing: they keep the diff header paths
@@ -493,6 +495,47 @@ The same day the set gained the `route/network.go` patch for platform monitors
 that never report a default interface (see the table); the version was kept and
 the artifact regenerated in place again.
 
+The 1.14.8 → 1.14.9 rebase (2026-12-15) applied `1.14.8-neko-1` to a clean
+v1.14.9 clone (`45705f2f`) with `patch -p1 -N --batch`: no reject, offset or
+fuzz. Apart from `go.mod` / `go.sum`, upstream changed none of the patched
+files, so every "re-checked on 1.14.8" note in the tables above still holds.
+The `go.mod` / `go.sum` divergence was kept exactly as it was (this time the
+hunks were applied, not re-derived, and no other module was raised); only
+upstream's own bumps (`sing-quic`, `sing-tun`, `sing-usbip`) are new, and
+libcore's `go.mod` follows them.
+`1.14.9-neko-1` is the `1.14.8-neko-1` set; the artifact was renamed with it
+(`sing-box-v1.14.8-neko-1.diff` → `sing-box-v1.14.9-neko-1.diff`).
+libcore needed one source change: `adapter.PlatformInterface` gained
+`UnderAppStore()`, which returns false in `libcore/platform_box.go` (upstream
+uses it to reject `tun.loopback_address` in App Store builds).
+Upstream changes checked against the app:
+- External TUN descriptor (sing-tun 9920e8469dfc, `tun_linux.go`): with
+  `FileDescriptor` set, which is how libcore's `OpenInterface` passes the
+  `VpnService` descriptor, `tun.New` now queries `IFF_VNET_HDR` with
+  `TUNGETIFF` and sets the descriptor non-blocking, and fails when either call
+  fails; GSO follows the queried flag instead of `options.GSO`. `Close` now only
+  closes the file. Measured on API 28 and API 37.2 (16 KB pages) arm64
+  emulators with SELinux enforcing, VPN mode, gVisor and System stacks: the
+  tunnel opens, carries TCP, sniffed TLS and UDP over VLESS gRPC, Trojan HTTP/2,
+  Hysteria2 and TUIC nodes, closes and reopens. API 29 to 36 and real devices
+  were not measured.
+- Failed HTTP/2 and gRPC dials (61c43376, `transport/v2rayhttp/client.go`,
+  `transport/v2raygrpclite/`): the request pipe is closed on a failed round
+  trip or a non-200 status, which ends the goroutine that was left blocked on
+  it; `GunConn.Write` releases its buffer. libcore builds without `with_grpc`,
+  so the app's gRPC nodes use the lite client.
+- Sniffing (08d57c15, `common/sniff/`, `route/route.go`): UDP sniffing stops
+  after 16 buffered packets and uses one deadline for the whole sniff instead
+  of one per packet; overlapping QUIC CRYPTO fragments are merged in one pass;
+  a TLS ClientHello split across records asks for more data instead of failing.
+  The app enables the `sniff` action, so this applies to TUN and local inbounds.
+- sing-quic a512d1004402: a QUIC stream reset by the peer with code 0 is
+  now wrapped too (not as EOF), and the first write of a Hysteria /
+  Hysteria2 stream wraps its error. No protocol or value-set change.
+- TLS / REALITY server fixes (b56c8260), Clash API external UI extraction
+  (e001d60a), the remote API client, USB/IP and the Darwin route fixes are
+  outside what the app uses or libcore builds.
+
 ## go.mod divergence from upstream
 
 `check_versions` requires every module shared with `libcore/go.mod` to sit at
@@ -502,7 +545,7 @@ Since 2026-12-09, by maintainer decision ("update all dependencies", indirect
 ones included), every module this go.mod requires sits at its latest release,
 with two exceptions:
 
-- every `github.com/sagernet/*` module stays at the version upstream v1.14.8
+- every `github.com/sagernet/*` module stays at the version upstream v1.14.9
   pins. Newer versions of these forks belong to other sing-box branches (for
   example `quic-go v0.66.0-sing-box-mod.1`), and the patch set is only checked
   against the combination upstream ships
@@ -511,7 +554,7 @@ with two exceptions:
   (`cloud.google.com/go/compute/metadata`, reached through the SDK's tests).
   Only `service/ccm` uses it, which is outside libcore's build
 
-Against upstream v1.14.8's go.mod this gives: the `go` directive at `1.26.12`
+Against upstream v1.14.9's go.mod this gives: the `go` directive at `1.26.12`
 (upstream `1.26.0`; 1.26.12 has security fixes to `mime`, `mime/multipart` and
 `net/http`), 71 module versions raised, two indirect lines added by the newer
 versions (`github.com/kamstrup/intmap`, `github.com/pion/transport/v5`) and
