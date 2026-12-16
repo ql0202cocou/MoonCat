@@ -6,6 +6,8 @@ import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.serverDomain
+import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
+import io.nekohasekai.sagernet.fmt.supportsAddressRewrite
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.junit.Assert.assertEquals
@@ -25,6 +27,21 @@ class ForceResolveRewriteTest {
         ) = error("not used")
 
         fun rewrite(bean: AbstractBean, address: String) = rewriteAddress(bean, listOf(InetAddress.getByName(address)))
+    }
+
+    @Test
+    fun pluginEscapingAndLocalOptionsCannotInventTlsHost() {
+        fun canRewrite(opts: String, custom: String = "") = supportsAddressRewrite(ShadowsocksBean().apply {
+            plugin = "v2ray-plugin;$opts"
+            customOutboundJson = custom
+        })
+        assertEquals(false, canRewrite("""tls;path=/x\;host=ignored"""))
+        assertEquals(false, canRewrite("host=;tls;host=ignored"))
+        assertEquals(false, canRewrite("tls=0"))
+        assertEquals(true, canRewrite("""path=/x\;tls"""))
+        assertEquals(true, canRewrite("host=front.example.org;tls"))
+        assertEquals(false, canRewrite("tls;host=front.example.org", """{"plugin_opts":"tls"}"""))
+        assertEquals(false, canRewrite("tls", """{"domain_resolver":"dns-remote"}"""))
     }
 
     @Test

@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.fmt.ClashImportException
@@ -18,11 +19,16 @@ import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
 import io.nekohasekai.sagernet.fmt.ProfileRecord
 import io.nekohasekai.sagernet.fmt.buildConfig
 import io.nekohasekai.sagernet.fmt.selectorMemberUnchanged
+import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.testConfigSettings
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.HOST
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.hopping
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pinned
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.realm
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.ss
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
+import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import io.nekohasekai.sagernet.uitest.UiTestBase
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONObject
@@ -111,6 +117,246 @@ class SubscriptionUpdateTest : UiTestBase() {
         } finally {
             fixture.cleanup()
         }
+    }
+
+    private suspend fun SubscriptionUpdateFixture.selectWithTraffic(row: ProxyEntity) {
+        DataStore.selectedProxy = row.id
+        SagerDatabase.proxyDao.addTraffic(row.id, 123, 456, row.trafficEpoch)
+        SagerDatabase.proxyDao.updateStatus(row.id, 1, 80, null)
+        GroupRepository.updateGroup(GroupRepository.getGroup(groupId)!!.copy(frontProxy = row.id))
+    }
+
+    private suspend fun SubscriptionUpdateFixture.forceResolve() {
+        val group = GroupRepository.getGroup(groupId)!!
+        group.subscription!!.forceResolve = true
+        GroupRepository.updateGroup(group)
+    }
+
+    private suspend fun SubscriptionUpdateFixture.builtOutbound(row: ProxyEntity): JSONObject {
+        val group = GroupRepository.getGroup(groupId)!!
+        val main = ProfileRecord.of(row)
+        val source = MemoryConfigDataSource(listOf(group), listOf(row), emptyList())
+        val snap = ConfigSnapshot.collect(source, main, ConfigBuildMode.RUN)
+        val built = buildConfig(ConfigInput(ConfigBuildMode.RUN, main, testConfigSettings(), snap,
+            emptyMap(), FakeConfigPlatform()))
+        val outbounds = JSONObject(built.config).getJSONArray("outbounds")
+        return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
+            .single { it.optString("type") in listOf("hysteria2", "shadowsocks") }
+    }
+
+    @Test
+    fun generatedAddressCannotTakeAnExplicitTagDuringUpgrade() = jsonSubscription {
+        val unnamed = ss().apply { remove("tag") }
+        val named = ss("$HOST:443").put("server_port", 8443)
+        val first = ProfileRepository.createProfile(groupId, unnamed.singBoxOutbound().applyDefaultValues())
+        val selected = ProfileRepository.createProfile(groupId, named.singBoxOutbound().applyDefaultValues().apply {
+            customOutboundJson = """{"connect_timeout":"3s"}"""
+        })
+        selectWithTraffic(selected)
+        for (text in listOf("[$unnamed,$named]", "[$named,$unnamed]")) {
+            file.writeText(text)
+            val report = update()
+            assertEquals(0, report.added)
+            assertEquals(0, report.deleted)
+            val current = ProfileRepository.getProfile(DataStore.selectedProxy)!!
+            assertEquals(selected.id, current.id)
+            assertEquals(selected.id, GroupRepository.getGroup(groupId)!!.frontProxy)
+            assertEquals("$HOST:443", current.displayName())
+            assertEquals(8443, current.requireBean().serverPort)
+            assertEquals(123L, current.tx)
+            assertEquals(selected.requireBean().customOutboundJson, current.requireBean().customOutboundJson)
+            assertEquals(443, ProfileRepository.getProfile(first.id)!!.requireBean().serverPort)
+        }
+    }
+
+    @Test
+    fun insertingAnExplicitAddressTagDoesNotReplaceTheExistingUnnamedAccount() = jsonSubscription {
+        val a = ss().apply { remove("tag") }
+        val b = ss("$HOST:443").put("server_port", 8443)
+        file.writeText("[$a]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        selectWithTraffic(old)
+        file.writeText("[$a,$b]")
+        assertEquals(1, update().added)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(old.id, rows.first().id)
+        assertTrue(old.requireBean() == rows.first().requireBean())
+        assertEquals(123L, rows.first().tx)
+        assertEquals("$HOST:443", rows.last().displayName())
+        assertEquals(0L, rows.last().tx)
+    }
+
+    @Test
+    fun explicitNumberedTagCannotClaimAnExistingGeneratedSuffix() = jsonSubscription {
+        val a = ss().apply { remove("tag") }
+        val b = JSONObject(a.toString()).put("password", "other-test")
+        val c = ss("$HOST:443 (1)").put("server_port", 8443)
+        file.writeText("[$a,$b]")
+        update()
+        val selected = ProfileRepository.getProfilesByGroup(groupId).last()
+        selectWithTraffic(selected)
+        file.writeText("[$a,$b,$c]")
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(selected.id, rows[1].id)
+        assertTrue(rows[1].requireBean() == selected.requireBean())
+        assertEquals("$HOST:443 (1)", rows.last().displayName())
+        assertEquals(0L, rows.last().tx)
+    }
+
+    @Test
+    fun reorderedAnonymousAccountKeepsItsOwnResolverAndTraffic() = jsonSubscription {
+        forceResolve()
+        val a = ss().put("server", "localhost").apply { remove("tag") }
+        val b = JSONObject(a.toString()).put("password", "other-test")
+        val old = ProfileRepository.createProfile(groupId, a.parseShadowsocks().apply {
+            customOutboundJson = """{"domain_resolver":{"server":"dns-remote"}}"""
+        })
+        selectWithTraffic(old)
+        file.writeText("[$b,$a]")
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(old.id, rows.last().id)
+        assertEquals(123L, rows.last().tx)
+        assertEquals("localhost", rows.last().requireBean().serverAddress)
+        assertEquals(old.requireBean().customOutboundJson, rows.last().requireBean().customOutboundJson)
+        assertNotEquals("localhost", rows.first().requireBean().serverAddress)
+        assertTrue(rows.first().requireBean().customOutboundJson.isEmpty())
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun unnamedShadowsocksKeepsAccountsWhenReorderedInsertedOrRemoved() = jsonSubscription {
+        fun account(n: Int) = ss().put("password", "test-$n").apply { remove("tag") }
+        val a = account(1)
+        val b = account(2)
+        val c = account(3)
+        file.writeText("[$a,$b]")
+        update()
+        val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+        selectWithTraffic(first)
+        for (text in listOf("[$b,$a]", "[$c,$b,$a]", "[$a,$c]")) {
+            file.writeText(text)
+            update()
+            val current = ProfileRepository.getProfile(DataStore.selectedProxy)!!
+            assertEquals(first.id, current.id)
+            assertTrue(current.requireBean() == first.requireBean())
+            assertEquals(123L, current.tx)
+            assertEquals(80, current.ping)
+        }
+        assertNull(ProfileRepository.getProfile(second.id))
+        val remaining = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, remaining.size)
+        assertEquals(0L, remaining.last().tx)
+        assertTrue((remaining.last().requireBean() as ShadowsocksBean).password == c.getString("password"))
+    }
+
+    @Test
+    fun unnamedPinnedNodeKeepsIdentityWhenEnablingForceResolve() = jsonSubscription {
+        val node = pinned().put("server", "localhost").apply { remove("tag") }
+        val old = ProfileRepository.createProfile(groupId, node.singBoxOutbound().applyDefaultValues())
+        selectWithTraffic(old)
+        forceResolve()
+        file.writeText("[$node]")
+        assertEquals(0, update().deleted)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals(old.id, row.id)
+        assertEquals(old.id, DataStore.selectedProxy)
+        assertEquals(old.id, GroupRepository.getGroup(groupId)!!.frontProxy)
+        assertEquals(123L, row.tx)
+        assertEquals(0, row.status)
+        val raw = JSONObject((row.requireBean() as ConfigBean).config)
+        assertNotEquals("localhost", raw.getString("server"))
+        assertEquals("localhost", raw.getJSONObject("tls").getString("server_name"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun localAndInlineDomainResolversBothPreemptForcedLookup() = jsonSubscription {
+        forceResolve()
+        val resolver = JSONObject().put("server", "dns-remote")
+        val local = pinned("local").put("server", "localhost")
+        val inline = pinned("inline").put("server", "localhost").put("domain_resolver", resolver)
+        val normal = pinned("normal").put("server", "localhost").put("server_port", 8443)
+        val previous = ProfileRepository.createProfile(groupId, local.singBoxOutbound().applyDefaultValues().apply {
+            customOutboundJson = JSONObject().put("domain_resolver", resolver).toString()
+        })
+        file.writeText("[$local,$inline,$normal]")
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(previous.id, rows.first().id)
+        for (row in rows.take(2)) {
+            val out = builtOutbound(row)
+            assertEquals("localhost", out.getString("server"))
+            assertEquals("dns-remote", out.getJSONObject("domain_resolver").getString("server"))
+        }
+        assertNotEquals("localhost", builtOutbound(rows.last()).getString("server"))
+    }
+
+    @Test
+    fun taggedResolverFollowsUniquePinnedOutboundWhenRenamed() = jsonSubscription {
+        forceResolve()
+        val a = pinned("before").put("server", "localhost")
+        val old = ProfileRepository.createProfile(groupId, a.singBoxOutbound().applyDefaultValues().apply {
+            customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        })
+        file.writeText("[${a.put("tag", "after")}]")
+        assertEquals(0, update().deleted)
+        val current = ProfileRepository.getProfile(old.id)!!
+        assertEquals("after", current.displayName())
+        assertEquals("localhost", builtOutbound(current).getString("server"))
+        assertEquals("dns-remote", builtOutbound(current).getString("domain_resolver"))
+    }
+
+    @Test
+    fun forceResolvePreservesImplicitPluginTlsNameAndOriginalHostOptions() = jsonSubscription {
+        forceResolve()
+        fun plugin(name: String, opts: String) = ss(name).put("server", "localhost")
+            .put("plugin", "v2ray-plugin").put("plugin_opts", opts)
+        val implicit = plugin("implicit", "tls;mode=websocket")
+        val complex = plugin("complex", "tls;mode=websocket").put("udp_over_tcp", true)
+        val explicit = plugin("explicit", "tls;mode=websocket;host=front.example.org")
+        val plain = plugin("plain", "mode=websocket")
+        val nodes = listOf(implicit, complex, explicit, plain)
+        file.writeText(nodes.joinToString(prefix = "[", postfix = "]"))
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(nodes.size, rows.size)
+        for ((row, node) in rows.zip(nodes)) {
+            val out = builtOutbound(row)
+            assertEquals(node.getString("plugin_opts"), out.getString("plugin_opts"))
+            if (node === implicit || node === complex) assertEquals("localhost", out.getString("server"))
+            else assertNotEquals("localhost", out.getString("server"))
+        }
+    }
+
+    @Test
+    fun untaggedHoppingUpgradeKeepsExistingRowWhenRemovingPortPlaceholder() = jsonSubscription {
+        val node = hopping().apply { remove("tag") }
+        val old = ProfileRepository.createProfile(groupId, node.singBoxOutbound().applyDefaultValues())
+        selectWithTraffic(old)
+        file.writeText("[$node]")
+        assertEquals(0, update().deleted)
+        assertEquals(old.id, DataStore.selectedProxy)
+        val row = ProfileRepository.getProfile(old.id)!!
+        assertFalse(JSONObject((row.requireBean() as ConfigBean).config).has("server_port"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun mixedRefreshKeepsRealmAndHoppingRows() = jsonSubscription {
+        val realm = realm()
+        val hop = hopping()
+        val old = listOf(realm, hop).map { ProfileRepository.createProfile(groupId, it.singBoxOutbound().applyDefaultValues()) }
+        selectWithTraffic(old.first())
+        file.writeText("""{"outbounds":[$realm,$hop,${ss("other")}]}""")
+        val report = update()
+        assertEquals(0, report.deleted)
+        assertEquals(1, report.added)
+        assertEquals(old.first().id, DataStore.selectedProxy)
+        assertEquals(old.map { it.id }, ProfileRepository.getProfilesByGroup(groupId).take(2).map { it.id })
+        assertEquals(0, update().changed)
     }
 
     @Test

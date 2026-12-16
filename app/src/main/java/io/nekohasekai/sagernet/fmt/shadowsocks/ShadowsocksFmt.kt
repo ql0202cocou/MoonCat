@@ -11,6 +11,35 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
+// 对齐 sing-box 的 sip003.ParsePluginOptions。tls 看键是否存在，host 只读第一个值。
+// 反斜杠转义的分隔符属于当前字段，不能把路径里的 “\;host=” 当作独立选项。
+internal fun v2rayPluginNeedsServerName(options: String): Boolean {
+    var tls = false
+    var host: String? = null
+    var offset = 0
+    fun readPart(key: Boolean): String = buildString {
+        while (offset < options.length) {
+            val c = options[offset]
+            if (c == ';' || (key && c == '=')) break
+            offset++
+            append(if (c == '\\' && offset < options.length) options[offset++] else c)
+        }
+    }
+    while (offset < options.length) {
+        val key = readPart(true)
+        val value = if (options.getOrNull(offset) == '=') {
+            offset++
+            readPart(false)
+        } else "1"
+        when (key) {
+            "tls" -> tls = true
+            "host" -> if (host == null) host = value
+        }
+        offset++
+    }
+    return tls && host.isNullOrBlank()
+}
+
 fun ShadowsocksBean.fixPluginName() {
     if (plugin.startsWith("simple-obfs")) {
         plugin = plugin.replaceFirst("simple-obfs", "obfs-local")

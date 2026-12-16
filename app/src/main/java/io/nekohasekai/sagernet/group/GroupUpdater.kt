@@ -14,6 +14,7 @@ import io.nekohasekai.sagernet.fmt.serverDomain
 import io.nekohasekai.sagernet.fmt.supportsAddressRewrite
 import io.nekohasekai.sagernet.ktx.*
 import kotlinx.coroutines.*
+import moe.matsuri.nb4a.proxy.config.ConfigBean
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.InetAddress
@@ -44,14 +45,15 @@ abstract class GroupUpdater {
     }
 
     protected suspend fun forceResolve(
-        profiles: List<AbstractBean>, groupId: Long, groupNameserver: String
+        profiles: List<AbstractBean>, groupId: Long, groupNameserver: String,
+        localOverride: (AbstractBean) -> String? = { it.customOutboundJson },
     ) {
         val ipv6Mode = DataStore.ipv6Mode
 
         // 同一订阅里的节点常共用域名：每个域名只解析一次，结果套用到所有同域名节点
         val byDomain = linkedMapOf<String, MutableList<AbstractBean>>()
         for (profile in profiles) {
-            if (!supportsAddressRewrite(profile)) continue
+            if (!supportsAddressRewrite(profile, localOverride(profile))) continue
             val domain = profile.serverDomain() ?: continue
             byDomain.getOrPut(domain) { mutableListOf() }.add(profile)
         }
@@ -93,6 +95,8 @@ abstract class GroupUpdater {
     // addresses 已按 IPv6 模式过滤排序且非空（lookupServerAddress 的结果，空的按解析失败在调用方处理）：取第一个
     protected fun rewriteAddress(bean: AbstractBean, addresses: List<InetAddress>) {
         val address = checkNotNull(addresses.first().hostAddress)
+        // 无标签单出站的默认名由原始配置生成，不能随解析结果变化。
+        if (bean is ConfigBean && bean.name.isNullOrBlank()) bean.name = bean.displayName()
         fillSniFromServerAddress(bean)
         fillHostFromServerAddress(bean)
         bean.replaceDialServer(address, preserveSni = true)

@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.fmt
 
+import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyEntity.Companion.TYPE_ANYTLS
@@ -37,6 +38,7 @@ import io.nekohasekai.sagernet.fmt.naive.toUri
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.buildSingBoxOutboundShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.toUri
+import io.nekohasekai.sagernet.fmt.shadowsocks.v2rayPluginNeedsServerName
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
 import io.nekohasekai.sagernet.fmt.socks.buildSingBoxOutboundSocksBean
 import io.nekohasekai.sagernet.fmt.socks.toUri
@@ -504,10 +506,26 @@ internal fun AbstractBean.replaceDialServer(address: String, preserveSni: Boolea
     }
 }
 
-// 强制解析前检查协议是否支持把域名改写成 IP。
-fun supportsAddressRewrite(bean: AbstractBean): Boolean = when (bean) {
-    is NaiveBean -> false // SNI rewrite unsupported
-    else -> true
+// 查询前检查实际生效的解析器与插件。覆写尚未合并到订阅节点，不能用其默认空值代替本地设置。
+fun supportsAddressRewrite(bean: AbstractBean, customOutbound: String? = bean.customOutboundJson): Boolean {
+    if (bean is NaiveBean) return false
+    val local = if (customOutbound.isNullOrBlank()) null else try {
+        JsonParser.parseString(customOutbound).asJsonObject
+    } catch (_: RuntimeException) {
+        // 覆写无法确认时不提前发出查询，配置错误仍由构建报告。
+        return false
+    }
+    if (local?.has("domain_resolver") == true || local?.has("server") == true) return false
+
+    // v2ray-plugin 未指定 host 时从拨号地址推导 TLS 名称。补 host 还会改变 WebSocket Host。
+    val raw = (bean as? ConfigBean)?.nodeOutbound()
+    val native = (bean as? ShadowsocksBean)?.plugin
+    fun field(key: String): String? = (local?.get(key) ?: raw?.get(key))
+        ?.takeIf { it.isJsonPrimitive }?.asString
+    val plugin = field("plugin") ?: native?.substringBefore(';')
+    if (plugin != "v2ray-plugin") return true
+    val options = field("plugin_opts") ?: native?.substringAfter(';', "").orEmpty()
+    return !v2rayPluginNeedsServerName(options)
 }
 
 // bean class -> keep the TLS SNI on the hostname before serverAddress is

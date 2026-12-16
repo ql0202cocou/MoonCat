@@ -18,8 +18,10 @@ import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.testConfigSettings
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.HOST
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.hopping
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pin
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pinned
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.realm
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.ss
 import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.proxy.config.ConfigBean
@@ -65,6 +67,40 @@ class RawUpdaterJsonTest {
         plain.remove("tag")
         assertEquals("old", parseJSON(plain).single().name)
         assertOutboundPreserved(ss().put("plugin", "obfs-local").put("plugin_opts", "obfs=http").put("udp_over_tcp", true))
+    }
+
+    @Test
+    fun realmKeepsTlsPinsWithoutSynthesizingAnEndpoint() {
+        assertOutboundPreserved(realm())
+        assertOutboundPreserved(realm().apply { getJSONObject("tls").remove("certificate_public_key_sha256") })
+        val invalid = JSONArray()
+        for (field in listOf("server", "server_port", "server_ports")) {
+            invalid.put(realm().put(field, pinned().put("server_ports", JSONArray().put("443:445")).get(field)))
+        }
+        invalid.put(realm().apply { getJSONObject("realm").remove("server_url") })
+        invalid.put(realm().apply { getJSONObject("realm").remove("realm_id") })
+        assertTrue(parseJSON(invalid).isEmpty())
+    }
+
+    @Test
+    fun zeroPortRequiresValidHysteriaHoppingRanges() {
+        for (zero in listOf(0, "0")) {
+            val node = hopping().put("server_port", zero)
+            val expected = JSONObject(node.toString()).apply { remove("server_port") }
+            for (input in listOf(node, JSONArray().put(node), JSONObject().put("outbounds", JSONArray().put(node)))) {
+                val bean = parseJSON(input).single() as ConfigBean
+                assertEquals(JsonParser.parseString(expected.toString()), JsonParser.parseString(bean.config))
+            }
+            assertTrue(node.has("server_port"))
+        }
+        val invalid = JSONArray()
+        for (ranges in listOf(JSONArray(), JSONArray().put("443"), JSONArray().put("445:443"), JSONArray().put("+443:445"),
+            JSONArray().put("0:1"), JSONArray().put("443:65536"), JSONArray().put("443:445").put("bad"))) {
+            invalid.put(hopping().put("server_ports", ranges))
+        }
+        invalid.put(ss().put("server_port", 0).put("server_ports", JSONArray().put("443:445")))
+        invalid.put(hopping().put("server_port", -1))
+        assertTrue(parseJSON(invalid).isEmpty())
     }
 
     @Test

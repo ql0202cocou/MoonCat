@@ -18,6 +18,7 @@ import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.utils.Util
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.Callable
 import org.json.JSONObject
@@ -66,6 +67,17 @@ internal fun ProxyEntity.replaceSubscriptionBean(bean: AbstractBean) {
     if (type != oldType) core = ProxyEntity.CORE_AUTO
 }
 
+// 订阅原文不含本地编辑的覆写。只在核实这两类节点的订阅身份时剔除它们，
+// 保留全部凭据、证书和传输字段；去重、判定配置变化和事务复核仍比较整份配置。
+private fun AbstractBean.subscriptionKey(): Any {
+    if (customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
+    if (this !is ShadowsocksBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
+    return clone().apply {
+        customOutboundJson = ""
+        customConfigJson = ""
+    }.comparisonKey()
+}
+
 // 带 type 的 Shadowsocks 曾按 SIP008 或原始单出站入库，默认名分别取 remarks / 地址和 tag / 配置哈希。
 // 仅在升级时按原输入复原两种旧表示，对比完整配置。旧行的本地覆写在写入时从事务内重新合并。
 private fun legacyShadowsocksMatches(
@@ -74,14 +86,7 @@ private fun legacyShadowsocksMatches(
     val oldRows = exists.filter { it.requireBean().let { bean -> bean is ShadowsocksBean || bean is ConfigBean } }
     val hadNative = oldRows.any { it.requireBean() is ShadowsocksBean }
     val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
-    val oldByKey = oldRows.groupBy { row ->
-        val bean = row.requireBean()
-        if (bean.customOutboundJson.isEmpty() && bean.customConfigJson.isEmpty()) bean.comparisonKey()
-        else bean.clone().apply {
-            customOutboundJson = ""
-            customConfigJson = ""
-        }.comparisonKey()
-    }
+    val oldByKey = oldRows.groupBy { it.requireBean().subscriptionKey() }
     val matches = mutableMapOf<Long, AbstractBean>()
     val seen = hashSetOf<Long>()
     for (bean in proxies) {
@@ -111,6 +116,66 @@ private fun legacyShadowsocksMatches(
         if (source != null && candidates.size == 1) matches[candidates.single().id] = bean
     }
     return matches
+}
+
+// 解析前后复用同一份匹配结果。bean 的地址、名字和比较键都可能变化，因此用对象身份索引。
+// 每轮只补尚未匹配的行，判重仍看两侧全量，防止已有别名被当作唯一候选。
+private class SubscriptionMatches(
+    private val existing: List<ProxyEntity>,
+    private val incoming: List<AbstractBean>,
+    private val ssSources: IdentityHashMap<AbstractBean, JSONObject>,
+    private val automaticNames: Set<AbstractBean>,
+) {
+    private val rows = IdentityHashMap<AbstractBean, ProxyEntity>()
+    private val used = HashSet<Long>()
+
+    operator fun get(bean: AbstractBean): ProxyEntity? = rows[bean]
+    fun deletions() = existing.filterNot { it.id in used }
+
+    private fun bind(bean: AbstractBean, row: ProxyEntity) {
+        if (bean !in rows && used.add(row.id)) rows[bean] = row
+    }
+
+    fun match() {
+        if (rows.size == incoming.size || used.size == existing.size) return
+        val byName = incoming.associateBy { it.displayName() }
+        // 旧行可能已持久化“地址 (序号)”。只有原配置仍作为无名节点出现时，才为它保留这个旧行。
+        val anonymousKeys by lazy(LazyThreadSafetyMode.NONE) {
+            incoming.filter { it in automaticNames }.mapTo(hashSetOf()) { it.comparisonKey() }
+        }
+        for (row in existing) {
+            val bean = byName[row.displayName()] ?: continue
+            // 订阅显式名字优先。地址和自动序号仅用于展示，不能据此给不同账号换配置。
+            val previous = row.requireBean()
+            val generated = bean in automaticNames || previous is ShadowsocksBean &&
+                (previous.name.isNullOrBlank() || previous.hasAddressSuffix() && previous.subscriptionKey() in anonymousKeys)
+            if (!generated || bean.comparisonKey() == previous.subscriptionKey()) bind(bean, row)
+        }
+        if (rows.size == incoming.size || used.size == existing.size) return
+
+        // 订阅配置在新旧两侧均唯一才允许改名。
+        val oldKeys = existing.associate { it.id to it.requireBean().subscriptionKey() }
+        val oldCounts = oldKeys.values.groupingBy { it }.eachCount()
+        val newByKey = incoming.groupBy { it.comparisonKey() }
+        for (row in existing) {
+            if (row.id in used) continue
+            val key = oldKeys.getValue(row.id)
+            if (oldCounts[key] != 1) continue
+            val bean = newByKey[key]?.singleOrNull() ?: continue
+            bind(bean, row)
+        }
+
+        if (rows.size == incoming.size || used.size == existing.size) return
+        if (ssSources.isEmpty()) return
+        val upgrades = legacyShadowsocksMatches(existing, incoming, ssSources)
+        for (row in existing) upgrades[row.id]?.let { bind(it, row) }
+    }
+
+    private fun ShadowsocksBean.hasAddressSuffix(): Boolean {
+        val prefix = "${displayAddress()} ("
+        if (!name.startsWith(prefix) || !name.endsWith(')')) return false
+        return (name.substring(prefix.length, name.lastIndex).toIntOrNull() ?: 0) > 0
+    }
 }
 
 @Suppress("EXPERIMENTAL_API_USAGE")
@@ -232,7 +297,12 @@ object RawUpdater : GroupUpdater() {
             proxyGroup.proxyServerNameserver = ""
         }
 
-        // nameMap 以 displayName 为键，先保证唯一；forceResolve 把无名节点的
+        // 在首次追加序号之前记住无名 Shadowsocks，改名后仍可识别。显式标签先占用名字，
+        // 例如另一个节点的 tag 恰好等于本节点的地址时，不能让地址抢占它的旧行。
+        val automaticNames = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
+        proxies.filterTo(automaticNames) { it is ShadowsocksBean && it.name.isNullOrBlank() }
+
+        // displayName 先保证唯一；forceResolve 把无名节点的
         // 地址改写成 IP 后 displayName 可能再次撞名，resolve 后还要再跑一遍。
         // 原地改名：首个同名节点名字不变，后续追加 " (1)"/" (2)" 后缀
         fun uniquifyNames(list: List<AbstractBean>) {
@@ -242,7 +312,9 @@ object RawUpdater : GroupUpdater() {
             // （"HK (1) Premium"）不会被当成序号剥掉
             val taken = HashSet<String>()
             val next = HashMap<String, Int>() // 基础名 -> 下一个要试的序号
-            for (proxy in list) {
+            val ordered = if (automaticNames.isEmpty()) list.asSequence() else
+                list.asSequence().filterNot { it in automaticNames } + list.asSequence().filter { it in automaticNames }
+            for (proxy in ordered) {
                 val base = proxy.displayName()
                 if (taken.add(base)) continue
                 var index = next[base] ?: 1
@@ -274,72 +346,22 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
-        // 解析在去重/改名之后、nameMap 构建之前执行：解析到同一 IP 的节点
-        // 不该被去重误删，resolve 改写 displayName 后的名字才是 nameMap 的键
+        val matches = SubscriptionMatches(exists, proxies, ssSources, automaticNames)
         if (subscription.forceResolve) {
-            forceResolve(proxies, proxyGroup.id, proxyGroup.proxyServerNameserver)
-            // resolve 把无名节点的 displayName 改写成了 IP:port，撞名的要重新
-            // 编号，否则下面 associateBy 会静默丢节点
+            // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
+            matches.match()
+            forceResolve(proxies, proxyGroup.id, proxyGroup.proxyServerNameserver) { bean ->
+                matches[bean]?.requireBean()?.customOutboundJson ?: bean.customOutboundJson
+            }
             uniquifyNames(proxies)
         }
-
-        Logs.d("New profiles: ${proxies.size}")
-
-        val nameMap = proxies.associateBy { bean ->
-            bean.displayName()
-        }
-
-        Logs.d("Unique profiles: ${nameMap.size}")
-
-        val toDelete = ArrayList<ProxyEntity>()
-        val toReplace = LinkedHashMap<String, ProxyEntity>()
+        // 旧行也可能只保存了解析后的地址，再补匹配这些行。
+        matches.match()
+        val toDelete = matches.deletions()
         val renamedFrom = mutableMapOf<Long, Pair<String, ProxyConfigSnapshot>>()
-        for (entity in exists) {
-            val name = entity.displayName()
-            // toMap() would silently drop same-name duplicates; delete them so
-            // the group ends up with exactly one entity per name
-            if (nameMap.contains(name) && !toReplace.containsKey(name)) {
-                toReplace[name] = entity
-            } else {
-                toDelete.add(entity)
-            }
-        }
-
-        // 名字优先。仅当完整配置（AbstractBean 的比较忽略名字）在新旧两组都唯一时，
-        // 才能把消失的名字认成改名。别名、凭据不同或本地覆写无法核实的节点不猜。
-        if (toDelete.isNotEmpty() && toReplace.size < nameMap.size) {
-            // 比较键每个节点只算一次（AbstractBean 的比较要整份序列化）
-            val oldKeys = exists.associate { it.id to it.requireBean().comparisonKey() }
-            val newKeys = proxies.map { it.comparisonKey() }
-            val oldCounts = oldKeys.values.groupingBy { it }.eachCount()
-            val newCounts = newKeys.groupingBy { it }.eachCount()
-            val renamed = HashMap<Any, AbstractBean>()
-            for ((i, bean) in proxies.withIndex()) {
-                if (bean.displayName() !in toReplace && newCounts[newKeys[i]] == 1) renamed[newKeys[i]] = bean
-            }
-            toDelete.removeAll { old ->
-                val oldKey = oldKeys.getValue(old.id)
-                val replacement = renamed[oldKey]
-                if (oldCounts[oldKey] != 1 || replacement == null) return@removeAll false
-                renamedFrom[old.id] = old.displayName() to ProxyConfigSnapshot(old)
-                toReplace[replacement.displayName()] = old
-                true
-            }
-
-            if (ssSources.isNotEmpty() && toDelete.isNotEmpty() && toReplace.size < nameMap.size) {
-                val upgrades = legacyShadowsocksMatches(exists, proxies, ssSources)
-                toDelete.removeAll { old ->
-                    val bean = upgrades[old.id] ?: return@removeAll false
-                    if (bean.displayName() in toReplace) return@removeAll false
-                    renamedFrom[old.id] = old.displayName() to ProxyConfigSnapshot(old)
-                    toReplace[bean.displayName()] = old
-                    true
-                }
-            }
-        }
-
+        Logs.d("New profiles: ${proxies.size}")
         Logs.d("toDelete profiles: ${toDelete.size}")
-        Logs.d("toReplace profiles: ${toReplace.size}")
+        Logs.d("toReplace profiles: ${exists.size - toDelete.size}")
 
         // 分组删除的检查移入下面的事务里，与写入保持原子
         val toInsert = ArrayList<ProxyEntity>()
@@ -356,9 +378,10 @@ object RawUpdater : GroupUpdater() {
 
         var userOrder = 1L
         var changed = toDelete.size
-        for ((name, bean) in nameMap.entries) {
-            if (toReplace.contains(name)) {
-                val entity = toReplace[name]!!
+        for (bean in proxies) {
+            val name = bean.displayName()
+            val entity = matches[bean]
+            if (entity != null) {
                 val existsBean = entity.requireBean()
                 // 比较用副本；事务内要将原始订阅值与当时的本地设置重新合并。
                 val merged = if (bean is AnyTLSBean) bean.clone() else bean
@@ -372,6 +395,7 @@ object RawUpdater : GroupUpdater() {
                         changed++
                         // putBean 之前取旧名：改名节点在报告里显示 旧名 => 新名
                         val oldName = entity.displayName()
+                        if (oldName != name) renamedFrom[entity.id] = oldName to ProxyConfigSnapshot(entity)
                         entity.putBean(bean)
                         toUpdate.add(entity)
                         updated[oldName] = name

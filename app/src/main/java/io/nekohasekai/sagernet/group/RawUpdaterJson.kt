@@ -18,13 +18,33 @@ internal fun JSONObject.singBoxOutbound(label: String? = getStr("tag")) = Config
     name = label
 }
 
+// sing-quic 用冒号分隔跳端口范围，右端省略时取 65535。只接受十进制数字，不展开端口列表。
+private val hoppingRange = Regex("([0-9]+):([0-9]*)")
+
+private fun JSONObject.hasHysteriaPortRanges(): Boolean {
+    fun valid(value: Any?): Boolean {
+        val range = hoppingRange.matchEntire(value as? String ?: return false) ?: return false
+        val first = range.groupValues[1].toIntOrNull() ?: return false
+        val last = range.groupValues[2].ifEmpty { "65535" }.toIntOrNull() ?: return false
+        return first in 1..65535 && last in first..65535
+    }
+    return when (val ports = opt("server_ports")) {
+        is JSONArray -> ports.length() > 0 && (0 until ports.length()).all { valid(ports.opt(it)) }
+        else -> valid(ports)
+    }
+}
+
 // 只在副本上归一化旧订阅写法。JSONObject.getInt 会截断小数和溢出的 Long，不能用于这一步。
 private fun JSONObject.normalizedOutbound(): JSONObject {
     val copy = JSONObject(this, keys().asSequence().toList().toTypedArray())
     if (has("server_port")) {
         val port = opt("server_port")?.toString()?.toIntOrNull()
-        require(port != null && port in 1..65535) { "Invalid outbound port" }
-        copy.put("server_port", port)
+        if (port == 0 && getStr("type") == "hysteria2" && hasHysteriaPortRanges()) {
+            copy.remove("server_port")
+        } else {
+            require(port != null && port in 1..65535) { "Invalid outbound port" }
+            copy.put("server_port", port)
+        }
     }
     copy.remove("remarks")
     if (getStr("type") == "shadowsocks" && getStr("plugin") == "none") {
@@ -57,16 +77,29 @@ private fun JSONObject.typedShadowsocks(): AbstractBean {
 
 private fun JSONObject.rawHysteria2(): ConfigBean {
     val node = normalizedOutbound()
+    // 丢弃旧版的零占位时仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
+    val label = getStr("tag") ?: getStr("remarks") ?:
+        if (has("server_port") && !node.has("server_port")) singBoxOutbound().displayName() else null
+    // Realm 经会合服务获取对端，不能按普通节点要求 server 或补默认端口。
+    if (!node.isNull("realm")) {
+        val realm = node.getJSONObject("realm")
+        require(realm.getStr("server_url") != null && realm.getStr("realm_id") != null &&
+            !node.has("server") && !node.has("server_port") && !node.has("server_ports")) {
+            "Invalid Hysteria2 realm endpoint"
+        }
+        return node.singBoxOutbound(label)
+    }
     val bean = node.parseHysteria2Json()
     bean.requireValidEndpoint()
     if (!node.has("server_ports") && !node.has("server_port")) {
         node.put("server", bean.serverAddress).put("server_port", bean.serverPorts.toInt())
     }
-    return node.singBoxOutbound(getStr("tag") ?: getStr("remarks"))
+    return node.singBoxOutbound(label)
 }
 
 // 普通 HysteriaBean 只支持单段内联证书。公钥固定与整证书固定也不能相互代替。
-private fun JSONObject.needsRawHysteriaTls(): Boolean {
+private fun JSONObject.needsRawHysteria2(): Boolean {
+    if (!isNull("realm")) return true
     val tls = optJSONObject("tls") ?: return false
     return tls.has("certificate_sha256") || tls.has("certificate_public_key_sha256") ||
             tls.has("certificate") && tls.opt("certificate") !is String
@@ -87,7 +120,7 @@ fun parseJSON(
             // 必须排在 hysteria 1 分支之前：sing-box 的 hysteria2 outbound
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
-                if (json.needsRawHysteriaTls()) {
+                if (json.needsRawHysteria2()) {
                     proxies.add(json.rawHysteria2())
                 } else {
                     proxies.add(json.parseHysteria2Json())
@@ -132,7 +165,7 @@ fun parseJSON(
                                 when (node.getStr("type")) {
                                     null, "dns", "block", "direct", "selector", "urltest" -> null
                                     "shadowsocks" -> node.importShadowsocks()
-                                    "hysteria2" -> if (node.needsRawHysteriaTls()) node.rawHysteria2() else node.singBoxOutbound()
+                                    "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2() else node.singBoxOutbound()
                                     else -> node.singBoxOutbound()
                                 }
                             }.onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }.getOrNull()
