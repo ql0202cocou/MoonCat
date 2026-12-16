@@ -98,7 +98,11 @@ internal val streetSettingsIcons = mapOf(
 
 internal fun Preference.matchesStreetSearch(query: String): Boolean {
     if (query.isBlank() || title?.contains(query, true) == true) return true
-    return this is PreferenceGroup && (0 until preferenceCount).any { getPreference(it).matchesStreetSearch(query) }
+    // 一级分类可能被上一次搜索临时隐藏，只检查分类下各项的可见性。
+    return this is PreferenceGroup && (0 until preferenceCount).any {
+        val child = getPreference(it)
+        child.isVisible && child.matchesStreetSearch(query)
+    }
 }
 
 internal fun streetUtility(key: String?) = key == "navLogs" || key == "navTools" || key == "navAbout"

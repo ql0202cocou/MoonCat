@@ -26,8 +26,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * 主界面的状态卡片：悬浮在 Dock 上方，显示上下行速率与连接状态，点按测试连通性。
@@ -48,6 +50,8 @@ class StatsBar @JvmOverloads constructor(
     private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
     private val cat by lazy { findViewById<View>(R.id.street_cat) }
     private var profileJob: Job? = null
+    private var shownProfileId: Long? = null
+    private var singleLine = false
     private var connected = false
     private var passed = false
 
@@ -85,7 +89,20 @@ class StatsBar @JvmOverloads constructor(
         if (!pinned) return
         // 窄屏或放大字号时单列节点名，给连接状态和测试结果留出完整一行。
         val config = resources.configuration
-        if (config.screenWidthDp / config.fontScale < 350f) {
+        if (context.shortStreetWindow) {
+            txText.maxLines = 1
+            rxText.maxLines = 1
+        }
+        if ((config.screenWidthDp - context.streetDockWidthDp) / config.fontScale < 350f) {
+            action.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            action.gravity = android.view.Gravity.END
+            if (config.screenHeightDp < 320) {
+                // 极矮分屏放不下三行大字，保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
+                singleLine = true
+                (txText.parent as View).isVisible = false
+                statusText.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                return
+            }
             val row = profile.parent as LinearLayout
             val column = row.parent as LinearLayout
             row.removeView(profile)
@@ -96,8 +113,6 @@ class StatsBar @JvmOverloads constructor(
                 addView(cat)
             }
             column.addView(profileRow, 1)
-            action.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            action.gravity = android.view.Gravity.END
         }
     }
 
@@ -225,20 +240,26 @@ class StatsBar @JvmOverloads constructor(
         TooltipCompat.setTooltipText(this, text)
     }
 
-    fun showProfile(name: String) {
+    fun refreshProfile(serviceName: String? = null) {
         if (!pinned) return
         profileJob?.cancel()
-        profile.text = name
-    }
-
-    fun refreshProfile() {
-        if (!pinned) return
-        profileJob?.cancel()
+        val running = connected
+        if (serviceName != null) profile.text = serviceName
         profileJob = context.unwrapTo<MainActivity>().lifecycleScope.launch {
-            profile.text = onIoDispatcher {
-                val id = if (connected) DataStore.currentProfile.takeIf { it > 0 } else null
-                ProfileRepository.getProfile(id ?: DataStore.selectedProxy)?.displayName().orEmpty()
+            val (id, name) = onIoDispatcher {
+                val current = if (running) DataStore.currentProfile.takeIf { it > 0 } else null
+                val id = current ?: DataStore.selectedProxy
+                val name = serviceName ?: try {
+                    ProfileRepository.getProfile(id)?.displayName()
+                } catch (_: IOException) {
+                    null
+                }
+                id to name.orEmpty()
             }
+            // 回调可能重复或迟到，同一节点的刷新保留测速；切换时旧测速不能回填到新节点。
+            if (running && shownProfileId != null && shownProfileId != id) resetTest()
+            shownProfileId = id
+            profile.text = name
         }
     }
 
@@ -246,11 +267,16 @@ class StatsBar @JvmOverloads constructor(
         if (pinned) cat.isVisible = passed && DataStore.streetCat
     }
 
-    private fun renderPinned(state: BaseService.State) {
-        connected = state.connected
+    private fun resetTest() {
         testJob?.cancel()
         passed = false
         refreshCat()
+        action.setText(R.string.street_tap)
+    }
+
+    private fun renderPinned(state: BaseService.State, profileName: String?) {
+        connected = state.connected
+        resetTest()
         isClickable = connected
         isFocusable = connected
         val label = when (state) {
@@ -261,9 +287,11 @@ class StatsBar @JvmOverloads constructor(
         }
         setStatus(context.getText(label))
         action.isVisible = connected
-        action.setText(R.string.street_tap)
         rxText.isVisible = connected
-        findViewById<View>(R.id.street_dot).background = GradientDrawable().apply {
+        val dot = findViewById<View>(R.id.street_dot)
+        statusText.isVisible = !singleLine || !connected
+        dot.contentDescription = if (statusText.isVisible) null else statusText.text
+        dot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(context.getColorAttr(if (connected) R.attr.streetOnline else R.attr.streetPanelDetail))
         }
@@ -274,12 +302,12 @@ class StatsBar @JvmOverloads constructor(
         } else {
             txText.setText(R.string.street_connect_hint)
         }
-        refreshProfile()
+        refreshProfile(profileName?.takeIf { connected && it.isNotBlank() })
     }
 
     /** [animate] 为假时（启动、重建后首次拿到服务状态）直接到位，不播滑动动画 */
-    fun changeState(state: BaseService.State, animate: Boolean) {
-        if (pinned) return renderPinned(state)
+    fun changeState(state: BaseService.State, animate: Boolean, profileName: String? = null) {
+        if (pinned) return renderPinned(state, profileName)
         val activity = context.unwrapTo<MainActivity>()
         fun postWhenStarted(what: () -> Unit) = activity.lifecycleScope.launch(Dispatchers.Main) {
             delay(100L)
@@ -358,6 +386,7 @@ class StatsBar @JvmOverloads constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 Logs.w(e.toString())
                 isEnabled = true
                 // 失败要落回失败文案：重置成「测试中」会让状态栏永久停在错误状态

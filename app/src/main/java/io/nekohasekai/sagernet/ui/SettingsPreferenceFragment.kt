@@ -118,6 +118,15 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         DataStore.initGlobal()
         setPreferencesFromResource(R.xml.global_preferences, rootKey)
 
+        // 一级页搜索也遍历二级选项，先和界面页应用相同的可见性。
+        if (rootKey == null || rootKey == KEY_INTERFACE) {
+            val street = DataStore.streetUi
+            findPreference<Preference>(Key.STREET_CAT)!!.isVisible = street
+            findPreference<Preference>(Key.STREET_THEME)!!.isVisible = street
+            findPreference<Preference>(Key.PURE_BLACK)!!.isVisible = !street
+            findPreference<Preference>(Key.APP_THEME)!!.isVisible = !street
+        }
+
         // 整份 XML 都被解析，但 rootKey 之外的行不在本页：只给本页的行接监听
         when (rootKey) {
             null -> setupHub()
@@ -187,16 +196,11 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             ActivityCompat.recreate(requireActivity())
             true
         }
-        findPreference<Preference>(Key.STREET_CAT)!!.apply {
-            isVisible = street
-            setOnPreferenceChangeListener { _, enabled ->
-                DataStore.streetCat = enabled as Boolean
-                (activity as? MainActivity)?.binding?.stats?.refreshCat()
-                true
-            }
+        findPreference<Preference>(Key.STREET_CAT)!!.setOnPreferenceChangeListener { _, enabled ->
+            DataStore.streetCat = enabled as Boolean
+            (activity as? MainActivity)?.binding?.stats?.refreshCat()
+            true
         }
-        findPreference<Preference>(Key.PURE_BLACK)!!.isVisible = !street
-        findPreference<Preference>(if (street) Key.APP_THEME else Key.STREET_THEME)!!.isVisible = false
         val appTheme = findPreference<ColorPickerPreference>(if (street) Key.STREET_THEME else Key.APP_THEME)!!
         appTheme.setOnPreferenceChangeListener { _, newTheme ->
             // 服务通知的强调色取自主题、在通知创建时设定，要整个重启才换

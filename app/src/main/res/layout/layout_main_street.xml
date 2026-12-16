@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <LinearLayout
+    <io.nekohasekai.sagernet.widget.StreetFooter
         android:id="@+id/street_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -182,5 +182,5 @@
             android:id="@+id/dock"
             android:layout_width="match_parent"
             android:layout_height="@dimen/nav_dock_height" />
-    </LinearLayout>
+    </io.nekohasekai.sagernet.widget.StreetFooter>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

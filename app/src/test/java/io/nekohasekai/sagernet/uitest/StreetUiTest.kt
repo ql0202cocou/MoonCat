@@ -7,7 +7,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.descendants
+import androidx.core.widget.doAfterTextChanged
 import androidx.preference.Preference
 import com.google.android.material.tabs.TabLayout
 import io.nekohasekai.sagernet.Key
@@ -34,6 +38,8 @@ import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowDialog
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class StreetUiTest : UiTestBase() {
     // 只操作 Robolectric 为本用例创建的安装标记，配置库由 UiTestRule 清空。
@@ -114,6 +120,116 @@ class StreetUiTest : UiTestBase() {
         UiSettle.settle()
     }
 
+    // 从窗口分发触摸，覆盖卡片、按钮、底栏留白与下层列表之间的事件分配。
+    private fun MainActivity.tap(x: Float, y: Float) {
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(time, time, action, x, y, 0)
+            try {
+                dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        UiSettle.settle()
+    }
+
+    private fun MainActivity.tap(target: View) {
+        val point = IntArray(2)
+        target.getLocationInWindow(point)
+        tap(point[0] + target.width / 2f, point[1] + target.height / 2f)
+    }
+
+    @Test fun footerGapBlocksTouchesOnCoveredProfiles() {
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 12).get()
+        val list = main.hostedFragment<ConfigurationFragment>().getCurrentGroupFragment()!!.listViewOrNull!!
+        val footer = main.findViewById<View>(R.id.street_footer)
+        val before = DataStore.selectedProxy
+        fun tapGap() {
+            val x = list.width * 0.35f
+            val y = (top(footer) + top(main.binding.stats)) / 2f
+            assertTrue(y > top(footer))
+            val covered = checkNotNull(list.findChildViewUnder(x, y - top(list)))
+            assertTrue(list.getChildAdapterPosition(covered) > 0)
+            main.tap(x, y)
+            assertEquals(before, DataStore.selectedProxy)
+        }
+        tapGap()
+        main.connect()
+        tapGap()
+    }
+
+    @Test fun confirmedSelectorChangeReplacesNameAndClearsOnlyTheOldTest() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val ids = UiFixtures.profileIds(DataStore.selectedGroup)
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        val action = main.findViewById<TextView>(R.id.street_action)
+        val cat = main.findViewById<View>(R.id.street_cat)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest() = 42
+        }
+        main.stateChanged(BaseService.State.Connected, "Tokyo 01 VMess", null)
+        UiSettle.settle()
+        main.tap(main.binding.stats)
+        assertEquals("42 ms", action.text.toString())
+        assertTrue(cat.isShown)
+
+        // 主进程先写选择，后台稍后提交运行节点，原地切换没有新的 Connected 回调。
+        DataStore.selectedProxy = ids[1]
+        UiSettle.settle()
+        assertEquals("Tokyo 01 VMess", name.text.toString())
+        DataStore.currentProfile = ids[1]
+        ui.offMain { main.cbSelectorUpdate(ids[0], ids[1]) }
+        UiSettle.settle()
+        assertEquals("Singapore 02 SS", name.text.toString())
+        assertEquals(main.getString(R.string.street_tap), action.text.toString())
+        assertFalse(cat.isShown)
+
+        // 已经测过新节点后，晚到的旧通知不能回滚名称或作废新结果。
+        main.tap(main.binding.stats)
+        main.cbSelectorUpdate(ids[2], ids[0])
+        UiSettle.settle()
+        assertEquals("Singapore 02 SS", name.text.toString())
+        assertEquals("42 ms", action.text.toString())
+        assertTrue(cat.isShown)
+        main.connection.service = null
+    }
+
+    @Test fun selectorChangeDiscardsInFlightTestWithoutLocalSelectionWrite() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val ids = UiFixtures.profileIds(DataStore.selectedGroup)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return 86
+            }
+        }
+        main.connect()
+        // 让旧测速在新名字已显示后才返回，防止仅靠回调顺序碰巧通过。
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        name.doAfterTextChanged { if (it.toString() == "Singapore 02 SS") release.countDown() }
+        try {
+            main.binding.stats.testConnection()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // 仪表板切换只从后台进程发来回调，不触发本进程的设置监听。
+            DataStore.currentProfile = ids[1]
+            main.cbSelectorUpdate(ids[0], ids[1])
+            UiSettle.settle()
+            assertEquals("Singapore 02 SS", name.text.toString())
+        } finally {
+            release.countDown()
+        }
+        assertEquals(main.getString(R.string.street_tap), main.findViewById<TextView>(R.id.street_action).text)
+        assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+        main.connection.service = null
+    }
+
     @Test fun pinnedCardKeepsLastRowReachableAndFollowsProfileSelection() {
         DataStore.streetUi = true
         val main = ui.launchMain(extraProfiles = 12).get()
@@ -157,27 +273,11 @@ class StreetUiTest : UiTestBase() {
             }
         }
         main.binding.fab.setOnClickListener { powerClicks++ }
-        // 走完整触摸分发，确保嵌在卡片里的电源按钮不会同时触发测速。
-        fun tap(target: View) {
-            val point = IntArray(2)
-            target.getLocationInWindow(point)
-            val time = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(time, time, action, point[0] + target.width / 2f,
-                    point[1] + target.height / 2f, 0)
-                try {
-                    main.dispatchTouchEvent(event)
-                } finally {
-                    event.recycle()
-                }
-            }
-            UiSettle.settle()
-        }
         main.connect()
         assertFalse(cat.isShown)
-        tap(main.binding.fab)
+        main.tap(main.binding.fab)
         assertEquals(0, tests)
-        tap(stats)
+        main.tap(stats)
         assertEquals(1, tests)
         assertEquals(1, powerClicks)
         assertEquals("86 ms", result.text.toString())
@@ -191,6 +291,65 @@ class StreetUiTest : UiTestBase() {
         assertFalse(stats.isClickable)
         assertFalse(result.isShown)
         main.connection.service = null
+    }
+
+    private fun checkShortWindow(widthDp: Int, heightDp: Int, fontScale: Float = 1f) {
+        RuntimeEnvironment.setQualifiers("en-rUS-w${widthDp}dp-h${heightDp}dp-land-notnight-xhdpi")
+        RuntimeEnvironment.setFontScale(fontScale)
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 12).get()
+        val content = main.findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(40, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
+        }
+        ViewCompat.dispatchApplyWindowInsets(content, WindowInsetsCompat.Builder().build())
+        UiSettle.settle()
+        val config = main.hostedFragment<ConfigurationFragment>()
+        val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
+        val footer = main.findViewById<View>(R.id.street_footer)
+        val available = top(footer) - top(list)
+        assertTrue("列表可见高度仅 ${available}px", available >= 48 * main.resources.displayMetrics.density)
+        assertTrue(config.tabLayout.isShown && config.tabLayout.width > 0)
+        assertTrue(main.binding.fab.isShown && main.binding.fab.isClickable)
+        assertTrue(main.binding.dock.isShown && main.binding.dock.width > 0)
+        main.connect()
+        assertTrue(main.findViewById<TextView>(R.id.street_profile).width > 0)
+        assertTrue(main.findViewById<TextView>(R.id.street_action).width > 0)
+        assertTrue(top(footer) - top(list) >= 48 * main.resources.displayMetrics.density)
+        gapAboveControls(main, list)
+        val last = list.getChildAt(list.childCount - 1)
+        assertTrue(top(last) + last.height <= top(footer))
+        main.tap(main.binding.dock.descendants.single { it.contentDescription == "Settings" })
+        assertTrue(main.findViewById<EditText>(R.id.street_search_input).width > 0)
+    }
+
+    @Test fun landscapeLeavesRoomForProfiles() = checkShortWindow(640, 320)
+
+    @Test fun splitScreenLeavesRoomForProfiles() = checkShortWindow(640, 250)
+
+    @Test fun narrowSplitScreenKeepsProfileAndActionsVisible() = checkShortWindow(360, 250)
+
+    @Test fun largeTextInSplitScreenStillLeavesTouchSpace() = checkShortWindow(360, 250, 2f)
+
+    @Test fun settingsSearchMatchesOnlyVisibleInterfacePreferences() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.page(R.id.nav_settings)
+        val field = main.findViewById<EditText>(R.id.street_search_input)
+        val list = main.settingsList().listView
+        field.setText(main.getString(R.string.pure_black))
+        UiSettle.settle()
+        assertEquals(0, list.adapter!!.itemCount)
+        field.setText(main.getString(R.string.street_theme))
+        UiSettle.settle()
+        assertEquals(1, list.adapter!!.itemCount)
+        list.getChildAt(0).performClick()
+        UiSettle.settle()
+        assertTrue(main.settingsList().findPreference<Preference>(Key.STREET_THEME)!!.isVisible)
+        assertFalse(main.settingsList().findPreference<Preference>(Key.PURE_BLACK)!!.isVisible)
     }
 
     @Test fun doubleHeaderIsLevelAndFiltersKeepSourceIdentity() {

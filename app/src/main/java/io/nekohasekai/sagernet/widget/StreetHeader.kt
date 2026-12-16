@@ -23,11 +23,14 @@ import kotlin.math.roundToInt
 
 internal fun Context.streetDp(dp: Int) = (dp * resources.displayMetrics.density).roundToInt()
 
-/** 四个一级页面共用 52dp 标题、48dp 操作行。状态栏插入区仍由 InsetAppBarLayout 接管。 */
+// 双行顶栏和底栏合计至少 262dp，再留出系统栏和一张节点卡片的高度。
+internal val Context.shortStreetWindow get() = resources.configuration.screenHeightDp in 1 until 400
+
+/** 四个一级页面共用标题和操作行。状态栏插入区仍由 InsetAppBarLayout 接管。 */
 internal fun Toolbar.streetHeader(art: Int, controls: View) {
     val bar = parent as InsetAppBarLayout
     val ctx = bar.context
-    updateLayoutParams { height = ctx.streetDp(52) }
+    updateLayoutParams { height = ctx.streetDp(if (ctx.shortStreetWindow) 48 else 52) }
     setTitleTextAppearance(ctx, R.style.TextAppearance_StreetTitle)
     setTitleMarginStart(ctx.streetDp(4))
     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -35,6 +38,23 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
         ctx.getColorAttr(R.attr.appBarColor), ctx.getColorAttr(R.attr.streetSkyEnd)
     ))
     (controls.parent as? ViewGroup)?.removeView(controls)
+    if (controls is TabLayout) {
+        controls.background = null
+        controls.tabMode = TabLayout.MODE_SCROLLABLE
+        controls.tabGravity = TabLayout.GRAVITY_START
+        controls.isTabIndicatorFullWidth = false
+        controls.setSelectedTabIndicatorColor(ctx.getColorAttr(R.attr.streetTabLine))
+        val ink = ctx.getColorAttr(com.google.android.material.R.attr.colorOnPrimaryContainer)
+        controls.setTabTextColors(ColorUtils.setAlphaComponent(ink, 227), ink)
+        controls.setPaddingRelative(ctx.streetDp(7), 0, 0, 0)
+        controls.clipToPadding = false
+    }
+    if (ctx.shortStreetWindow) {
+        // 矮窗口把页签或搜索框放进标题位置，菜单仍由 Toolbar 排版。
+        title = null
+        addView(controls, Toolbar.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.streetDp(48)))
+        return
+    }
     val scene = StreetScene(ctx, art)
     val row = object : LinearLayout(ctx) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -52,17 +72,6 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
     row.addView(controls, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     row.addView(scene, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
     bar.addView(row, ViewGroup.LayoutParams.MATCH_PARENT, ctx.streetDp(48))
-    if (controls is TabLayout) {
-        controls.background = null
-        controls.tabMode = TabLayout.MODE_SCROLLABLE
-        controls.tabGravity = TabLayout.GRAVITY_START
-        controls.isTabIndicatorFullWidth = false
-        controls.setSelectedTabIndicatorColor(ctx.getColorAttr(R.attr.streetTabLine))
-        val ink = ctx.getColorAttr(com.google.android.material.R.attr.colorOnPrimaryContainer)
-        controls.setTabTextColors(ColorUtils.setAlphaComponent(ink, 227), ink)
-        controls.setPaddingRelative(ctx.streetDp(7), 0, 0, 0)
-        controls.clipToPadding = false
-    }
 }
 
 internal fun TabLayout.Tab.styleStreetTab() {

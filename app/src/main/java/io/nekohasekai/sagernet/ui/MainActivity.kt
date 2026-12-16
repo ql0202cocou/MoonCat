@@ -97,6 +97,7 @@ class MainActivity : ThemedActivity(),
 
     // 建界面时固定布局版本，后台设置监听只读这个值，不在写入线程访问主题或视图。
     private val streetLayout by lazy { isStreet }
+    private val streetFooter by lazy { binding.root.findViewById<View>(R.id.street_footer) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,8 +116,7 @@ class MainActivity : ThemedActivity(),
         // Dock、连接按钮、状态卡片悬浮在导航栏上方，横屏时也避开侧边的导航栏与刘海。插入区在
         // 外层 coordinator 上统一取：它先于所有子视图收到，API 30 以下某个页面（仪表板的 WebView
         // 容器）把插入区清零后，排在后面的兄弟视图就只能收到清零后的值
-        val footer = binding.root.findViewById<View>(R.id.street_footer)
-        binding.root.findViewById<View>(R.id.street_panel_container)?.setBackgroundColor(getColor(R.color.profile_list_background))
+        val footer = streetFooter
         val floatingMargins = if (footer == null) {
             listOf(binding.dock, binding.fab, binding.stats).map { it.systemBarMargins() }
         } else emptyList()
@@ -135,7 +135,7 @@ class MainActivity : ThemedActivity(),
             if (settled) contentHost.refreshClearance()
             followSnackbarAnchor()
         }
-        binding.stats.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        (footer ?: binding.stats).addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) contentHost.refreshClearance()
         }
 
@@ -258,8 +258,9 @@ class MainActivity : ThemedActivity(),
      * 当前可见内容安全更新，不能把卡片每一帧的位移变成列表滚动范围的变化。
      */
     fun bottomControlsClearance(): Int {
+        // 晴日街角的底栏可以上下排列或左右并排，系统栏留白由滚动视图另算。
+        streetFooter?.let { return (it.height - it.paddingBottom).coerceAtLeast(0) }
         val stats = binding.stats
-        if (streetLayout) return resources.getDimensionPixelSize(R.dimen.nav_dock_height) + stats.height + 2 * statsBarGap
         return navDockClearance + if (stats.isExpanded) stats.height + statsBarGap else 0
     }
 
@@ -402,13 +403,14 @@ class MainActivity : ThemedActivity(),
         state: BaseService.State,
         msg: String? = null,
         animate: Boolean = false,
+        profileName: String? = null,
     ) {
         ServiceRegistry.state = state
         // 停止时终值已随 postFinalTraffic 落库，缓存的实时流量不再需要
         if (state == BaseService.State.Stopped) ProfileRepository.liveTraffic.clear()
 
         binding.fab.changeState(state, animate)
-        binding.stats.changeState(state, animate)
+        binding.stats.changeState(state, animate, profileName)
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
         (supportFragmentManager.findFragmentById(R.id.fragment_holder) as? WebviewFragment)
             ?.onCoreStateChanged(state)
@@ -453,8 +455,7 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
-        changeState(state, msg, true)
-        if (state.connected && !profileName.isNullOrBlank()) binding.stats.showProfile(profileName)
+        changeState(state, msg, true, profileName)
     }
 
     val connection = SagerConnection(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND, true)
@@ -490,7 +491,9 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun cbSelectorUpdate(previousId: Long, id: Long) {
-        // 后台已保存选择；晚到的通知只刷新行，不能覆盖恢复或下一次选择。
+        // 原地切换不再发 Connected。本进程写入选中项时后台还没切换，仪表板切换则根本没有本地写入。
+        // 以后台已提交的运行节点为准，晚到的通知不能覆盖恢复或下一次选择。
+        if (streetLayout) lifecycleScope.launch { binding.stats.refreshProfile() }
         runOnDefaultDispatcher { ProfileRepository.postSelectionChanged(previousId, id) }
     }
 
