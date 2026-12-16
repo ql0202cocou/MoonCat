@@ -66,6 +66,7 @@ import io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean
 import io.nekohasekai.sagernet.fmt.wireguard.buildSingBoxEndpointWireGuardBean
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.isScopedIpv6Address
 import moe.matsuri.nb4a.SingBoxOptions.CustomSingBoxOption
 import moe.matsuri.nb4a.SingBoxOptions.MultiplexOptions
@@ -473,8 +474,37 @@ fun udpOverTcp(bean: AbstractBean): Boolean = when (bean) {
 fun udpOverTcpOption(bean: AbstractBean): Any =
     if (bean is ShadowsocksBean && bean.sUoTVersion == 1) linkedMapOf("enabled" to true, "version" to 1) else true
 
-// bean class -> whether GroupUpdater may replace serverAddress with a resolved
-// IP (was the when in GroupUpdater.resolveAddresses)
+// 历史自定义出站的通用地址列是环回占位值。直接读出站，避免改动持久化格式或依赖导入时的副本。
+internal fun AbstractBean.dialServer(forResolution: Boolean = false): String? {
+    if (this !is ConfigBean) return serverAddress
+    val node = nodeOutbound() ?: return null
+    // 出站自带解析器时由核心按原配置解析，分组 DNS 和订阅强制解析均不接管。
+    if (forResolution && node.has("domain_resolver")) return null
+    val server = node["server"] ?: return null
+    return server.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+}
+
+internal fun AbstractBean.serverDomain(): String? =
+    dialServer(forResolution = true)?.takeIf { it.isNotBlank() && !it.isIpAddress() }
+
+internal fun AbstractBean.replaceDialServer(address: String, preserveSni: Boolean) {
+    if (this is ConfigBean) {
+        val node = nodeOutbound() ?: return
+        if (preserveSni && node["type"].asString == "hysteria2") {
+            val tls = node["tls"]?.takeIf { it.isJsonObject }?.asJsonObject
+            val sni = tls?.get("server_name")
+            if (tls != null && (sni == null || sni.isJsonNull || sni.isJsonPrimitive && sni.asString.isBlank())) {
+                tls.add("server_name", node["server"])
+            }
+        }
+        node.addProperty("server", address)
+        config = node.toString()
+    } else {
+        serverAddress = address
+    }
+}
+
+// 强制解析前检查协议是否支持把域名改写成 IP。
 fun supportsAddressRewrite(bean: AbstractBean): Boolean = when (bean) {
     is NaiveBean -> false // SNI rewrite unsupported
     else -> true

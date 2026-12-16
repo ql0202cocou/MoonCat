@@ -3,7 +3,9 @@ package moe.matsuri.nb4a.proxy.config;
 
 import com.esotericsoftware.kryo.io.ByteBufferInput;
 import com.esotericsoftware.kryo.io.ByteBufferOutput;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 
 import io.nekohasekai.sagernet.fmt.internal.InternalBean;
@@ -21,12 +23,36 @@ public class ConfigBean extends InternalBean {
         if (config == null) config = "";
     }
 
+    // 仅处理已知的单出站。老数据里的 serverAddress 可能是占位地址，端点以出站本身为准。
+    public JsonObject nodeOutbound() {
+        if (type == null || type != 1 || config == null) return null;
+        try {
+            JsonObject node = JsonParser.parseString(config).getAsJsonObject();
+            JsonElement protocol = node.get("type");
+            if (protocol != null && protocol.isJsonPrimitive()
+                    && ("shadowsocks".equals(protocol.getAsString()) || "hysteria2".equals(protocol.getAsString()))) {
+                return node;
+            }
+        } catch (RuntimeException ignored) {
+            // 自定义配置可能还没填完。比较时保留原文，校验留给构建。
+        }
+        return null;
+    }
+
+    private String configForComparison() {
+        JsonObject node = nodeOutbound();
+        if (node == null) return config;
+        // 构建时只替换最外层的 tag，嵌套字段、路由引用和完整配置仍参与比较。
+        node.remove("tag");
+        return node.toString();
+    }
+
     @Override
     public void serialize(ByteBufferOutput output) {
         output.writeInt(0);
         super.serialize(output);
         output.writeInt(type);
-        output.writeString(config);
+        output.writeString(isSerializingForComparison() ? configForComparison() : config);
     }
 
     @Override

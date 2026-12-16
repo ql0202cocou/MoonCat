@@ -9,6 +9,7 @@ import io.nekohasekai.sagernet.fmt.EntityFixtures.socks
 import io.nekohasekai.sagernet.fmt.EntityFixtures.vless
 import io.nekohasekai.sagernet.fmt.trojan.TrojanBean
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -104,6 +105,21 @@ class ChainPlanTest {
         val exported = plan(profiles, forExport = true, interfaceIndex = { error("导出不能查本机接口") })
         assertTrue(exported.hops.all { it.bean.serverAddress == address })
         assertEquals(address, plan(listOf(local), interfaceIndex = { null }).hops.single().bean.serverAddress)
+    }
+
+    @Test
+    fun rawNodeResolvesScopeOnlyOnLocalDialWithoutEditingSource() {
+        val bean = ConfigBean().apply {
+            type = 1
+            config = """{"type":"shadowsocks","server":"fe80::1%wlan0","server_port":443,"udp_over_tcp":true}"""
+            initializeDefaultValues()
+        }
+        val profiles = listOf(ProxyEntity(id = 1, groupId = 1).putBean(bean))
+        val local = plan(profiles, interfaceIndex = { 17 }).hops.single()
+        assertEquals("fe80::1%17", local.bean.dialServer())
+        val exported = plan(profiles, forExport = true, interfaceIndex = { error("导出不能查本机接口") })
+        assertEquals("fe80::1%wlan0", exported.hops.single().bean.dialServer())
+        assertEquals("fe80::1%wlan0", bean.dialServer())
     }
 
     @Test

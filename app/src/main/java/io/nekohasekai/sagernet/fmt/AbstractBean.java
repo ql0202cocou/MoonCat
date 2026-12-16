@@ -63,6 +63,10 @@ public abstract class AbstractBean extends Serializable {
 
     private transient boolean serializeWithoutName;
 
+    protected final boolean isSerializingForComparison() {
+        return serializeWithoutName;
+    }
+
     @Override
     public void serializeToBuffer(@NonNull ByteBufferOutput output) {
         serialize(output);

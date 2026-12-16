@@ -12,10 +12,57 @@ import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun JSONObject.singBoxOutbound() = ConfigBean().apply {
+internal fun JSONObject.singBoxOutbound(label: String? = getStr("tag")) = ConfigBean().apply {
     type = 1
     config = toStringPretty()
-    name = getStr("tag")
+    name = label
+}
+
+// 只在副本上归一化旧订阅写法。JSONObject.getInt 会截断小数和溢出的 Long，不能用于这一步。
+private fun JSONObject.normalizedOutbound(): JSONObject {
+    val copy = JSONObject(this, keys().asSequence().toList().toTypedArray())
+    if (has("server_port")) {
+        val port = opt("server_port")?.toString()?.toIntOrNull()
+        require(port != null && port in 1..65535) { "Invalid outbound port" }
+        copy.put("server_port", port)
+    }
+    copy.remove("remarks")
+    if (getStr("type") == "shadowsocks" && getStr("plugin") == "none") {
+        copy.remove("plugin")
+        copy.remove("plugin_opts")
+    }
+    return copy
+}
+
+private val simpleShadowsocksKeys = setOf(
+    "type", "tag", "server", "server_port", "method", "password", "plugin", "plugin_opts",
+)
+
+// 仅普通字段可由协议节点无损表达。未知选项也走原始出站，防止分享或构建时悄悄丢失。
+private fun JSONObject.typedShadowsocks(): AbstractBean {
+    val node = normalizedOutbound()
+    val bean = node.parseShadowsocks()
+    bean.requireValidEndpoint()
+    val label = getStr("tag") ?: getStr("remarks")
+    val plugin = node.getStr("plugin")
+    if (node.keys().asSequence().any { it !in simpleShadowsocksKeys } ||
+        listOf("password", "plugin", "plugin_opts").any { node.has(it) && node.opt(it) !is String } ||
+        node.optString("password", "") != bean.password ||
+        ';' in plugin.orEmpty() || (plugin == null && node.getStr("plugin_opts") != null)) {
+        return node.singBoxOutbound(label)
+    }
+    bean.name = label.orEmpty()
+    return bean
+}
+
+private fun JSONObject.rawHysteria2(): ConfigBean {
+    val node = normalizedOutbound()
+    val bean = node.parseHysteria2Json()
+    bean.requireValidEndpoint()
+    if (!node.has("server_ports") && !node.has("server_port")) {
+        node.put("server", bean.serverAddress).put("server_port", bean.serverPorts.toInt())
+    }
+    return node.singBoxOutbound(getStr("tag") ?: getStr("remarks"))
 }
 
 // 普通 HysteriaBean 只支持单段内联证书。公钥固定与整证书固定也不能相互代替。
@@ -25,29 +72,30 @@ private fun JSONObject.needsRawHysteriaTls(): Boolean {
             tls.has("certificate") && tls.opt("certificate") !is String
 }
 
-fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
+fun parseJSON(
+    json: Any,
+    depth: Int = 0,
+    onTypedShadowsocks: ((AbstractBean, JSONObject) -> Unit)? = null,
+): List<AbstractBean> {
     require(depth <= 32) { "JSON subscription nesting exceeds limit" }
     val proxies = ArrayList<AbstractBean>()
+
+    fun JSONObject.importShadowsocks() = typedShadowsocks().also { onTypedShadowsocks?.invoke(it, this) }
 
     if (json is JSONObject) {
         when {
             // 必须排在 hysteria 1 分支之前：sing-box 的 hysteria2 outbound
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
-                val bean = json.parseHysteria2Json()
                 if (json.needsRawHysteriaTls()) {
-                    // ConfigBean 不参与末尾的端点过滤，转换前仍按原协议校验。
-                    bean.requireValidEndpoint()
-                    proxies.add(json.singBoxOutbound())
+                    proxies.add(json.rawHysteria2())
                 } else {
-                    proxies.add(bean)
+                    proxies.add(json.parseHysteria2Json())
                 }
             }
 
-            // 明确标注为 sing-box 出站时保留 tag、udp_over_tcp、multiplex 等 SIP008 不支持的字段。
             json.getStr("type") == "shadowsocks" -> {
-                json.parseShadowsocks().requireValidEndpoint()
-                proxies.add(json.singBoxOutbound())
+                proxies.add(json.importShadowsocks())
             }
 
             // hysteria 1 原生客户端配置没有 "type" 键；带 "type" 的是 sing-box 出站
@@ -79,16 +127,16 @@ fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
                 proxies.addAll(
                     json.getJSONArray("outbounds")
                         .filterIsInstance<JSONObject>()
-                        .mapNotNull {
-                            val ty = it.getStr("type")
-                            if (ty == null || ty == "" ||
-                                ty == "dns" || ty == "block" || ty == "direct" || ty == "selector" || ty == "urltest"
-                            ) {
-                                null
-                            } else {
-                                it
-                            }
-                        }.map { it.singBoxOutbound() }
+                        .mapNotNull { node ->
+                            runCatching {
+                                when (node.getStr("type")) {
+                                    null, "dns", "block", "direct", "selector", "urltest" -> null
+                                    "shadowsocks" -> node.importShadowsocks()
+                                    "hysteria2" -> if (node.needsRawHysteriaTls()) node.rawHysteria2() else node.singBoxOutbound()
+                                    else -> node.singBoxOutbound()
+                                }
+                            }.onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }.getOrNull()
+                        }
                 )
             }
 
@@ -103,7 +151,7 @@ fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
         // 标量或坏节点不能拖垮同层的有效节点
         json.forEach { _, entry ->
             if (entry is JSONObject || entry is JSONArray) {
-                runCatching { parseJSON(entry, depth + 1) }
+                runCatching { parseJSON(entry, depth + 1, onTypedShadowsocks) }
                     .onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }
                     .getOrNull()?.let { proxies.addAll(it) }
             }

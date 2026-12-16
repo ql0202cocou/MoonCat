@@ -7,14 +7,20 @@ import io.nekohasekai.sagernet.database.*
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.ClashImportException
 import io.nekohasekai.sagernet.fmt.ClashImportSummary
+import io.nekohasekai.sagernet.fmt.dialServer
 import io.nekohasekai.sagernet.fmt.http.HttpBean
 import io.nekohasekai.sagernet.fmt.putBean
+import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
+import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.utils.Util
+import java.util.IdentityHashMap
 import java.util.concurrent.Callable
+import org.json.JSONObject
 import org.json.JSONTokener
 import org.yaml.snakeyaml.error.YAMLException
 
@@ -60,6 +66,53 @@ internal fun ProxyEntity.replaceSubscriptionBean(bean: AbstractBean) {
     if (type != oldType) core = ProxyEntity.CORE_AUTO
 }
 
+// 带 type 的 Shadowsocks 曾按 SIP008 或原始单出站入库，默认名分别取 remarks / 地址和 tag / 配置哈希。
+// 仅在升级时按原输入复原两种旧表示，对比完整配置。旧行的本地覆写在写入时从事务内重新合并。
+private fun legacyShadowsocksMatches(
+    exists: List<ProxyEntity>, proxies: List<AbstractBean>, sources: IdentityHashMap<AbstractBean, JSONObject>,
+): Map<Long, AbstractBean> {
+    val oldRows = exists.filter { it.requireBean().let { bean -> bean is ShadowsocksBean || bean is ConfigBean } }
+    val hadNative = oldRows.any { it.requireBean() is ShadowsocksBean }
+    val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
+    val oldByKey = oldRows.groupBy { row ->
+        val bean = row.requireBean()
+        if (bean.customOutboundJson.isEmpty() && bean.customConfigJson.isEmpty()) bean.comparisonKey()
+        else bean.clone().apply {
+            customOutboundJson = ""
+            customConfigJson = ""
+        }.comparisonKey()
+    }
+    val matches = mutableMapOf<Long, AbstractBean>()
+    val seen = hashSetOf<Long>()
+    for (bean in proxies) {
+        val source = sources[bean]
+        val variants = if (source == null) {
+            // 其他来源也参与判重，不能抢占已有别名的身份。
+            if (bean !is ShadowsocksBean && bean !is ConfigBean) continue
+            listOf(bean)
+        } else buildList {
+            if (hadNative) {
+                val native = source.parseShadowsocks()
+                bean.dialServer()?.let { native.serverAddress = it.unwrapIPV6Host() }
+                add(native)
+            }
+            if (hadRaw) add(source.singBoxOutbound().applyDefaultValues())
+        }
+        val candidates = variants.mapNotNull { variant ->
+            val row = oldByKey[variant.comparisonKey()]?.singleOrNull() ?: return@mapNotNull null
+            // 同一旧行对应多个新节点时，连第一个候选也撤销。
+            if (!seen.add(row.id)) {
+                matches.remove(row.id)
+                return@mapNotNull null
+            }
+            // 原始出站转为普通节点时也允许只改 tag，协议节点升级则须核对旧备注。
+            row.takeIf { variant is ConfigBean && bean is ShadowsocksBean || it.requireBean().name == variant.name }
+        }
+        if (source != null && candidates.size == 1) matches[candidates.single().id] = bean
+    }
+    return matches
+}
+
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
 
@@ -80,6 +133,11 @@ object RawUpdater : GroupUpdater() {
         val startedNameserverFromSubscription = subscription.nameserverFromSubscription == true
         val link = subscription.link.trim()
         var proxies: List<AbstractBean>
+        // 只在本次更新保留显式类型的 Shadowsocks 来源。别名可能相等，必须按对象身份对应，不能用 bean.equals。
+        val ssSources = IdentityHashMap<AbstractBean, JSONObject>()
+        fun rememberSource(bean: AbstractBean, source: JSONObject) {
+            ssSources[bean] = source
+        }
         var isClash = false
         var parsedNameserver: String? = null
         fun readClashDns(root: Map<*, *>) {
@@ -92,7 +150,7 @@ object RawUpdater : GroupUpdater() {
                 ?.use { it.readBytesLimited().toString(Charsets.UTF_8) }
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
-            proxies = parseRaw(contentText, onClashYaml = ::readClashDns)
+            proxies = parseRaw(contentText, onTypedShadowsocks = ::rememberSource, onClashYaml = ::readClashDns)
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
             // 本地文件没有 Subscription-Userinfo 响应头：订阅从 http(s) 改成
@@ -116,7 +174,7 @@ object RawUpdater : GroupUpdater() {
             }.execute()
             try {
                 val responseText = Util.getStringBox(response.contentString)
-                proxies = parseRaw(responseText, onClashYaml = ::readClashDns)
+                proxies = parseRaw(responseText, onTypedShadowsocks = ::rememberSource, onClashYaml = ::readClashDns)
                     ?: error(app.getString(R.string.no_proxies_found))
 
                 subscription.subscriptionUserinfo =
@@ -235,7 +293,7 @@ object RawUpdater : GroupUpdater() {
 
         val toDelete = ArrayList<ProxyEntity>()
         val toReplace = LinkedHashMap<String, ProxyEntity>()
-        val renamedFrom = mutableMapOf<Long, String>()
+        val renamedFrom = mutableMapOf<Long, Pair<String, ProxyConfigSnapshot>>()
         for (entity in exists) {
             val name = entity.displayName()
             // toMap() would silently drop same-name duplicates; delete them so
@@ -263,9 +321,20 @@ object RawUpdater : GroupUpdater() {
                 val oldKey = oldKeys.getValue(old.id)
                 val replacement = renamed[oldKey]
                 if (oldCounts[oldKey] != 1 || replacement == null) return@removeAll false
-                renamedFrom[old.id] = old.displayName()
+                renamedFrom[old.id] = old.displayName() to ProxyConfigSnapshot(old)
                 toReplace[replacement.displayName()] = old
                 true
+            }
+
+            if (ssSources.isNotEmpty() && toDelete.isNotEmpty() && toReplace.size < nameMap.size) {
+                val upgrades = legacyShadowsocksMatches(exists, proxies, ssSources)
+                toDelete.removeAll { old ->
+                    val bean = upgrades[old.id] ?: return@removeAll false
+                    if (bean.displayName() in toReplace) return@removeAll false
+                    renamedFrom[old.id] = old.displayName() to ProxyConfigSnapshot(old)
+                    toReplace[bean.displayName()] = old
+                    true
+                }
             }
         }
 
@@ -373,9 +442,10 @@ object RawUpdater : GroupUpdater() {
                 val current = if (entity.id in inGroup) SagerDatabase.proxyDao.getById(entity.id) else null
                 val updatedBean = entity.requireBean()
                 // 改名依赖旧行的身份。期间若有人移动、编辑或删除该节点，回滚本轮更新。
-                val oldName = renamedFrom[entity.id]
-                if (oldName != null && (current == null || current.displayName() != oldName || current.requireBean() != updatedBean)) {
-                    throw SubscriptionSupersededException(proxyGroup.id)
+                renamedFrom[entity.id]?.let { (oldName, original) ->
+                    if (current == null || current.displayName() != oldName || original.differsFrom(current)) {
+                        throw SubscriptionSupersededException(proxyGroup.id)
+                    }
                 }
                 if (current == null) {
                     // 期间已不在本组，没有更新：与删除一样不计入变化，也不出现在报告里
@@ -450,6 +520,7 @@ object RawUpdater : GroupUpdater() {
         text: String,
         fileName: String = "",
         base64Depth: Int = 0,
+        onTypedShadowsocks: ((AbstractBean, JSONObject) -> Unit)? = null,
         onClashYaml: (Map<*, *>) -> Unit = {},
     ): List<AbstractBean>? {
 
@@ -497,7 +568,7 @@ object RawUpdater : GroupUpdater() {
             // An unrecognized JSON object (an API error body served with 200, an
             // unsupported schema) must fall through like every other path, not
             // come back as "0 nodes": doUpdate would delete the whole group.
-            parseJSON(json).takeIf { it.isNotEmpty() }?.let { return it }
+            parseJSON(json, onTypedShadowsocks = onTypedShadowsocks).takeIf { it.isNotEmpty() }?.let { return it }
         } catch (ignored: Exception) {
         }
 
@@ -507,7 +578,7 @@ object RawUpdater : GroupUpdater() {
             // 一次原始解析（含 Clash 判定），限一层。递归末尾已对解码文本跑过
             // parseProxies，这里不再重复
             val beans = if (base64Depth == 0) {
-                parseRaw(decoded, fileName, base64Depth = 1, onClashYaml = onClashYaml)
+                parseRaw(decoded, fileName, base64Depth = 1, onTypedShadowsocks = onTypedShadowsocks, onClashYaml = onClashYaml)
             } else {
                 parseProxies(decoded).takeIf { it.isNotEmpty() }
             }

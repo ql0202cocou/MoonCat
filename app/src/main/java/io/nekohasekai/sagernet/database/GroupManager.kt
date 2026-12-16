@@ -129,6 +129,18 @@ object GroupManager {
             // The editor does not own list position or the ungrouped marker.
             group.userOrder = current.userOrder
             group.ungrouped = current.ungrouped
+            // 普通分组草稿没有订阅字段，隐藏不代表删除。用事务内最新的设置，切换类型时清掉运行信息。
+            if (editorDefaults != null && group.type == GroupType.BASIC) {
+                group.subscription = current.subscription?.apply {
+                    if (current.type == GroupType.SUBSCRIPTION) {
+                        lastUpdated = 0L
+                        subscriptionUserinfo = ""
+                        bytesUsed = 0L
+                        bytesRemaining = 0L
+                        expiryDate = 0L
+                    }
+                }
+            }
             if (preserveSubscriptionRuntime) {
                 if (editorDefaults != null) {
                     if (group.name == editorDefaults.name) group.name = current.name

@@ -634,15 +634,11 @@ private class ConfigBuild(
     // 不映射、服务器写域名的外核跳，核心声明配置里写构建给的解析服务器（hysteria 1 插件）：插件自己的默认解析在 Android 上
     // 解析不了，改经 sing-box 的本机 DNS 入站（applyPluginDns）。导出不用：导出的插件配置拿到别处运行，用那里的系统解析
     private fun needsPluginDns(bean: AbstractBean, core: HopCore.External) =
-        !forExport && core.takesServerResolver && hasDomainServer(bean)
-
-    // 服务器写的是域名（不为空，也不是 IP）
-    private fun hasDomainServer(bean: AbstractBean) =
-        bean.serverAddress.isNotBlank() && !bean.serverAddress.isIpAddress()
+        !forExport && core.takesServerResolver && bean.serverDomain() != null
 
     // 本组自己的域名节点
-    private fun isGroupDomainHop(proxyEntity: ProxyEntity, bean: AbstractBean) =
-        proxyEntity.groupId == proxy.groupId && hasDomainServer(bean)
+    private fun groupDomain(proxyEntity: ProxyEntity, bean: AbstractBean) =
+        if (proxyEntity.groupId == proxy.groupId) bean.serverDomain() else null
 
     // 写一跳：只有写入与不会失败的计算，会失败的都已在规划里做过，端口与凭据在 sockets 里
     private fun MyOptions.commitHop(chain: ChainState, index: Int, hop: HopPlan, sockets: HopSockets?) {
@@ -651,8 +647,8 @@ private class ConfigBuild(
 
         // 只收本组自己的节点：resolveChain() 还会带进分组的前置 / 落地与跨分组的链成员，
         // 这些节点的域名不该拿去问本组（常是私有、分区解析的）DNS
-        if (groupNameservers.isNotEmpty() && isGroupDomainHop(proxyEntity, bean)) {
-            groupNsDomains += bean.serverAddress
+        if (groupNameservers.isNotEmpty()) {
+            groupDomain(proxyEntity, bean)?.let { groupNsDomains += it }
         }
 
         val tagOut = linkHop(chain, index, proxyEntity) ?: return
@@ -738,7 +734,7 @@ private class ConfigBuild(
     // route.default_domain_resolver。导出不用：neko-sequential 只有 libcore 有，原版 sing-box 1.14
     // 仍经保留下来的 dns-group-N 规则解析出站与映射入站的目标
     private fun resolvesThroughGroupDns(proxyEntity: ProxyEntity, bean: AbstractBean) =
-        !forExport && groupDnsServers.isNotEmpty() && isGroupDomainHop(proxyEntity, bean)
+        !forExport && groupDnsServers.isNotEmpty() && groupDomain(proxyEntity, bean) != null
 
     // 经映射的外核跳的映射入站：外核的流量要经它出去，才能用已 protect 的 socket。返回入站的 tag
     private fun MyOptions.addMappingInbound(

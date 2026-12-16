@@ -357,13 +357,13 @@ internal fun planChain(entity: ProxyEntity, context: ChainPlanContext, checkHop:
 // Android 应用进程中的 Go 网络栈不一定能枚举接口。只在本机实际拨号的跳上换成当前索引，
 // 保留快照里的原名，供分享、导出以及可能在另一端拨号的同一节点使用。
 private fun AbstractBean.withLocalScope(interfaceIndex: (String) -> Int?): AbstractBean {
-    val address = serverAddress ?: return this
+    val address = dialServer() ?: return this
     if (!address.isScopedIpv6Address()) return this
     val host = address.removeSurrounding("[", "]")
     val zone = host.substringAfter('%')
     if (zone.all { it in '0'..'9' }) return this
     val index = interfaceIndex(zone) ?: return this
-    return clone().also { it.serverAddress = host.substringBefore('%') + "%" + index }
+    return clone().also { it.replaceDialServer(host.substringBefore('%') + "%" + index, preserveSni = false) }
 }
 
 // 试生成外核配置用的占位端口与占位凭据，生成的配置随即丢弃；不为它消耗随机数

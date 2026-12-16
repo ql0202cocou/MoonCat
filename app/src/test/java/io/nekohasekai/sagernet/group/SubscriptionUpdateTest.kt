@@ -18,9 +18,14 @@ import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
 import io.nekohasekai.sagernet.fmt.ProfileRecord
 import io.nekohasekai.sagernet.fmt.buildConfig
 import io.nekohasekai.sagernet.fmt.selectorMemberUnchanged
+import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.testConfigSettings
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pinned
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.ss
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
 import io.nekohasekai.sagernet.uitest.UiTestBase
+import moe.matsuri.nb4a.proxy.config.ConfigBean
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.After
 import org.junit.Before
@@ -96,6 +101,123 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertEquals(GroupType.BASIC, GroupRepository.getGroup(saved.groupId)?.type)
         assertEquals(2L, ProfileRepository.countProfilesByGroup(original.id))
         assertEquals(2, GroupRepository.getAllGroups().size)
+    }
+
+    private fun jsonSubscription(deduplicate: Boolean = false, block: suspend SubscriptionUpdateFixture.() -> Unit) = ui.bg {
+        val fixture = SubscriptionUpdateFixture("json", if (deduplicate) "duplicates" else "unique", 2)
+        fixture.prepare()
+        try {
+            fixture.block()
+        } finally {
+            fixture.cleanup()
+        }
+    }
+
+    @Test
+    fun sameTypedShadowsocksAfterUpgradeKeepsRowSelectionReferencesAndOverrides() = jsonSubscription {
+        val simple = ss("simple")
+        val advanced = ss("advanced").put("server_port", 8443).put("udp_over_tcp", true)
+        val old = listOf(simple, advanced).map { node ->
+            val bean = node.parseShadowsocks().apply {
+                customOutboundJson = """{"connect_timeout":"3s"}"""
+                customConfigJson = """{"log":{"disabled":true}}"""
+            }
+            ProfileRepository.createProfile(groupId, bean).also {
+                SagerDatabase.proxyDao.addTraffic(it.id, 123, 456, it.trafficEpoch)
+                SagerDatabase.proxyDao.updateStatus(it.id, 1, 42, null)
+            }
+        }
+        DataStore.selectedProxy = old.first().id
+        GroupRepository.updateGroup(GroupRepository.getGroup(groupId)!!.copy(
+            frontProxy = old.first().id, landingProxy = old.last().id))
+        file.writeText("[$simple,$advanced]")
+        val report = update()
+        assertEquals(0, report.added)
+        assertEquals(0, report.deleted)
+        assertEquals(2, report.updated)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(old.map { it.id }, rows.map { it.id })
+        assertEquals(listOf("simple", "advanced"), rows.map { it.displayName() })
+        assertEquals(old.first().id, DataStore.selectedProxy)
+        val group = GroupRepository.getGroup(groupId)!!
+        assertEquals(old.first().id, group.frontProxy)
+        assertEquals(old.last().id, group.landingProxy)
+        for ((before, after) in old.zip(rows)) {
+            assertEquals(123L, after.tx)
+            assertEquals(456L, after.rx)
+            assertEquals(before.requireBean().customOutboundJson, after.requireBean().customOutboundJson)
+            assertEquals(before.requireBean().customConfigJson, after.requireBean().customConfigJson)
+        }
+        assertEquals(42, rows.first().ping)
+        assertEquals(0, rows.last().status)
+        assertTrue(JSONObject((rows.last().requireBean() as ConfigBean).config).getBoolean("udp_over_tcp"))
+        assertEquals(0, update().updated)
+    }
+
+    @Test
+    fun untaggedRawSimpleShadowsocksBecomesShareableWithoutLosingItsId() = jsonSubscription {
+        val node = ss().apply { remove("tag") }
+        val raw = ConfigBean().apply {
+            type = 1
+            config = node.toString()
+            initializeDefaultValues()
+            customOutboundJson = """{"connect_timeout":"2s"}"""
+        }
+        val old = ProfileRepository.createProfile(groupId, raw)
+        file.writeText("[$node]")
+        val report = update()
+        assertEquals(0, report.deleted)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals(old.id, row.id)
+        assertTrue(row.haveStandardLink())
+        assertEquals(raw.customOutboundJson, row.requireBean().customOutboundJson)
+    }
+
+    @Test
+    fun shadowsocksUpgradeDoesNotGuessBetweenTransportsOrChangedPasswords() = jsonSubscription {
+        val old = ProfileRepository.createProfile(groupId, ss().parseShadowsocks())
+        val other = ProfileRepository.createProfile(groupId, ss().put("server_port", 8443).parseShadowsocks())
+        val a = ss("a").put("udp_over_tcp", true)
+        val b = ss("b").put("multiplex", JSONObject().put("enabled", true))
+        val c = ss("c").put("server_port", 8443).put("password", "changed").put("udp_over_tcp", true)
+        file.writeText("[$a,$b,$c]")
+        assertEquals(2, update().deleted)
+        assertNull(ProfileRepository.getProfile(old.id))
+        assertNull(ProfileRepository.getProfile(other.id))
+    }
+
+    @Test
+    fun pinnedOutboundRenameKeepsTrafficAndTestResult() = jsonSubscription {
+        file.writeText("[${pinned("before")}]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        DataStore.selectedProxy = old.id
+        SagerDatabase.proxyDao.addTraffic(old.id, 123, 456, old.trafficEpoch)
+        SagerDatabase.proxyDao.updateStatus(old.id, 1, 42, null)
+        file.writeText("[${pinned("after")}]")
+        val report = update()
+        assertEquals(1, report.updated)
+        assertEquals(0, report.deleted)
+        assertEquals(0, report.added)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals("after", row.displayName())
+        assertEquals("after", JSONObject((row.requireBean() as ConfigBean).config).getString("tag"))
+        assertEquals(old.id, row.id)
+        assertEquals(old.id, DataStore.selectedProxy)
+        assertEquals(123L, row.tx)
+        assertEquals(456L, row.rx)
+        assertEquals(42, row.ping)
+    }
+
+    @Test
+    fun deduplicationIgnoresOnlyOutboundLabels() = jsonSubscription(deduplicate = true) {
+        val nodes = listOf(ss("first"), ss("alias"), ss("uot").put("udp_over_tcp", true),
+            ss("uot-alias").put("udp_over_tcp", true), ss("other").put("udp_over_tcp", false),
+            pinned(), pinned("hy-alias"), pinned("routed").put("detour", "hop"))
+        file.writeText(nodes.joinToString(prefix = "[", postfix = "]"))
+        update()
+        assertEquals(listOf("first", "uot", "other", "hy2", "routed"),
+            ProfileRepository.getProfilesByGroup(groupId).map { it.displayName() })
     }
 
     @Test

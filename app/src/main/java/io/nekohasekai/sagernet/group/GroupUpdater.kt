@@ -9,6 +9,8 @@ import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.fillHostFromServerAddress
 import io.nekohasekai.sagernet.fmt.fillSniFromServerAddress
+import io.nekohasekai.sagernet.fmt.replaceDialServer
+import io.nekohasekai.sagernet.fmt.serverDomain
 import io.nekohasekai.sagernet.fmt.supportsAddressRewrite
 import io.nekohasekai.sagernet.ktx.*
 import kotlinx.coroutines.*
@@ -47,9 +49,12 @@ abstract class GroupUpdater {
         val ipv6Mode = DataStore.ipv6Mode
 
         // 同一订阅里的节点常共用域名：每个域名只解析一次，结果套用到所有同域名节点
-        val byDomain = profiles.filter {
-            supportsAddressRewrite(it) && !it.serverAddress.isIpAddress()
-        }.groupBy { it.serverAddress }
+        val byDomain = linkedMapOf<String, MutableList<AbstractBean>>()
+        for (profile in profiles) {
+            if (!supportsAddressRewrite(profile)) continue
+            val domain = profile.serverDomain() ?: continue
+            byDomain.getOrPut(domain) { mutableListOf() }.add(profile)
+        }
         // 进度只数要解析的节点（onDone 按域名下的节点数累加），已是 IP 的不算，进度条才能走满
         val progress = Progress(byDomain.values.sumOf { it.size })
         GroupUpdater.progress[groupId] = progress
@@ -87,10 +92,10 @@ abstract class GroupUpdater {
 
     // addresses 已按 IPv6 模式过滤排序且非空（lookupServerAddress 的结果，空的按解析失败在调用方处理）：取第一个
     protected fun rewriteAddress(bean: AbstractBean, addresses: List<InetAddress>) {
-        val address = addresses.first().hostAddress
+        val address = checkNotNull(addresses.first().hostAddress)
         fillSniFromServerAddress(bean)
         fillHostFromServerAddress(bean)
-        bean.serverAddress = address
+        bean.replaceDialServer(address, preserveSni = true)
     }
 
     companion object {

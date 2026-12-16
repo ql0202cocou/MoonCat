@@ -3,20 +3,38 @@ package io.nekohasekai.sagernet.group
 import android.app.Application
 import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.SilencedLogs
+import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.database.ProxyGroup
+import io.nekohasekai.sagernet.fmt.ConfigBuildMode
+import io.nekohasekai.sagernet.fmt.ConfigInput
+import io.nekohasekai.sagernet.fmt.ConfigSnapshot
+import io.nekohasekai.sagernet.fmt.FakeConfigPlatform
+import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
+import io.nekohasekai.sagernet.fmt.ProfileRecord
+import io.nekohasekai.sagernet.fmt.buildConfig
 import io.nekohasekai.sagernet.fmt.buildSingBoxOutbound
 import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
+import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
+import io.nekohasekai.sagernet.fmt.testConfigSettings
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.HOST
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pin
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.pinned
+import io.nekohasekai.sagernet.group.JsonOutboundFixtures.ss
 import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.net.InetAddress
 
 // parseJSON 的分派：hysteria 1 原生客户端配置与 sing-box 格式的 hysteria 出站要走不同分支
 @RunWith(RobolectricTestRunner::class)
@@ -24,6 +42,89 @@ import org.robolectric.annotation.Config
 class RawUpdaterJsonTest {
 
     @get:Rule val logs = SilencedLogs()
+
+    @Test
+    fun mixedJsonNormalizesOnlyLegacyFieldsAndKeepsAdvancedOptions() {
+        val plain = ss().put("remarks", "old").put("plugin", "none").put("plugin_opts", "ignored")
+        val uot = JSONObject(plain.toString()).put("udp_over_tcp", true)
+        for (node in listOf(plain, uot, pinned())) {
+            node.put("server_port", "443")
+            val before = node.toString()
+            for (input in listOf(node, JSONObject().put("outbounds", JSONArray().put(node)))) {
+                val bean = parseJSON(input).single()
+                assertEquals(node.getString("tag"), bean.name)
+                val outbound = JSONObject(buildSingBoxOutbound(bean, false).asMap())
+                assertTrue(outbound.get("server_port") is Number)
+                assertEquals(443, outbound.getInt("server_port"))
+                for (key in listOf("remarks", "plugin", "plugin_opts")) assertFalse(outbound.has(key))
+                if (node === uot) assertTrue(outbound.getBoolean("udp_over_tcp"))
+                if (node.has("tls")) assertEquals(pin, outbound.getJSONObject("tls").getString("certificate_public_key_sha256"))
+            }
+            assertEquals(before, node.toString())
+        }
+        plain.remove("tag")
+        assertEquals("old", parseJSON(plain).single().name)
+        assertOutboundPreserved(ss().put("plugin", "obfs-local").put("plugin_opts", "obfs=http").put("udp_over_tcp", true))
+    }
+
+    @Test
+    fun invalidTypedPortsNeverGetTruncatedOrDefaulted() {
+        for (port in listOf(0, 65536, 443.5, "443.5", "bad", 4294967739L)) {
+            val nodes = JSONArray().put(ss().put("server_port", port)).put(pinned().put("server_port", port))
+            assertTrue(parseJSON(nodes).isEmpty())
+        }
+    }
+
+    @Test
+    fun outboundComparisonPreservesSecurityRoutingAndFullConfigTags() {
+        fun raw(node: JSONObject) = parseJSON(node).single() as ConfigBean
+        val first = raw(pinned("first"))
+        val second = raw(pinned("second"))
+        assertEquals(first.comparisonKey(), second.comparisonKey())
+        assertEquals(first.hashCode(), second.hashCode())
+        assertNotEquals(first, raw(pinned().put("password", "other")))
+        assertNotEquals(first, raw(pinned().apply { getJSONObject("tls").put("certificate_public_key_sha256", "other") }))
+        assertNotEquals(first, raw(pinned().put("detour", "other")))
+        assertNotEquals(first, raw(pinned().apply { getJSONObject("tls").put("tag", "nested") }))
+        assertNotEquals(first, raw(pinned()).apply { customOutboundJson = "{}" })
+        first.type = 0
+        second.type = 0
+        assertNotEquals(first, second)
+    }
+
+    @Test
+    fun nodeDomainsUseGroupDnsInEveryBuildModeWithoutReplacingExplicitResolver() = runBlocking {
+        val resolver = JSONObject().put("server", "explicit")
+        for (node in listOf(ss(), ss().put("udp_over_tcp", true), pinned(), pinned().put("domain_resolver", resolver))) {
+            val bean = RawUpdater.parseRaw(node.toString())!!.single()
+            val member = ProxyEntity(id = 5, groupId = 1).putBean(bean)
+            val group = ProxyGroup(id = 1, proxyServerNameserver = "192.0.2.53")
+            val main = ProfileRecord.of(member)
+            val source = MemoryConfigDataSource(listOf(group), listOf(member), emptyList())
+            for (mode in ConfigBuildMode.entries) {
+                val snap = ConfigSnapshot.collect(source, main, mode)
+                val platform = FakeConfigPlatform(parse = {
+                    if (it == "192.0.2.53") InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 53)) else null
+                })
+                val result = buildConfig(ConfigInput(mode, main, testConfigSettings(), snap, emptyMap(), platform))
+                val config = JSONObject(result.config)
+                val outbounds = config.getJSONArray("outbounds")
+                val outbound = (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
+                    .first { it.optString("server") == HOST }
+                if (node.has("domain_resolver")) {
+                    assertEquals("explicit", outbound.getJSONObject("domain_resolver").getString("server"))
+                } else {
+                    val rule = config.getJSONObject("dns").getJSONArray("rules").getJSONObject(0)
+                    assertEquals(mode.name, "dns-group-0", rule.getString("server"))
+                    assertEquals(HOST, rule.getJSONArray("domain").getString(0))
+                    if (mode != ConfigBuildMode.EXPORT) {
+                        assertEquals("dns-node-1", outbound.getJSONObject("domain_resolver").getString("server"))
+                    }
+                }
+                if (node.has("tls")) assertEquals(pin, outbound.getJSONObject("tls").getString("certificate_public_key_sha256"))
+            }
+        }
+    }
 
     // 同一出站直接粘贴、数组订阅、完整配置中的 outbounds 都应保留校验与传输语义。
     private fun assertOutboundPreserved(node: JSONObject) {

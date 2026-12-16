@@ -87,6 +87,51 @@ private class DbGate : AutoCloseable {
  */
 class EditorSaveOutlivesPageTest : UiTestBase() {
 
+    @Test
+    fun basicGroupKeepsHiddenSubscriptionSettingsAcrossReopening() {
+        val id = UiFixtures.install().subscriptionGroup.id
+        fun open() = ui.launch(GroupSettingsActivity::class.java,
+            editIntent(GroupSettingsActivity::class.java, GroupSettingsActivity.EXTRA_GROUP_ID, id))
+        fun saved() = ui.bg { GroupRepository.getGroup(id)!! }
+        ui.bg {
+            val group = GroupRepository.getGroup(id)!!
+            group.subscription!!.apply {
+                deduplication = true
+                customUserAgent = "test-agent"
+                subscriptionUserinfo = "upload=123"
+            }
+            GroupRepository.updateGroup(group)
+        }
+        val first = open()
+        val link = EditorCache.subscriptionLink
+        assertTrue(link.isNotBlank())
+        EditorCache.groupType = GroupType.BASIC
+        EditorCache.dirty = true
+        saveEditor(first.get())
+        val basic = saved()
+        assertEquals(GroupType.BASIC, basic.type)
+        assertEquals(link, basic.subscription?.link)
+        basic.subscription!!.apply {
+            assertEquals(0L, lastUpdated)
+            assertEquals("", subscriptionUserinfo)
+            assertEquals(0L, bytesUsed)
+            assertEquals(0L, bytesRemaining)
+            assertEquals(0L, expiryDate)
+        }
+        ui.destroyNow(first)
+        val second = open()
+        EditorCache.groupType = GroupType.SUBSCRIPTION
+        EditorCache.dirty = true
+        assertEquals(link, EditorCache.subscriptionLink)
+        saveEditor(second.get())
+        val restored = saved()
+        assertEquals(GroupType.SUBSCRIPTION, restored.type)
+        assertEquals(link, restored.subscription?.link)
+        assertEquals(1, restored.subscription?.type)
+        assertTrue(restored.subscription!!.deduplication)
+        assertEquals("test-agent", restored.subscription!!.customUserAgent)
+    }
+
     // 分组 / 路由编辑器的 extra 键与节点编辑器不同，节点编辑器走 ui.launchEditor
     private fun editIntent(type: Class<*>, key: String, id: Long) =
         Intent(ApplicationProvider.getApplicationContext(), type).putExtra(key, id)
