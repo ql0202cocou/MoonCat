@@ -24,20 +24,20 @@ import kotlin.math.roundToInt
 internal fun Context.streetDp(dp: Int) = (dp * resources.displayMetrics.density).roundToInt()
 
 // 双行顶栏和底栏合计至少 262dp，再留出系统栏和一张节点卡片的高度。
-internal val Context.shortStreetWindow get() = resources.configuration.screenHeightDp in 1 until 400
+internal fun Context.shortStreetWindow(height: Int) = height in 1 until streetDp(400)
 
 /** 四个一级页面共用标题和操作行。状态栏插入区仍由 InsetAppBarLayout 接管。 */
 internal fun Toolbar.streetHeader(art: Int, controls: View) {
     val bar = parent as InsetAppBarLayout
     val ctx = bar.context
-    updateLayoutParams { height = ctx.streetDp(if (ctx.shortStreetWindow) 48 else 52) }
+    val page = bar.parent as View
+    val fullTitle = title
     setTitleTextAppearance(ctx, R.style.TextAppearance_StreetTitle)
     setTitleMarginStart(ctx.streetDp(4))
     setBackgroundColor(android.graphics.Color.TRANSPARENT)
     bar.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
         ctx.getColorAttr(R.attr.appBarColor), ctx.getColorAttr(R.attr.streetSkyEnd)
     ))
-    (controls.parent as? ViewGroup)?.removeView(controls)
     if (controls is TabLayout) {
         controls.background = null
         controls.tabMode = TabLayout.MODE_SCROLLABLE
@@ -48,12 +48,6 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
         controls.setTabTextColors(ColorUtils.setAlphaComponent(ink, 227), ink)
         controls.setPaddingRelative(ctx.streetDp(7), 0, 0, 0)
         controls.clipToPadding = false
-    }
-    if (ctx.shortStreetWindow) {
-        // 矮窗口把页签或搜索框放进标题位置，菜单仍由 Toolbar 排版。
-        title = null
-        addView(controls, Toolbar.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.streetDp(48)))
-        return
     }
     val scene = StreetScene(ctx, art)
     val row = object : LinearLayout(ctx) {
@@ -69,9 +63,32 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
         }
     }
     row.gravity = Gravity.CENTER_VERTICAL
-    row.addView(controls, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     row.addView(scene, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
-    bar.addView(row, ViewGroup.LayoutParams.MATCH_PARENT, ctx.streetDp(48))
+    var compact: Boolean? = null
+    fun arrange(short: Boolean) {
+        if (compact == short) return
+        compact = short
+        val focus = controls.findFocus()
+        (controls.parent as? ViewGroup)?.removeView(controls)
+        updateLayoutParams { height = ctx.streetDp(if (short) 48 else 52) }
+        if (short) {
+            bar.removeView(row)
+            title = null
+            // 页签只占实际所需宽度，余下空白仍由工具栏接收点击。搜索框占满剩余空间。
+            val width = if (controls is TabLayout) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+            addView(controls, Toolbar.LayoutParams(width, ctx.streetDp(48)))
+        } else {
+            title = fullTitle
+            row.addView(controls, 0, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            bar.addView(row, ViewGroup.LayoutParams.MATCH_PARENT, ctx.streetDp(48))
+        }
+        focus?.requestFocus()
+    }
+    // 分屏拖动不一定重建页面。复用原来的页签和输入框，保留选择、查询与焦点。
+    arrange(ctx.shortStreetWindow(ctx.streetDp(ctx.resources.configuration.screenHeightDp)))
+    page.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+        arrange(ctx.shortStreetWindow(bottom - top))
+    }
 }
 
 internal fun TabLayout.Tab.styleStreetTab() {

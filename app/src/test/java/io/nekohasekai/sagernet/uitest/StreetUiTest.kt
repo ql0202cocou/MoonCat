@@ -11,6 +11,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.descendants
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import androidx.preference.Preference
 import com.google.android.material.tabs.TabLayout
@@ -230,6 +231,73 @@ class StreetUiTest : UiTestBase() {
         main.connection.service = null
     }
 
+    // 阻塞卡片的异步读库，让 B 的测速先开始。切回 A 时，卡片从未显示过中间的 B。
+    private fun testWhileProfileRefreshIsPending(switchBack: Boolean) {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val (a, b) = UiFixtures.profileIds(DataStore.selectedGroup)
+        DataStore.currentProfile = a
+        main.connect()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var tested = 0L
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                tested = DataStore.currentProfile
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return 123
+            }
+        }
+        fun switch(from: Long, to: Long) {
+            DataStore.selectedProxy = to
+            DataStore.currentProfile = to
+            main.cbSelectorUpdate(from, to)
+        }
+        try {
+            IoGate().use {
+                switch(a, b)
+                main.binding.stats.performClick()
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                assertEquals(b, tested)
+                if (switchBack) switch(b, a)
+            }
+        } finally {
+            release.countDown()
+        }
+        UiSettle.settle()
+        main.connection.service = null
+        assertEquals(if (switchBack) "Tokyo 01 VMess" else "Singapore 02 SS",
+            main.findViewById<TextView>(R.id.street_profile).text.toString())
+        assertEquals(if (switchBack) main.getString(R.string.street_tap) else "123 ms",
+            main.findViewById<TextView>(R.id.street_action).text.toString())
+        assertEquals(!switchBack, main.findViewById<View>(R.id.street_cat).isShown)
+    }
+
+    @Test fun newProfileTestSurvivesDelayedNameRefresh() = testWhileProfileRefreshIsPending(false)
+
+    @Test fun returningBeforeNameRefreshDiscardsIntermediateProfileTest() = testWhileProfileRefreshIsPending(true)
+
+    @Test fun testFinishingBeforeSelectorNotificationChecksRunningProfile() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val (a, b) = UiFixtures.profileIds(DataStore.selectedGroup)
+        DataStore.currentProfile = a
+        main.connect()
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                // 后台已经落库，但选择器通知还没有到达主线程。
+                DataStore.currentProfile = b
+                return 123
+            }
+        }
+        main.tap(main.binding.stats)
+        main.connection.service = null
+        assertEquals(b, DataStore.currentProfile)
+        assertEquals(main.getString(R.string.street_tap), main.findViewById<TextView>(R.id.street_action).text)
+        assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+    }
+
     @Test fun pinnedCardKeepsLastRowReachableAndFollowsProfileSelection() {
         DataStore.streetUi = true
         val main = ui.launchMain(extraProfiles = 12).get()
@@ -293,20 +361,24 @@ class StreetUiTest : UiTestBase() {
         main.connection.service = null
     }
 
+    private fun MainActivity.applySystemBars(left: Int = 20, right: Int = 0, bottom: Int = 24) {
+        val content = findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(left * 2, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, right * 2, bottom * 2))
+                .build()
+        }
+        ViewCompat.dispatchApplyWindowInsets(content, WindowInsetsCompat.Builder().build())
+        UiSettle.settle()
+    }
+
     private fun checkShortWindow(widthDp: Int, heightDp: Int, fontScale: Float = 1f) {
         RuntimeEnvironment.setQualifiers("en-rUS-w${widthDp}dp-h${heightDp}dp-land-notnight-xhdpi")
         RuntimeEnvironment.setFontScale(fontScale)
         DataStore.streetUi = true
         val main = ui.launchMain(extraProfiles = 12).get()
-        val content = main.findViewById<View>(android.R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
-            WindowInsetsCompat.Builder(insets)
-                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(40, 48, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-                .build()
-        }
-        ViewCompat.dispatchApplyWindowInsets(content, WindowInsetsCompat.Builder().build())
-        UiSettle.settle()
+        main.applySystemBars()
         val config = main.hostedFragment<ConfigurationFragment>()
         val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
         val footer = main.findViewById<View>(R.id.street_footer)
@@ -333,6 +405,106 @@ class StreetUiTest : UiTestBase() {
     @Test fun narrowSplitScreenKeepsProfileAndActionsVisible() = checkShortWindow(360, 250)
 
     @Test fun largeTextInSplitScreenStillLeavesTouchSpace() = checkShortWindow(360, 250, 2f)
+
+    @Test fun sideNavigationBarLeavesReadableProfileName() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w600dp-h320dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.connect()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        fun checkName() {
+            assertEquals("Tokyo 01 VMess", name.text.toString())
+            assertTrue(name.isShown && name.width > 0)
+            assertTrue("节点名全部被省略", name.layout.getEllipsisCount(0) < name.length())
+        }
+        main.applySystemBars(left = 32, right = 48, bottom = 0)
+        checkName()
+        main.applySystemBars(left = 0)
+        checkName()
+        main.applySystemBars(left = 32, right = 48, bottom = 0)
+        checkName()
+    }
+
+    @Test fun compactToolbarGapLocatesSelectedProfileAndTabsStillSwitch() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w640dp-h340dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 20).get()
+        val config = main.hostedFragment<ConfigurationFragment>()
+        val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
+        // 等首次定位完成，再滚到末尾，从窗口发送真实触摸。
+        UiSettle.settle(600)
+        UiSettle.advanceFrames(15)
+        list.scrollBy(0, 1_000_000)
+        UiSettle.settle()
+        assertTrue(list.firstVisible() > 0)
+        val bar = config.toolbar
+        main.tap(bar.width * .58f, top(bar) + bar.height / 2f)
+        UiSettle.settle(500)
+        assertEquals(0, list.firstVisible())
+        main.tap(config.tabLayout.getTabAt(1)!!.view)
+        UiSettle.settle(500)
+        assertEquals(1, config.groupPager.currentItem)
+    }
+
+    // 改变实际可用高度，不触发 Activity 重建或重新加载资源。
+    private fun MainActivity.resizeHeight(dp: Int) {
+        val pixels = (dp * resources.displayMetrics.density).toInt()
+        binding.root.updateLayoutParams { height = pixels }
+        UiSettle.settle()
+        assertEquals(pixels, binding.root.height)
+    }
+
+    @Test fun resizingWithoutRecreationReflowsBothBarsInEitherDirection() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w640dp-h414dp-land-notnight-xhdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 12).get()
+        main.applySystemBars(left = 34)
+        main.connect()
+        val config = main.hostedFragment<ConfigurationFragment>()
+        val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
+        val footer = main.findViewById<View>(R.id.street_footer)
+        val originalHeight = footer.height
+        fun resize(dp: Int): Int {
+            main.resizeHeight(dp)
+            val available = top(footer) - top(list)
+            assertTrue("窗口 ${dp}dp 时列表仅剩 ${available}px", available >= 96)
+            assertTrue(config.tabLayout.isShown && config.tabLayout.tabCount == 2)
+            val name = main.findViewById<TextView>(R.id.street_profile)
+            assertEquals("Tokyo 01 VMess", name.text.toString())
+            assertTrue(name.isShown && name.width > 0 && name.layout.getEllipsisCount(0) < name.length())
+            assertEquals(dp >= 320, main.findViewById<View>(R.id.status).isShown)
+            assertEquals(dp >= 320, main.findViewById<View>(R.id.tx).isShown)
+            return available
+        }
+        val shrunk = resize(361)
+        assertTrue(config.toolbar.title.isNullOrEmpty())
+        assertTrue(footer.height < originalHeight)
+        resize(250)
+        assertEquals(shrunk, resize(361))
+        resize(414)
+        assertEquals(originalHeight, footer.height)
+        assertEquals(main.getString(R.string.app_name), config.toolbar.title)
+        assertEquals(shrunk, resize(361))
+        gapAboveControls(main, list)
+    }
+
+    @Test fun resizingKeepsSettingsSearchAndFocus() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w640dp-h414dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.page(R.id.nav_settings)
+        val field = main.findViewById<EditText>(R.id.street_search_input)
+        assertTrue(field.requestFocus())
+        field.setText("Sunny")
+        UiSettle.settle()
+        for (height in listOf(361, 414)) {
+            main.resizeHeight(height)
+            assertTrue(field.isShown && field.isFocused && field.width > 0)
+            assertEquals("Sunny", field.text.toString())
+            assertEquals(1, main.settingsList().listView.adapter!!.itemCount)
+        }
+    }
 
     @Test fun settingsSearchMatchesOnlyVisibleInterfacePreferences() {
         DataStore.streetUi = true

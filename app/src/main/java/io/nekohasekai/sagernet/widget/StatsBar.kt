@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import androidx.core.view.isVisible
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -30,6 +31,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 主界面的状态卡片：悬浮在 Dock 上方，显示上下行速率与连接状态，点按测试连通性。
@@ -50,8 +52,11 @@ class StatsBar @JvmOverloads constructor(
     private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
     private val cat by lazy { findViewById<View>(R.id.street_cat) }
     private var profileJob: Job? = null
-    private var shownProfileId: Long? = null
-    private var singleLine = false
+    // 每次测速单独记录归属，后台在调用服务前写入，主线程刷新节点时读取。
+    private var testProfile: AtomicReference<Long?>? = null
+    private enum class StreetLines { NORMAL, SEPARATE_PROFILE, SINGLE }
+    private var lines = StreetLines.NORMAL
+    private val inlineProfileParams by lazy { profile.layoutParams as LinearLayout.LayoutParams }
     private var connected = false
     private var passed = false
 
@@ -84,36 +89,52 @@ class StatsBar @JvmOverloads constructor(
         if (!pinned) behavior.slideDown(this, false)
     }
 
-    override fun onFinishInflate() {
-        super.onFinishInflate()
-        if (!pinned) return
-        // 窄屏或放大字号时单列节点名，给连接状态和测试结果留出完整一行。
-        val config = resources.configuration
-        if (context.shortStreetWindow) {
-            txText.maxLines = 1
-            rxText.maxLines = 1
+    // 宽度已经减去两侧系统栏和并排的导航。跨断点时复用控件，保留测速和连接状态。
+    internal fun arrangeStreet(width: Int, height: Int) {
+        val limit = if (context.shortStreetWindow(height)) 1 else Int.MAX_VALUE
+        if (txText.maxLines != limit) txText.maxLines = limit
+        if (rxText.maxLines != limit) rxText.maxLines = limit
+        val next = when {
+            width >= context.streetDp(350) * resources.configuration.fontScale -> StreetLines.NORMAL
+            height < context.streetDp(320) -> StreetLines.SINGLE
+            else -> StreetLines.SEPARATE_PROFILE
         }
-        if ((config.screenWidthDp - context.streetDockWidthDp) / config.fontScale < 350f) {
-            action.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            action.gravity = android.view.Gravity.END
-            if (config.screenHeightDp < 320) {
-                // 极矮分屏放不下三行大字，保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
-                singleLine = true
-                (txText.parent as View).isVisible = false
-                statusText.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                return
-            }
-            val row = profile.parent as LinearLayout
-            val column = row.parent as LinearLayout
+        if (next == lines) return
+        val row = statusText.parent as LinearLayout
+        val column = row.parent as LinearLayout
+        val speeds = txText.parent as LinearLayout
+        if (next == StreetLines.SEPARATE_PROFILE) {
+            val profileRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+            val params = LinearLayout.LayoutParams(inlineProfileParams)
+            params.marginStart = 0
+            params.marginEnd = 0
             row.removeView(profile)
-            (cat.parent as ViewGroup).removeView(cat)
-            val profileRow = LinearLayout(context).apply {
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(profile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(cat)
-            }
+            speeds.removeView(cat)
+            profileRow.addView(profile, params)
+            profileRow.addView(cat)
             column.addView(profileRow, 1)
+        } else if (lines == StreetLines.SEPARATE_PROFILE) {
+            val profileRow = profile.parent as LinearLayout
+            profileRow.removeAllViews()
+            column.removeView(profileRow)
+            row.addView(profile, row.indexOfChild(action), inlineProfileParams)
+            speeds.addView(cat)
         }
+        lines = next
+        fun textParams(fill: Boolean) = if (fill) {
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        action.layoutParams = textParams(next != StreetLines.NORMAL)
+        action.gravity = Gravity.END
+        statusText.layoutParams = textParams(next == StreetLines.SINGLE)
+        speeds.isVisible = next != StreetLines.SINGLE
+        updateStreetStatus()
+    }
+
+    private fun updateStreetStatus() {
+        // 极矮分屏保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
+        statusText.isVisible = lines != StreetLines.SINGLE || !connected
+        findViewById<View>(R.id.street_dot).contentDescription = if (statusText.isVisible) null else statusText.text
     }
 
     override fun onDetachedFromWindow() {
@@ -240,15 +261,17 @@ class StatsBar @JvmOverloads constructor(
         TooltipCompat.setTooltipText(this, text)
     }
 
+    private fun runningProfileId() = DataStore.currentProfile.takeIf { it > 0 } ?: DataStore.selectedProxy
+
     fun refreshProfile(serviceName: String? = null) {
         if (!pinned) return
         profileJob?.cancel()
         val running = connected
+        val test = testProfile
         if (serviceName != null) profile.text = serviceName
         profileJob = context.unwrapTo<MainActivity>().lifecycleScope.launch {
             val (id, name) = onIoDispatcher {
-                val current = if (running) DataStore.currentProfile.takeIf { it > 0 } else null
-                val id = current ?: DataStore.selectedProxy
+                val id = if (running) runningProfileId() else DataStore.selectedProxy
                 val name = serviceName ?: try {
                     ProfileRepository.getProfile(id)?.displayName()
                 } catch (_: IOException) {
@@ -256,9 +279,9 @@ class StatsBar @JvmOverloads constructor(
                 }
                 id to name.orEmpty()
             }
-            // 回调可能重复或迟到，同一节点的刷新保留测速；切换时旧测速不能回填到新节点。
-            if (running && shownProfileId != null && shownProfileId != id) resetTest()
-            shownProfileId = id
+            // 读库期间可能已经开始新测速，快速往返也可能根本没显示过中间的节点。
+            val testedId = test?.get()
+            if (test === testProfile && testedId != null && testedId != id) resetTest()
             profile.text = name
         }
     }
@@ -269,6 +292,7 @@ class StatsBar @JvmOverloads constructor(
 
     private fun resetTest() {
         testJob?.cancel()
+        testProfile = null
         passed = false
         refreshCat()
         action.setText(R.string.street_tap)
@@ -288,10 +312,8 @@ class StatsBar @JvmOverloads constructor(
         setStatus(context.getText(label))
         action.isVisible = connected
         rxText.isVisible = connected
-        val dot = findViewById<View>(R.id.street_dot)
-        statusText.isVisible = !singleLine || !connected
-        dot.contentDescription = if (statusText.isVisible) null else statusText.text
-        dot.background = GradientDrawable().apply {
+        updateStreetStatus()
+        findViewById<View>(R.id.street_dot).background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(context.getColorAttr(if (connected) R.attr.streetOnline else R.attr.streetPanelDetail))
         }
@@ -364,9 +386,23 @@ class StatsBar @JvmOverloads constructor(
             setStatus(app.getText(R.string.connection_test_testing))
         }
         testJob?.cancel()
+        val test = if (pinned) AtomicReference<Long?>() else null
+        testProfile = test
         testJob = activity.lifecycleScope.launch {
             try {
-                val elapsed = withContext(Dispatchers.Default) { activity.urlTest() }
+                val elapsed = withContext(Dispatchers.Default) {
+                    if (test == null) return@withContext activity.urlTest()
+                    val id = runningProfileId()
+                    test.set(id)
+                    val result = runCatching { activity.urlTest() }
+                    ensureActive()
+                    // 选择器通知和名称查询都可能晚于测速返回，成功、失败都先核对运行节点。
+                    if (runningProfileId() == id) result.getOrThrow() else null
+                }
+                if (elapsed == null) {
+                    resetTest()
+                    return@launch
+                }
                 if (pinned) {
                     action.text = context.getString(R.string.street_latency, elapsed)
                     passed = true
