@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"io"
 	"libcore/device"
+	"net/netip"
 	"strings"
 
 	"github.com/oschwald/maxminddb-golang"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/nekoutils"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 // openGeoIP opens a sing-geoip database; the reader is its own closer.
@@ -28,7 +30,7 @@ func geoipRulesFrom(reader *maxminddb.Reader, countryCode string) (rules []optio
 
 	// countryCode 已由 geoipCache.normalize 转成小写
 	networks := reader.Networks(maxminddb.SkipAliasedNetworks)
-	var cidrs []string
+	var cidrs badoption.Listable[*badoption.Prefixable]
 	var nextCountryCode string
 	for networks.Next() {
 		ipNet, err := networks.Network(&nextCountryCode)
@@ -38,7 +40,13 @@ func geoipRulesFrom(reader *maxminddb.Reader, countryCode string) (rules []optio
 		// A rule only needs its own country. Do not retain all other
 		// networks in a map on every rule-set load.
 		if nextCountryCode == countryCode {
-			cidrs = append(cidrs, ipNet.String())
+			address, ok := netip.AddrFromSlice(ipNet.IP)
+			if !ok {
+				return nil, fmt.Errorf("invalid network: %s", ipNet)
+			}
+			bits, _ := ipNet.Mask.Size()
+			prefix := badoption.Prefixable(netip.PrefixFrom(address, bits))
+			cidrs = append(cidrs, &prefix)
 		}
 	}
 	if err := networks.Err(); err != nil {

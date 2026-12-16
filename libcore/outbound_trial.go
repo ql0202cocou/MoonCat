@@ -203,15 +203,10 @@ func (t *outboundTrial) run(kind string, raw []byte) trialResult {
 				return trialResult{category: category}
 			}
 		}
-		ep, err := t.endpoints.Create(ctx, t.router, t.logger, trialTag, e.Type, e.Options)
-		if err != nil {
+		// sing-box 1.15 起 WireGuard 的协议栈在 Initialize 阶段才建，构造不占资源，与出站一样不跑任何 Start 阶段
+		if _, err := t.endpoints.Create(ctx, t.router, t.logger, trialTag, e.Type, e.Options); err != nil {
 			return classifyCreate(err)
 		}
-		// WireGuard 构造时就建了 gVisor 协议栈（约 10 个 goroutine），没启动的实例 Close 什么都不关；
-		// 它的 Initialize 阶段只登记 endpoint.Close，跑完随即关 scope 收回
-		scope := adapter.NewScope(t.ctx, t.logger)
-		_ = ep.Start(adapter.StartStateInitialize, scope)
-		_ = scope.Close()
 	}
 	return trialResult{}
 }
@@ -276,18 +271,15 @@ func rewriteResolverValue(value json.RawMessage) (json.RawMessage, bool) {
 	return rewritten, true
 }
 
-// checkWireGuardKeys 补查 WireGuard 的密钥长度。sing-box 构造时只把 base64 解成十六进制，长度要到 Start 里
-// wireguard-go 的 IpcSet 才查（device/noise-types.go 的 loadExactHex：私钥、公钥、预共享密钥都要正好 32 字节），
-// 而那条启动报错会带出密钥原文。规则与 sing-box 构造一致：标准 base64；私钥为空交给构造报 missing private key，
+// checkWireGuardKeys 补查 WireGuard 私钥与预共享密钥的长度。sing-box 构造时只把这两种从 base64 解成十六进制，长度
+// 要到 Start 里 wireguard-go 的 IpcSet 才查（device/noise-types.go 的 loadExactHex：都要正好 32 字节）；对端公钥
+// 从 1.15 起构造时就查，不用补。规则与 sing-box 构造一致：标准 base64；私钥为空交给构造报 missing private key，
 // 预共享密钥为空表示不用
 func checkWireGuardKeys(options *option.WireGuardEndpointOptions) trialCategory {
 	if options.PrivateKey != "" && !isWireGuardKey(options.PrivateKey) {
 		return trialWGPrivateKey
 	}
 	for _, peer := range options.Peers {
-		if !isWireGuardKey(peer.PublicKey) {
-			return trialWGPeerPublicKey
-		}
 		if peer.PreSharedKey != "" && !isWireGuardKey(peer.PreSharedKey) {
 			return trialWGPreSharedKey
 		}
@@ -371,7 +363,7 @@ var trialCreateRules = []trialRule{
 	{category: trialTLSUTLSFingerprint, prefix: []string{"unknown uTLS fingerprint"}},
 	{category: trialTLSOptions, prefix: []string{
 		"missing server_name or insecure=true", "unknown cipher_suite", "parse min_version", "parse max_version",
-		"unknown tls version", "certificate_public_key_sha256 is conflict", "client certificate and client key",
+		"unknown tls version", "certificate_public_key_sha256 is conflict", "certificate_sha256 or certificate_public_key_sha256 is conflict", "client certificate and client key",
 		"parse client x509 key pair", "`spoof`", "spoof is unsupported", "kTLS", "unknown tls engine",
 		"Reality is conflict with ECH", "disable_sni is unsupported", "legacy ECH options are deprecated",
 		"unsupported usage for", "reality is unsupported in", "utls is unsupported in", "ech is unsupported in",
@@ -384,12 +376,9 @@ var trialCreateRules = []trialRule{
 	{category: trialSSHPrivateKey, prefix: []string{"parse private key", "read private key"}},
 	{category: trialSSHHostKey, prefix: []string{"parse host key"}},
 	{category: trialWGPrivateKey, prefix: []string{"missing private key", "decode private key"}},
-	{category: trialWGPeerPublicKey, prefix: []string{"decode public key for peer"}},
+	{category: trialWGPeerPublicKey, prefix: []string{"decode public key for peer", "invalid public key for peer"}},
 	{category: trialWGPreSharedKey, prefix: []string{"decode pre shared key for peer"}},
-	// 本地地址加进 gVisor 协议栈失败时，报错是 "create WireGuard device: parse local address …"
-	{category: trialWGPeer, prefix: []string{
-		"missing allowed ips for peer", "invalid reserved value for peer", "create WireGuard device",
-	}},
+	{category: trialWGPeer, prefix: []string{"missing allowed ips for peer", "invalid reserved value for peer"}},
 	{category: trialUUID, prefix: []string{"invalid uuid"}},
 	{category: trialVLESSFlow, prefix: []string{"unsupported flow"}},
 	{category: trialPacketEncoding, prefix: []string{"unknown packet encoding"}},

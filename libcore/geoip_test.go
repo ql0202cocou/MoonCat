@@ -1,6 +1,7 @@
 package libcore
 
 import (
+	"net/netip"
 	"os"
 	"reflect"
 	"sort"
@@ -48,7 +49,11 @@ func TestGeoIPCountryRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rules) != 1 || !reflect.DeepEqual([]string(rules[0].DefaultOptions.IPCIDR), cidrs) {
+		var got []string
+		for _, prefix := range rules[0].DefaultOptions.IPCIDR {
+			got = append(got, netip.Prefix(*prefix).String())
+		}
+		if len(rules) != 1 || !reflect.DeepEqual(got, cidrs) {
 			t.Fatalf("mismatched country %q", country)
 		}
 		checked++

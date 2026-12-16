@@ -94,7 +94,8 @@
       },
       "username": "golden-user",
       "tag": "proxy",
-      "type": "http"
+      "type": "http",
+      "version": 1
     },
     {
       "tag": "direct",

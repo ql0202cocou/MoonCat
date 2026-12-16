@@ -45,7 +45,7 @@ enum class KnownDifference(
         listOf(ProfileField.CERTIFICATE_FINGERPRINT, ProfileField.ENABLE_ECH, ProfileField.ECH_CONFIG),
         mapOf(
             DialCore.XRAY to "REALITY 分支不写证书指纹与 ECH（对 REALITY 不适用）",
-            DialCore.SING_BOX to "仍是冲突：不能整证书固定；REALITY 与 ECH 同用加载即报错",
+            DialCore.SING_BOX to "仍是冲突：整证书固定只认叶子证书，不放开；REALITY 与 ECH 同用加载即报错",
         ),
         "REALITY 不按证书链验证服务端，ECH 与 REALITY 互斥，Xray 忽略它们不丢安全校验",
         DifferenceDecision.DECIDED,

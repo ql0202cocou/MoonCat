@@ -81,6 +81,13 @@
   只有 `sb-vless-vision-mux` 的三份产物（运行、测速、导出第 0 段）里这个出站的 `"packet_encoding": ""` 改为 `"xudp"`，
   按此改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
   （sing-box 1.14.8-neko-1、Xray v26.11.9）。
+- 升级到 sing-box 1.15（2026-12-16）：HTTP 出站在 1.15 带 TLS 时默认先试 HTTP/2，应用写死 `"version": 1` 保持原来的行为。
+  `sb-http`、`sb-https` 的运行、测速、导出第 0 段与 `selector-name-collision` 的运行共 7 份产物里，HTTP 出站各多出这一行。
+  1.15 又新增了整证书固定（只认叶子证书），选核拒绝的说明由 `it only pins public keys` 改为
+  `it only matches the leaf certificate`：`xray-vmess-certpin-quic`、`k1-trojan-certpin-smux`、`k1-vmess-certpin-ech-auto`、
+  `sb-trojan-certpin` 三种模式共 12 份 `result.json` 与 `golden-jvm/expected-diagnostics.json` 的报错文字随之变化，选核结论不变。
+  按这两条改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
 
 采集入口只编进 debug 包（`app/src/debug/`）。采集入口与实测入口长期保留：
 JVM 黄金测试（见「JVM 黄金测试」一节）不覆盖 Android 一侧的外壳（DataStore 的默认值、Room 读取事务、

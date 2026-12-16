@@ -674,7 +674,7 @@ class CoreSelectionTest {
         )
         assertEquals(
             "no core can fully run this profile. " +
-                "sing-box: [certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys); " +
+                "sing-box: [certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate); " +
                 "[type, utlsFingerprint] sing-box cannot use a uTLS fingerprint over QUIC: every connection fails. " +
                 "Xray: [type] Xray removed the QUIC transport",
             rejected.message(CORE_AUTO),

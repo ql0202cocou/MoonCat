@@ -120,6 +120,14 @@ func (w *boxPlatformInterfaceWrapper) UnderAppStore() bool {
 	return false
 }
 
+func (w *boxPlatformInterfaceWrapper) UsePlatformAutoRedirect() bool {
+	return false
+}
+
+func (w *boxPlatformInterfaceWrapper) CreateAutoRedirect(options adapter.AutoRedirectOptions) (adapter.AutoRedirectSession, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (w *boxPlatformInterfaceWrapper) NetworkExtensionIncludeAllNetworks() bool {
 	return false
 }
@@ -193,7 +201,7 @@ func (w *boxPlatformInterfaceWrapper) FindConnectionOwner(request *adapter.FindC
 	}
 	owner = &adapter.ConnectionOwner{UserId: uid}
 	if packageName, err := boxIntf().PackageNameByUid(uid); err == nil && packageName != "" {
-		owner.AndroidPackageNames = []string{packageName}
+		owner.PackageNames = []string{packageName}
 	}
 	return owner, nil
 }

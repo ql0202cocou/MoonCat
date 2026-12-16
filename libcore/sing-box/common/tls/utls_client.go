@@ -25,7 +25,6 @@ import (
 	"github.com/sagernet/sing/service/filemanager"
 
 	utls "github.com/metacubex/utls"
-	"golang.org/x/net/http2"
 )
 
 type UTLSClientConfig struct {
@@ -66,7 +65,7 @@ func (c *UTLSClientConfig) NextProtos() []string {
 }
 
 func (c *UTLSClientConfig) SetNextProtos(nextProto []string) {
-	if len(nextProto) == 1 && nextProto[0] == http2.NextProtoTLS {
+	if len(nextProto) == 1 && nextProto[0] == "h2" {
 		nextProto = append(nextProto, "http/1.1")
 	}
 	c.config.NextProtos = nextProto
@@ -151,8 +150,7 @@ func (c *utlsConnWrapper) ConnectionState() tls.ConnectionState {
 
 func (c *utlsConnWrapper) HandshakeContext(ctx context.Context) error {
 	err := c.UConn.HandshakeContext(ctx)
-	var echErr *utls.ECHRejectionError
-	if errors.As(err, &echErr) {
+	if echErr, ok := errors.AsType[*utls.ECHRejectionError](err); ok {
 		return &tls.ECHRejectionError{RetryConfigList: echErr.RetryConfigList}
 	}
 	return err
@@ -231,13 +229,13 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
 			return nil, E.New("disable_sni is unsupported in reality")
 		}
 	}
-	if len(options.CertificatePublicKeySHA256) > 0 {
+	if len(options.CertificateSHA256) > 0 || len(options.CertificatePublicKeySHA256) > 0 {
 		if len(options.Certificate) > 0 || options.CertificatePath != "" {
-			return nil, E.New("certificate_public_key_sha256 is conflict with certificate or certificate_path")
+			return nil, E.New("certificate_sha256 or certificate_public_key_sha256 is conflict with certificate or certificate_path")
 		}
 		tlsConfig.InsecureSkipVerify = true
 		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
-			return VerifyPublicKeySHA256(options.CertificatePublicKeySHA256, rawCerts)
+			return VerifyPinnedCertificate(options.CertificateSHA256, options.CertificatePublicKeySHA256, rawCerts)
 		}
 	}
 	if len(options.ALPN) > 0 {

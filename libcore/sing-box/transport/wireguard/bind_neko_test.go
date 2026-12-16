@@ -1,8 +1,9 @@
 // 本仓库新增的测试（1.14.3-neko-3 补丁「WireGuard 只在固定 listen_port 时用 StdNetBind」与「ClientBind 的
 // 退避与竞争」，见 libcore/sing-box/NEKO.md）。
-//   - 选 bind：没有 listen_port 的端点不走 StdNetBind。StdNetBind 的批量为 128，wireguard-go 的读 TUN 协程一启动
-//     就预占 128 个 64 KB 缓冲；这里构造几个端点、Start 后量堆的增量（假 TUN 不发 EventUp，设备不 Up、不开 socket、
-//     不发包），把 Start 里选 bind 的那行改回上游写法时增量约为每个端点 8 MB，测试失败。
+//   - 选 bind：没有 listen_port 的端点不走 StdNetBind。这里构造几个端点、Start（假 TUN 不发 EventUp，设备不 Up、
+//     不开 socket、不发包），断言 Start 没有取拨号器的 UDPListenerControl（只有 StdNetBind 用它），把 Start 里选 bind
+//     的那行改回上游写法时失败。同时量堆的增量作哨兵：1.14 的 wireguard-go 给 StdNetBind 的每个端点预占约 8 MB，
+//     1.15 起按需取，两种 bind 都在上限之内。
 //   - ClientBind：连不上时 Send 立即报错；接收协程的退避在 bind 关闭后立即返回（暂停期间也是）。
 //     把两处改回上游的 WaitActive 加 time.Sleep(time.Second) 时相应的子测试失败。
 //   - 并发收发与关闭：只在 -race 下有意义（CI 的 race 步骤），c.conn 改回普通指针时报数据竞争。
@@ -18,6 +19,7 @@ import (
 	"net/netip"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,9 +35,15 @@ import (
 // 实现 dialer.UDPListener 的拨号器（上游凭这个接口选 StdNetBind），拨号一律报错
 type nekoListenerDialer struct {
 	nekoNopDialer
+	controls *atomic.Int32
 }
 
-func (nekoListenerDialer) UDPListenerControl() (control.Func, bool) { return nil, false }
+func (d nekoListenerDialer) UDPListenerControl() (control.Func, bool) {
+	if d.controls != nil {
+		d.controls.Add(1)
+	}
+	return nil, false
+}
 
 func TestNekoStdNetBindOnlyWithListenPort(t *testing.T) {
 	if _, ok := stdNetBindListener(nekoListenerDialer{}, 0); ok {
@@ -59,6 +67,7 @@ func nekoHeapInuse() uint64 {
 
 func TestNekoEndpointWithoutListenPortSkipsBatchBuffers(t *testing.T) {
 	const endpointCount = 8
+	var controls atomic.Int32
 	before := nekoHeapInuse()
 	var endpoints []*Endpoint
 	for i := 0; i < endpointCount; i++ {
@@ -66,7 +75,7 @@ func TestNekoEndpointWithoutListenPortSkipsBatchBuffers(t *testing.T) {
 			Context:      context.Background(),
 			Logger:       logger.NOP(),
 			System:       true,
-			Dialer:       nekoListenerDialer{},
+			Dialer:       nekoListenerDialer{controls: &controls},
 			CreateDialer: func(string) N.Dialer { return nekoNopDialer{} },
 			Name:         "neko-test",
 			Address:      []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")},
@@ -89,6 +98,9 @@ func TestNekoEndpointWithoutListenPortSkipsBatchBuffers(t *testing.T) {
 		}
 		endpoints = append(endpoints, endpoint)
 	}
+	if n := controls.Load(); n != 0 {
+		t.Fatalf("%d 个没有 listen_port 的端点用了 StdNetBind", n)
+	}
 	// 读 TUN 协程在 NewDevice 里异步启动，给它时间把缓冲拿到手
 	time.Sleep(500 * time.Millisecond)
 	after := nekoHeapInuse()
@@ -98,7 +110,7 @@ func TestNekoEndpointWithoutListenPortSkipsBatchBuffers(t *testing.T) {
 		grown = after - before
 	}
 	if limit := uint64(endpointCount) << 20; grown > limit {
-		t.Fatalf("%d 个端点 Start 后堆增长 %d MB，超过每个端点 1 MB（StdNetBind 的批量缓冲每个约 8 MB）",
+		t.Fatalf("%d 个端点 Start 后堆增长 %d MB，超过每个端点 1 MB",
 			endpointCount, grown>>20)
 	}
 }
@@ -160,11 +172,10 @@ func TestNekoClientBindReceiveStopsOnClose(t *testing.T) {
 			// 照 wireguard-go 的 RoutineReceiveIncoming：报错才退出，连不上时（count 0、无错）继续调
 			go func() {
 				defer close(stopped)
-				packets := [][]byte{make([]byte, 1500)}
-				sizes := make([]int, 1)
-				eps := make([]conn.Endpoint, 1)
+				slab := make([]byte, 1500)
+				packets := make([]conn.ReceivedPacket, 1)
 				for {
-					if _, err := fns[0](packets, sizes, eps); err != nil {
+					if _, err := fns[0](slab, packets); err != nil {
 						return
 					}
 				}
@@ -213,11 +224,10 @@ func TestNekoClientBindConcurrentSendReceiveClose(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		packets := [][]byte{make([]byte, 1500)}
-		sizes := make([]int, 1)
-		eps := make([]conn.Endpoint, 1)
+		slab := make([]byte, 1500)
+		packets := make([]conn.ReceivedPacket, 1)
 		for {
-			if _, err := fns[0](packets, sizes, eps); err != nil {
+			if _, err := fns[0](slab, packets); err != nil {
 				return
 			}
 		}

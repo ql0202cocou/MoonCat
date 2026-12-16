@@ -132,7 +132,7 @@ enum class CoreConflict(
     ),
     SING_BOX_CERTIFICATE_PIN(
         DialCore.SING_BOX, GapKind.CORE, listOf(ProfileField.CERTIFICATE_FINGERPRINT),
-        "sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)",
+        "sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)",
     ),
     SING_BOX_REALITY_ECH(
         DialCore.SING_BOX, GapKind.CORE, listOf(ProfileField.ENABLE_ECH, ProfileField.REALITY_PUBLIC_KEY),

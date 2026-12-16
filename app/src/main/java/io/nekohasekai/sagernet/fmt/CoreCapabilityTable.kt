@@ -97,7 +97,8 @@ val CAPABILITY_TABLE: Map<Requirement, Map<DialCore, CapabilityCell>> = linkedMa
     Requirement.MLDSA65_VERIFY to row(
         unsupported(SB, CoreConflict.SING_BOX_MLDSA65_VERIFY), supported(XR),
     ),
-    // sing-box 只有 SPKI 固定。若给 sing-box 补整证书固定补丁，改这一格
+    // sing-box 1.15 起有整证书固定（certificate_sha256），但只比对叶子证书；固定值本身分不出是叶子还是 CA，Xray 两种都认，
+    // 所以仍按不支持处理、自动选核交给 Xray（维护者 2026-12-16 定：1.9.5 不放开）
     Requirement.CERTIFICATE_PIN to row(
         unsupported(SB, CoreConflict.SING_BOX_CERTIFICATE_PIN),
         supported(XR, "pinnedPeerCertSha256；REALITY 下不写（见已知差异）"),

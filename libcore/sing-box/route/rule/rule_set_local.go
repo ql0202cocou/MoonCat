@@ -118,7 +118,6 @@ func (s *LocalRuleSet) reloadFile() error {
 		if err != nil {
 			return err
 		}
-
 	case C.RuleSetFormatBinary:
 		setFile, err := filemanager.Open(s.ctx, s.path)
 		if err != nil {
@@ -131,6 +130,10 @@ func (s *LocalRuleSet) reloadFile() error {
 		}
 	default:
 		return E.New("unknown rule-set format: ", s.fileFormat)
+	}
+	ruleSet, err := mmapRuleSet(s.ctx, s.logger, s.tag, ruleSet)
+	if err != nil {
+		return err
 	}
 	plainRuleSet, err := ruleSet.Upgrade()
 	if err != nil {

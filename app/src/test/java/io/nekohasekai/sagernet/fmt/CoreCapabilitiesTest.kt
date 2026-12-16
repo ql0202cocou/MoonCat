@@ -36,10 +36,10 @@ class CoreCapabilitiesTest {
     @Test
     fun `声明的核心版本等于仓库固定的版本`() {
         assertEquals(pinnedInPluginsSh("XRAY_VERSION"), DialCore.XRAY.version)
-        // vendored sing-box 的版本声明形如 X.Y.Z-neko-N，能力表只记上游版本
+        // vendored sing-box 的版本声明形如 X.Y.Z-neko-N 或 X.Y.Z-beta.M-neko-N，能力表只记上游版本
         val goVersion = Regex("""var Version = "([^"]+)"""")
             .find(repoFile("libcore/sing-box/constant/version.go").readText())!!.groupValues[1]
-        assertTrue(goVersion, Regex("""\d+\.\d+\.\d+-neko-\d+""").matches(goVersion))
+        assertTrue(goVersion, Regex("""\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?-neko-\d+""").matches(goVersion))
         assertEquals(goVersion.substringBefore("-neko-"), DialCore.SING_BOX.version)
         // sing-box 取值名单（SingBoxValueSets.kt）按同一个 vendored sing-box 核实
         assertEquals(goVersion.substringBefore("-neko-"), SING_BOX_VALUE_SETS_VERSION)
@@ -60,7 +60,7 @@ class CoreCapabilitiesTest {
         val lines = repoFile("README.md").readLines()
         fun readmeVersion(link: String): String {
             val line = lines.single { it.startsWith("| [$link](") }
-            return Regex("""v\d+(\.\d+)+""").find(line.split('|')[2])!!.value
+            return Regex("""v\d+(\.\d+)+(-(alpha|beta|rc)\.\d+)?""").find(line.split('|')[2])!!.value
         }
         assertEquals("v" + DialCore.SING_BOX.version, readmeVersion("sing-box"))
         assertEquals(DialCore.XRAY.version, readmeVersion("Xray-core"))

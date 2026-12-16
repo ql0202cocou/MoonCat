@@ -807,6 +807,8 @@ fun buildSingBoxOutboundStandardV2RayBean(bean: StandardV2RayBean, globalAllowIn
                 username = bean.username
                 password = bean.password
                 tls = buildSingBoxOutboundTLS(bean, globalAllowInsecure)
+                // sing-box 1.15 起带 TLS 时默认先试 HTTP/2、失败再退回 1.1，且 ALPN 多带 h2；写死 1 保持原来的行为
+                version = 1
             }
         }
 

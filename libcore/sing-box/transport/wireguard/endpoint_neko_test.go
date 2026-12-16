@@ -1,10 +1,10 @@
 // 本仓库新增的测试（1.14.3-neko-2 补丁「WireGuard 启动报错不带密钥」，见 libcore/sing-box/NEKO.md）。
 // 端点 Start 时 IpcSet 失败，上游把整段 ipcConf（私钥、公钥、预共享密钥的十六进制）拼进报错；这条报错会经
-// libcore 进应用的日志和界面。这里让三种密钥分别长度不对（31 字节）使 IpcSet 失败，断言 Start 的报错和端点
-// 写出的日志都不含任何一把密钥（十六进制与 base64），同时报错仍指明是哪个字段失败。
-// 把补丁改回上游写法时三个子测试都会失败。
-// 端点用真的 NewEndpoint 构造（System 模式不带 gVisor 时构造期不碰系统），Start 前换成假 TUN 设备，
-// 不需要 root，也不需要 with_gvisor 标签，CI 的 race 步骤能跑到。
+// libcore 进应用的日志和界面。这里让三种密钥分别长度不对（31 字节），断言报错和端点写出的日志都不含任何
+// 一把密钥（十六进制与 base64），同时报错仍指明是哪个字段失败。公钥的长度从 1.15 起在 NewEndpoint 就检查，
+// 另两种到 Start 的 IpcSet 才失败；把补丁改回上游写法时后两个子测试都会失败。
+// 端点用真的 NewEndpoint 构造（从 1.15 起 TUN 设备由 Initialize 建，构造期不碰系统），不调 Initialize、
+// 直接放进假 TUN 设备，不需要 root，CI 的 race 步骤能跑到。
 package wireguard
 
 import (
@@ -40,7 +40,7 @@ func newNekoFakeTun() *nekoFakeTun {
 
 func (d *nekoFakeTun) File() *os.File { return nil }
 
-func (d *nekoFakeTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
+func (d *nekoFakeTun) Read(slab []byte, packets []wgTun.ReadPacket) (int, error) {
 	<-d.closed
 	return 0, os.ErrClosed
 }
@@ -67,10 +67,11 @@ func (d *nekoFakeTun) ListenPacket(ctx context.Context, destination M.Socksaddr)
 	return nil, os.ErrInvalid
 }
 
-func (d *nekoFakeTun) Start() error                    { return nil }
-func (d *nekoFakeTun) SetDevice(device *device.Device) {}
-func (d *nekoFakeTun) Inet4Address() netip.Addr        { return netip.Addr{} }
-func (d *nekoFakeTun) Inet6Address() netip.Addr        { return netip.Addr{} }
+func (d *nekoFakeTun) Start() error                                          { return nil }
+func (d *nekoFakeTun) SetDevice(device *device.Device, peers []*device.Peer) {}
+func (d *nekoFakeTun) Inet4Address() netip.Addr                              { return netip.Addr{} }
+func (d *nekoFakeTun) Inet6Address() netip.Addr                              { return netip.Addr{} }
+func (d *nekoFakeTun) UpstreamPort() any                                     { return nil }
 
 // 端点的拨号器：测试走不到真正拨号，一律报错
 type nekoNopDialer struct{}
@@ -122,10 +123,12 @@ func TestNekoStartErrorHidesKeys(t *testing.T) {
 		public    []byte
 		preShared []byte
 		reason    string
+		// 构造期（NewEndpoint）就失败，走不到 Start
+		atConstruct bool
 	}{
-		{"private key", nekoKey(0x1a, 31), nekoKey(0x2b, 32), nekoKey(0x3c, 32), "failed to set private_key"},
-		{"public key", nekoKey(0x1a, 32), nekoKey(0x2b, 31), nekoKey(0x3c, 32), "failed to get peer by public key"},
-		{"preshared key", nekoKey(0x1a, 32), nekoKey(0x2b, 32), nekoKey(0x3c, 31), "failed to set preshared key"},
+		{"private key", nekoKey(0x1a, 31), nekoKey(0x2b, 32), nekoKey(0x3c, 32), "failed to set private_key", false},
+		{"public key", nekoKey(0x1a, 32), nekoKey(0x2b, 31), nekoKey(0x3c, 32), "invalid public key for peer 0", true},
+		{"preshared key", nekoKey(0x1a, 32), nekoKey(0x2b, 32), nekoKey(0x3c, 31), "failed to set preshared key", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,27 +149,36 @@ func TestNekoStartErrorHidesKeys(t *testing.T) {
 					AllowedIPs:   []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
 				}},
 			})
-			if err != nil {
-				t.Fatalf("NewEndpoint: %v", err)
-			}
-			fakeTun := newNekoFakeTun()
-			endpoint.tunDevice = fakeTun
-			endpoint.returnDevice = &returnDeviceWrapper{Device: fakeTun}
-			t.Cleanup(func() { endpoint.Close() })
+			if c.atConstruct {
+				if err == nil {
+					t.Fatal("NewEndpoint 应当因密钥长度不对而失败")
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("NewEndpoint: %v", err)
+				}
+				fakeTun := newNekoFakeTun()
+				endpoint.tunDevice = fakeTun
+				endpoint.returnDevice = &returnDeviceWrapper{Device: fakeTun}
+				t.Cleanup(func() { endpoint.Close() })
 
-			err = endpoint.Start(false)
-			if err == nil {
-				t.Fatal("Start 应当因密钥长度不对而失败")
+				err = endpoint.Start(false)
+				if err == nil {
+					t.Fatal("Start 应当因密钥长度不对而失败")
+				}
+				if !strings.Contains(err.Error(), "setup wireguard") {
+					t.Fatalf("报错应指明 setup wireguard，实际：%q", err)
+				}
 			}
 			msg := err.Error()
-			if !strings.Contains(msg, "setup wireguard") || !strings.Contains(msg, c.reason) {
-				t.Fatalf("报错应指明 setup wireguard 与失败字段 %q，实际：%q", c.reason, msg)
+			if !strings.Contains(msg, c.reason) {
+				t.Fatalf("报错应指明失败字段 %q，实际：%q", c.reason, msg)
 			}
 			logs := recorder.text()
 			for _, key := range [][]byte{c.private, c.public, c.preShared} {
 				for _, form := range []string{hex.EncodeToString(key), base64.StdEncoding.EncodeToString(key)} {
 					if strings.Contains(msg, form) {
-						t.Errorf("Start 的报错含密钥（%d 字符）", len(form))
+						t.Errorf("报错含密钥（%d 字符）", len(form))
 					}
 					if strings.Contains(logs, form) {
 						t.Errorf("端点日志含密钥（%d 字符）", len(form))

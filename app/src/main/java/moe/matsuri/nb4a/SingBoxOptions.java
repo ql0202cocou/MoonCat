@@ -3081,6 +3081,8 @@ public class SingBoxOptions {
 
         public Map<String, String> headers;
 
+        public Integer version;
+
     }
 
     public static class Outbound_ShadowsocksOptions extends Outbound {

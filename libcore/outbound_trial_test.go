@@ -345,8 +345,8 @@ func TestTrialRewriteDomainResolver(t *testing.T) {
 	}
 }
 
-// WireGuard 的密钥补查要与真实启动的结论一致：补查拒绝的，NewSingBoxInstance + Start 确实失败；补查放过的能启动。
-// 启动报错里有密钥原文，这里只看成败，不打印报错
+// WireGuard 密钥的试建结论要与真实启动一致：试建拒绝的，NewSingBoxInstance + Start 确实失败；放过的能启动。
+// 对端公钥的长度在构造时就查出来，私钥与预共享密钥的要到 Start，libcore 的补查只为后两种而设。只看成败，不打印报错
 func TestTrialWireGuardKeysMatchStart(t *testing.T) {
 	wgConfig := func(priv, pub, psk string) string {
 		return `{"log":{"level":"panic"},"endpoints":[` + trialJSON(map[string]any{
@@ -358,20 +358,23 @@ func TestTrialWireGuardKeysMatchStart(t *testing.T) {
 		name           string
 		priv, pub, psk string
 		want           trialCategory
+		atConstruct    bool
 	}{
-		{"valid", trialKey(32), trialKey(32), trialKey(32), ""},
-		{"private-31", trialKey(31), trialKey(32), "", trialWGPrivateKey},
-		{"private-33", trialKey(33), trialKey(32), "", trialWGPrivateKey},
-		{"public-16", trialKey(32), trialKey(16), "", trialWGPeerPublicKey},
-		{"psk-31", trialKey(32), trialKey(32), trialKey(31), trialWGPreSharedKey},
+		{"valid", trialKey(32), trialKey(32), trialKey(32), "", false},
+		{"private-31", trialKey(31), trialKey(32), "", trialWGPrivateKey, false},
+		{"private-33", trialKey(33), trialKey(32), "", trialWGPrivateKey, false},
+		{"public-16", trialKey(32), trialKey(16), "", trialWGPeerPublicKey, true},
+		{"psk-31", trialKey(32), trialKey(32), trialKey(31), trialWGPreSharedKey, false},
 	} {
 		endpoint := trialJSON(trialWG(c.priv, trialWGPeerConfig(c.pub, c.psk)))
 		if got := TrialSingBoxOutbound("endpoint", endpoint); got != string(c.want) {
 			t.Errorf("%s: 试建得到 %q，期望 %q", c.name, got, c.want)
 		}
 		instance, err := NewSingBoxInstance(wgConfig(c.priv, c.pub, c.psk), nil)
+		if (err != nil) != c.atConstruct {
+			t.Errorf("%s: 构造失败 = %v，期望 %v（构造查得出的长度不用补查，查不出的必须补查）", c.name, err != nil, c.atConstruct)
+		}
 		if err != nil {
-			t.Errorf("%s: 构造就失败了（补查的前提是构造查不出长度）", c.name)
 			continue
 		}
 		started := instance.Start() == nil

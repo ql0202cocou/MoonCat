@@ -267,7 +267,7 @@ class ChainCommitTest {
             platform, diagnostics,
         )
         val reason = "trojan-1: the manually chosen core sing-box cannot run this profile: " +
-            "[certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)"
+            "[certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)"
         assertEquals(
             listOf(
                 ConfigBuildDiagnostic.ProfileSkipped(5, "chain-5", reason, false),

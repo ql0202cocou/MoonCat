@@ -141,7 +141,8 @@
       "server_port": 8080,
       "username": "golden-user",
       "tag": "dup-1",
-      "type": "http"
+      "type": "http",
+      "version": 1
     },
     {
       "password": "golden-pass-socks",

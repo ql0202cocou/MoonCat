@@ -130,9 +130,9 @@ fi
 # 不用 --exclude=clients，它按名字匹配，会把 docs/clients/ 一起排除出对比。
 # NEKO.md 是补丁集之外的管理文档，不参与生成与对比。tag 可以被移动，克隆后
 # 核对它仍指向记录的 commit
-BOX_BASE_TAG=v1.14.9
-BOX_BASE_SHA=45705f2fd5aaece9b64ee55802b5ec04e658c6a0
-BOX_PATCH=libcore/patches/sing-box-v1.14.9-neko-1.diff
+BOX_BASE_TAG=v1.15.0-beta.1
+BOX_BASE_SHA=f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798
+BOX_PATCH=libcore/patches/sing-box-v1.15.0-beta.1-neko-1.diff
 if [ ! -f "$BOX_PATCH" ]; then
   fail "$BOX_PATCH missing; regenerate it as documented in libcore/sing-box/NEKO.md"
 else

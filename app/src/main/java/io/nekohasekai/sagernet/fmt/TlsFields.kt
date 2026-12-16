@@ -44,7 +44,7 @@ fun isCertificateFingerprint(value: String): Boolean {
 // bean -> sing-box 出站的 tls 块，不用 TLS 的 bean 返回 null；globalAllowInsecure 是全局「允许不安全」
 fun buildSingBoxOutboundTLS(bean: AbstractBean, globalAllowInsecure: Boolean): OutboundTLSOptions? {
     val tls = tlsFields(bean) ?: return null
-    // sing-box 的 certificate_public_key_sha256 是 SPKI 哈希，与证书 SHA-256 不通用。
+    // sing-box 的 certificate_public_key_sha256 是 SPKI 哈希，与证书 SHA-256 不通用；1.15 新增的 certificate_sha256 只认叶子证书，不用。
     // 判断与报错在 requireBuildableHop（ChainPlan.kt，能力表的选核判定）；这里只兜底，
     // 防将来绕过它的调用方把固定静默丢掉
     check(tls.certificateFingerprint.isNullOrBlank()) {

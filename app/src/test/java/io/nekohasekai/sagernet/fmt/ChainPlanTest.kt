@@ -138,7 +138,7 @@ class ChainPlanTest {
         assertEquals("trojan-pin-3", e.profileName)
         assertEquals(
             "trojan-pin-3: the manually chosen core sing-box cannot run this profile: " +
-                "[certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)",
+                "[certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)",
             e.message,
         )
         assertEquals(listOf(2L), checked)

@@ -77,16 +77,15 @@ func TestNekoClientBindReopenResumesTraffic(t *testing.T) {
 					t.Fatal(err)
 				}
 				received := make(chan error, 1)
-				sizes := make([]int, 1)
-				eps := make([]conn.Endpoint, 1)
+				packets := make([]conn.ReceivedPacket, 1)
 				go func() {
-					_, err := fns[0]([][]byte{packet}, sizes, eps)
+					_, err := fns[0](packet, packets)
 					received <- err
 				}()
 				select {
 				case err := <-received:
-					if err != nil || !bytes.Equal(packet[:sizes[0]], payload) || eps[0].DstToString() != serverAddr.String() {
-						t.Fatalf("重开后的接收数据或来源不符：%v，%v，%v", packet[:sizes[0]], eps[0], err)
+					if err != nil || !bytes.Equal(packets[0].Bytes(packet), payload) || packets[0].Endpoint.DstToString() != serverAddr.String() {
+						t.Fatalf("重开后的接收数据或来源不符：%v，%v，%v", packets[0].Bytes(packet), packets[0].Endpoint, err)
 					}
 				case <-time.After(3 * time.Second):
 					t.Fatal("重开后未收到回复")
@@ -222,20 +221,22 @@ func (b *nekoCookieReopenBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, er
 	if err != nil || b.opens > 1 {
 		return fns, actualPort, err
 	}
-	remaining := device.QueueHandshakeSize/8 + 1
+	remaining := device.DefaultQueueHandshakeSize/8 + 1
 	receive := fns[0]
-	fns[0] = func(packets [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
+	fns[0] = func(slab []byte, packets []conn.ReceivedPacket) (int, error) {
 		if remaining > 0 {
 			remaining--
-			sizes[0] = copy(packets[0], b.packet)
-			eps[0] = remoteEndpoint(netip.MustParseAddrPort("127.0.0.1:9"))
+			packets[0] = conn.ReceivedPacket{
+				Size:     copy(slab, b.packet),
+				Endpoint: remoteEndpoint(netip.MustParseAddrPort("127.0.0.1:9")),
+			}
 			return 1, nil
 		}
 		if remaining == 0 {
 			remaining--
 			close(b.queued)
 		}
-		return receive(packets, sizes, eps)
+		return receive(slab, packets)
 	}
 	return fns, actualPort, nil
 }

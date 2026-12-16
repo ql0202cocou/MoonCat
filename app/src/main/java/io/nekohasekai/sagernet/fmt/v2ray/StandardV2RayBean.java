@@ -57,7 +57,7 @@ public abstract class StandardV2RayBean extends AbstractBean {
     public String realityMldsa65Verify;
 
     // 服务端证书的 SHA-256（mihomo 的 fingerprint / Xray 的 pinnedPeerCertSha256）。
-    // sing-box 的 certificate_public_key_sha256 是 SPKI 哈希，与它不通用，所以 sing-box 不能整证书固定：
+    // sing-box 的 certificate_public_key_sha256 是 SPKI 哈希，与它不通用；1.15 新增的 certificate_sha256 只认叶子证书，不用：
     // 选核按 SING_BOX_CERTIFICATE_PIN 冲突处理（自动选核改走 Xray），构建时不会静默丢掉
     public String certificateFingerprint;
 

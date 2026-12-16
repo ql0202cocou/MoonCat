@@ -464,7 +464,7 @@
             "type": "ProfileSkipped",
             "profileId": 3,
             "profileName": "golden-sel-trojan-pin",
-            "reason": "golden-sel-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)",
+            "reason": "golden-sel-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)",
             "reasonNamesProfile": true
           },
           {
@@ -505,7 +505,7 @@
         ],
         "warnings": [
           "profile 2 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-tuic-v4: TUIC v4 is no longer supported",
-          "profile 3 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)",
+          "profile 3 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)",
           "profile 4 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-wg-bad: WireGuard reserved must contain exactly three bytes (0..255)",
           "profile 5 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-mldsa: the manually chosen core sing-box cannot run this profile: [realityMldsa65Verify] sing-box cannot verify REALITY mldsa65Verify",
           "profile 6 skipped: io.nekohasekai.sagernet.fmt.ProfileBuildException: golden-sel-custom-broken: java.io.EOFException: End of input at line 1 column 15 path $.golden-broken",

@@ -2,11 +2,11 @@
   "status": "error",
   "error": {
     "class": "io.nekohasekai.sagernet.fmt.ProfileBuildException",
-    "message": "golden-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)",
+    "message": "golden-trojan-pin: the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)",
     "causes": [
       {
         "class": "java.lang.IllegalStateException",
-        "message": "the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)"
+        "message": "the manually chosen core sing-box cannot run this profile: [certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)"
       }
     ]
   },

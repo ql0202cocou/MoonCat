@@ -460,6 +460,6 @@ class HopPlanTest {
 
     private companion object {
         const val PINNED_ON_SING_BOX = "the manually chosen core sing-box cannot run this profile: " +
-            "[certificateFingerprint] sing-box cannot pin a whole-certificate SHA-256 (it only pins public keys)"
+            "[certificateFingerprint] sing-box cannot pin every whole-certificate SHA-256 (it only matches the leaf certificate)"
     }
 }
