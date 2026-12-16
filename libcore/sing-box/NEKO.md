@@ -566,8 +566,9 @@ WireGuard's Initialize stage (the stack is built there now, construction holds
 nothing) and no longer checks the peer public key length itself.
 Upstream changes checked against the app:
 - TUN: sing-tun has its own TCP/IP stack, used when `stack` is empty; the
-  `stack` option is deprecated and goes away in 1.17. The app still writes
-  `gvisor` / `system` / `mixed`, and `with_gvisor` (now only for the TUN) stays.
+  `stack` option is deprecated and goes away in 1.17. Since the app's 1.9.5-a3
+  the default writes no `stack`; `system` and, as a way back during the betas,
+  `gvisor` can still be chosen, so `with_gvisor` (now only for the TUN) stays.
 - WireGuard endpoints run on sing-tun's stack instead of gVisor; `reserved`
   bytes are only written and cleared when they are not all zero.
 - HTTP outbound: over TLS it defaults to HTTP/2 with a fallback to 1.1. The app

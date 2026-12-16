@@ -44,7 +44,7 @@ data class GoldenSettings(
     val logLevel: Int? = 0,
     val mixedPort: Int? = 2080,
     val mtu: Int? = 9000,
-    val tunImplementation: Int? = TunImplementation.GVISOR,
+    val tunImplementation: Int? = TunImplementation.DEFAULT,
     val globalCustomConfig: String? = "",
     val enableClashAPI: Boolean? = false,
     val clashApiSecret: String? = GOLDEN_CLASH_API_SECRET,

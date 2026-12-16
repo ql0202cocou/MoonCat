@@ -499,10 +499,11 @@ private class ConfigBuild(
             if (isVPN) inbounds.add(Inbound_TunOptions().apply {
                 type = "tun"
                 tag = "tun-in"
+                // 不写时 sing-box（1.15 起）用 sing-tun 自带的协议栈；写出来的三种都已弃用，1.17 移除
                 stack = when (settings.tunImplementation) {
-                    TunImplementation.GVISOR -> "gvisor"
                     TunImplementation.SYSTEM -> "system"
-                    else -> "mixed"
+                    TunImplementation.GVISOR -> "gvisor"
+                    else -> null
                 }
                 endpoint_independent_nat = true
                 mtu = settings.mtu

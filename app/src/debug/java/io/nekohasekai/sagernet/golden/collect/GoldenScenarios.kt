@@ -1095,6 +1095,7 @@ private fun ScenarioTable.settingsVariants() {
         Triple("loglevel-3", "日志级别 debug") { copy(logLevel = 3) },
         Triple("loglevel-4", "日志级别 trace") { copy(logLevel = 4) },
         Triple("tun-system", "tun 实现 system") { copy(tunImplementation = TunImplementation.SYSTEM) },
+        // 旧取值 2（曾是 mixed）：按默认处理，不写 stack
         Triple("tun-mixed", "tun 实现 mixed") { copy(tunImplementation = 2) },
         Triple("mtu-1500", "MTU 1500") { copy(mtu = 1500) },
         Triple("mixed-port", "mixed 端口 7890") { copy(mixedPort = 7890) },

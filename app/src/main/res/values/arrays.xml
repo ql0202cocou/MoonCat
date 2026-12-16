@@ -423,9 +423,16 @@
     </string-array>
 
     <string-array name="tun_implementation">
-        <item>gVisor</item>
+        <item>@string/tun_implementation_default</item>
         <item>System</item>
-        <item>Mixed</item>
+        <item>@string/tun_implementation_gvisor</item>
+    </string-array>
+
+    <!-- TunImplementation 的存储值；2 曾是 Mixed，不再使用 -->
+    <string-array name="tun_implementation_value">
+        <item>0</item>
+        <item>1</item>
+        <item>3</item>
     </string-array>
 
     <string-array name="hysteria_protocol">

@@ -108,6 +108,10 @@ object DataStore {
         if (configurationStore.getString(Key.MIXED_PORT) == null) {
             mixedPort = mixedPort
         }
+        // 已去掉的取值（Mixed，或旧备份带来的）改写成默认，否则设置页这一行没有选中项。生成配置时同样按默认处理
+        if (tunImplementation !in TunImplementation.CHOICES) {
+            tunImplementation = TunImplementation.DEFAULT
+        }
     }
 
     private fun getLocalPort(key: String, default: Int): Int {
@@ -153,7 +157,7 @@ object DataStore {
 
     var alwaysShowAddress by configurationStore.boolean(Key.ALWAYS_SHOW_ADDRESS)
 
-    var tunImplementation by configurationStore.stringToInt(Key.TUN_IMPLEMENTATION) { TunImplementation.GVISOR }
+    var tunImplementation by configurationStore.stringToInt(Key.TUN_IMPLEMENTATION) { TunImplementation.DEFAULT }
     var profileTrafficStatistics by configurationStore.boolean(Key.PROFILE_TRAFFIC_STATISTICS) { true }
 
     // persistent: user-deleted default route rules must not be recreated on process restart

@@ -81,7 +81,6 @@
       ],
       "endpoint_independent_nat": true,
       "mtu": 9000,
-      "stack": "gvisor",
       "tag": "tun-in",
       "type": "tun"
     },

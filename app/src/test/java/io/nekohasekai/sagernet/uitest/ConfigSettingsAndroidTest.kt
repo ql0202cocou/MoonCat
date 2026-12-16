@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.uitest
 
 import android.os.Process
 import io.nekohasekai.sagernet.Key
+import io.nekohasekai.sagernet.TunImplementation
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.ConfigBuildMode
 import io.nekohasekai.sagernet.fmt.ConfigSettings
@@ -50,6 +51,21 @@ class ConfigSettingsAndroidTest : UiTestBase() {
         } finally {
             ShadowProcess.setUid(uid)
             ShadowBinder.reset()
+        }
+    }
+
+    // 设置页打开时调 initGlobal：旧值 2（Mixed）与越界值改写成默认，仍在用的取值不动，没写过的不落库
+    @Test
+    fun `TUN 实现的旧取值改写成默认`() = ui.bg {
+        DataStore.configurationStore.remove(Key.TUN_IMPLEMENTATION)
+        DataStore.initGlobal()
+        assertNull(DataStore.configurationStore.getString(Key.TUN_IMPLEMENTATION))
+        assertEquals(TunImplementation.DEFAULT, DataStore.tunImplementation)
+        for (value in TunImplementation.CHOICES + listOf(2, 9)) {
+            DataStore.tunImplementation = value
+            DataStore.initGlobal()
+            val expected = if (value in TunImplementation.CHOICES) value else TunImplementation.DEFAULT
+            assertEquals("存着 $value", expected.toString(), DataStore.configurationStore.getString(Key.TUN_IMPLEMENTATION))
         }
     }
 }

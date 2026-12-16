@@ -88,6 +88,11 @@
   `sb-trojan-certpin` 三种模式共 12 份 `result.json` 与 `golden-jvm/expected-diagnostics.json` 的报错文字随之变化，选核结论不变。
   按这两条改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
   （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
+- TUN 默认改用 sing-box 的默认协议栈（2026-12-16）：「TUN 实现」的存储值 0 由 gVisor 改为默认，不再写 `stack`；旧取值 2
+  （Mixed）按默认处理。533 份产物（运行与导出第 0 段）里 tun 入站的 `"stack": "gvisor"`（531 处）与 `"stack": "mixed"`
+  （2 处，`settings-tun-mixed`）整行删去，`settings-tun-system` 照旧，其余字节不变。新取值 3（gVisor）没有场景，由
+  `TunImplementationTest` 覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
 
 采集入口只编进 debug 包（`app/src/debug/`）。采集入口与实测入口长期保留：
 JVM 黄金测试（见「JVM 黄金测试」一节）不覆盖 Android 一侧的外壳（DataStore 的默认值、Room 读取事务、

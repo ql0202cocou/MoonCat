@@ -448,6 +448,8 @@
     <string name="wireguard_peer_allowed_ips">Peer Allowed IPs</string>
 
     <string name="tun_implementation">TUN Implementation</string>
+    <string name="tun_implementation_default">Default</string>
+    <string name="tun_implementation_gvisor">gVisor (legacy)</string>
     <string name="resolve_destination">Resolve Destination</string>
     <string name="resolve_destination_summary">If the destination address is a domain, it is then
         passed out based on the IPv6 strategy (conflicts with FakeDNS)</string>

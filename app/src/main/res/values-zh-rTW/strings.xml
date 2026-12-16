@@ -294,6 +294,8 @@
     <string name="menu_log">記錄檔</string>
     <string name="profile_traffic_statistics_summary">當停用時，使用的流量將不會被統計</string>
     <string name="tun_implementation">TUN 實作</string>
+    <string name="tun_implementation_default">預設</string>
+    <string name="tun_implementation_gvisor">gVisor（舊）</string>
     <string name="resolve_destination">解析目的地位址</string>
     <string name="clear_logcat">清除記錄檔</string>
     <string name="wireguard_local_address">本機位址</string>

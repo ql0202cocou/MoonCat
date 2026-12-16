@@ -27,7 +27,7 @@
         <moe.matsuri.nb4a.ui.SimpleMenuPreference
             app:defaultValue="0"
             app:entries="@array/tun_implementation"
-            app:entryValues="@array/int_array_3"
+            app:entryValues="@array/tun_implementation_value"
             app:icon="@drawable/ic_baseline_vpn_lock_24"
             app:key="tunImplementation"
             app:title="@string/tun_implementation"
