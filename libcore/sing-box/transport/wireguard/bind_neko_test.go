@@ -1,29 +1,20 @@
-// 本仓库新增的测试（1.14.3-neko-3 补丁「WireGuard 只在固定 listen_port 时用 StdNetBind」与「ClientBind 的
-// 退避与竞争」，见 libcore/sing-box/NEKO.md）。
-//   - 选 bind：没有 listen_port 的端点不走 StdNetBind。这里构造几个端点、Start（假 TUN 不发 EventUp，设备不 Up、
-//     不开 socket、不发包），断言 Start 没有取拨号器的 UDPListenerControl（只有 StdNetBind 用它），把 Start 里选 bind
-//     的那行改回上游写法时失败。同时量堆的增量作哨兵：1.14 的 wireguard-go 给 StdNetBind 的每个端点预占约 8 MB，
-//     1.15 起按需取，两种 bind 都在上限之内。
-//   - ClientBind：连不上时 Send 立即报错；接收协程的退避在 bind 关闭后立即返回（暂停期间也是）。
-//     把两处改回上游的 WaitActive 加 time.Sleep(time.Second) 时相应的子测试失败。
+// 本仓库新增的测试（1.14.3-neko-3 补丁「ClientBind 的退避与竞争」，见 libcore/sing-box/NEKO.md）。
+//   - 连不上时 Send 立即报错；接收协程的退避在 bind 关闭后立即返回（暂停期间也是）。把 Send 的 time.Sleep(time.Second)
+//     加回去时相应的子测试失败。
 //   - 并发收发与关闭：只在 -race 下有意义（CI 的 race 步骤），c.conn 改回普通指针时报数据竞争。
 //
-// 都不需要 root，也不需要 with_gvisor 标签。
+// 都不需要 root。
 package wireguard
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"net"
 	"net/netip"
-	"runtime"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -31,89 +22,6 @@ import (
 	"github.com/sagernet/sing/service/pause"
 	"github.com/sagernet/wireguard-go/conn"
 )
-
-// 实现 dialer.UDPListener 的拨号器（上游凭这个接口选 StdNetBind），拨号一律报错
-type nekoListenerDialer struct {
-	nekoNopDialer
-	controls *atomic.Int32
-}
-
-func (d nekoListenerDialer) UDPListenerControl() (control.Func, bool) {
-	if d.controls != nil {
-		d.controls.Add(1)
-	}
-	return nil, false
-}
-
-func TestNekoStdNetBindOnlyWithListenPort(t *testing.T) {
-	if _, ok := stdNetBindListener(nekoListenerDialer{}, 0); ok {
-		t.Fatal("没有 listen_port 时不应使用 StdNetBind")
-	}
-	if _, ok := stdNetBindListener(nekoListenerDialer{}, 51820); !ok {
-		t.Fatal("固定 listen_port 时应使用 StdNetBind")
-	}
-	if _, ok := stdNetBindListener(nekoNopDialer{}, 51820); ok {
-		t.Fatal("拨号器不是 UDPListener（设了 detour）时不能使用 StdNetBind")
-	}
-}
-
-func nekoHeapInuse() uint64 {
-	runtime.GC()
-	runtime.GC()
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	return stats.HeapInuse
-}
-
-func TestNekoEndpointWithoutListenPortSkipsBatchBuffers(t *testing.T) {
-	const endpointCount = 8
-	var controls atomic.Int32
-	before := nekoHeapInuse()
-	var endpoints []*Endpoint
-	for i := 0; i < endpointCount; i++ {
-		endpoint, err := NewEndpoint(EndpointOptions{
-			Context:      context.Background(),
-			Logger:       logger.NOP(),
-			System:       true,
-			Dialer:       nekoListenerDialer{controls: &controls},
-			CreateDialer: func(string) N.Dialer { return nekoNopDialer{} },
-			Name:         "neko-test",
-			Address:      []netip.Prefix{netip.MustParsePrefix("172.16.0.2/32")},
-			PrivateKey:   base64.StdEncoding.EncodeToString(nekoKey(0x1a, 32)),
-			Peers: []PeerOptions{{
-				Endpoint:   M.ParseSocksaddrHostPort("127.0.0.1", 9),
-				PublicKey:  base64.StdEncoding.EncodeToString(nekoKey(0x2b, 32)),
-				AllowedIPs: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")},
-			}},
-		})
-		if err != nil {
-			t.Fatalf("NewEndpoint: %v", err)
-		}
-		fakeTun := newNekoFakeTun()
-		endpoint.tunDevice = fakeTun
-		endpoint.returnDevice = &returnDeviceWrapper{Device: fakeTun}
-		t.Cleanup(func() { endpoint.Close() })
-		if err := endpoint.Start(false); err != nil {
-			t.Fatalf("Start: %v", err)
-		}
-		endpoints = append(endpoints, endpoint)
-	}
-	if n := controls.Load(); n != 0 {
-		t.Fatalf("%d 个没有 listen_port 的端点用了 StdNetBind", n)
-	}
-	// 读 TUN 协程在 NewDevice 里异步启动，给它时间把缓冲拿到手
-	time.Sleep(500 * time.Millisecond)
-	after := nekoHeapInuse()
-	runtime.KeepAlive(endpoints)
-	var grown uint64
-	if after > before {
-		grown = after - before
-	}
-	if limit := uint64(endpointCount) << 20; grown > limit {
-		t.Fatalf("%d 个端点 Start 后堆增长 %d MB，超过每个端点 1 MB",
-			endpointCount, grown>>20)
-	}
-}
 
 // 有暂停管理器的上下文；paused 时让设备处于暂停状态（WaitActive 会一直等）
 func nekoPauseContext(t *testing.T, paused bool) context.Context {

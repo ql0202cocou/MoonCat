@@ -96,9 +96,10 @@ func heapInuseAfterGC() uint64 {
 	return stats.HeapInuse
 }
 
-// 不设 detour 的 WireGuard 端点不能再按 StdNetBind 的批量（128 × 64 KB，发送与 IPv4 / IPv6 接收各一份）
-// 预占缓冲：原来每个端点约 24 MB，选择器分组里几十个成员同时启动就是上 GB 的堆，反复启停后 :bg 内存失控
-// （vendored sing-box 的 1.14.3-neko-3 补丁，见 libcore/sing-box/NEKO.md）
+// 盯住上游行为的哨兵：WireGuard 端点不能按 StdNetBind 的批量（128 × 64 KB，发送与 IPv4 / IPv6 接收各一份）预占缓冲。
+// sing-box 1.14 用的 wireguard-go 每个端点约占 24 MB，选择器分组里几十个成员同时启动就是上 GB 的堆，反复启停后
+// :bg 内存失控，曾靠补丁改走 ClientBind；1.15 起上游按需取缓冲，补丁已去掉。升级后这里失败，要把那条补丁加回来
+// （见 libcore/sing-box/NEKO.md）
 func TestBoxInstanceWireGuardEndpointsHeap(t *testing.T) {
 	const endpointCount = 10
 	before := heapInuseAfterGC()
