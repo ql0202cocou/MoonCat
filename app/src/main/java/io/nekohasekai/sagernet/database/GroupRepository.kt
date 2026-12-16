@@ -2,9 +2,9 @@ package io.nekohasekai.sagernet.database
 
 // 界面层访问分组数据的入口：转发 GroupManager 与分组 DAO；线程契约与节点侧相同，见 ProfileRepository。
 //
-// 线程：非 suspend 的读取（getGroup、getAllGroups、currentGroup、currentGroupId、selectedGroupForImport）
+// 线程：非 suspend 的读取（getGroup、getAllGroups、currentGroup、currentGroupId、preferredImportGroupId）
 // 与 updateUserOrders 是阻塞调用，只能在后台线程调用（SagerDatabase 不开 allowMainThreadQueries）；
-// suspend 方法不自行换调度器。currentGroup / currentGroupId / selectedGroupForImport 在没有选中分组时会
+// suspend 方法不自行换调度器。currentGroup / currentGroupId 在没有选中分组时会
 // 回退到第一个分组、必要时新建 ungrouped 分组，并把结果写回 DataStore.selectedGroup。
 // userInterface 只是一个引用，不查库。
 //
@@ -42,8 +42,8 @@ object GroupRepository {
     // 当前选中的分组行；选中的已不存在时回退到第一个分组，没有分组就新建 ungrouped 分组
     fun currentGroup(): ProxyGroup = GroupManager.currentGroup()
 
-    // 导入节点的目标分组：当前分组是普通分组就用它，否则取第一个普通分组，都没有时用当前分组
-    fun selectedGroupForImport(): Long = GroupManager.selectedGroupForImport()
+    // 新建页只预选已有普通分组，真正保存时由 importProfiles 复查或补建。
+    fun preferredImportGroupId(): Long? = GroupManager.preferredImportGroupId(DataStore.selectedGroup)
 
     suspend fun createGroup(group: ProxyGroup): ProxyGroup = GroupManager.createGroup(group)
 

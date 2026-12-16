@@ -5,7 +5,6 @@ import io.nekohasekai.sagernet.bg.VpnService
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyEntity.Companion.TYPE_CONFIG
 import io.nekohasekai.sagernet.database.RuleEntity
-import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
 import io.nekohasekai.sagernet.fmt.hysteria.parseHysteriaPorts
 import io.nekohasekai.sagernet.fmt.hysteria.singlePortOrNull
@@ -127,6 +126,8 @@ class ConfigBuildResult(
     val realityOnSingBox: List<RealityOnSingBox> = emptyList(),
     // 只含实际加入选择器的成员；路由目标可与成员共用标签，但不能成为当前节点。
     val selectorMemberTags: Map<Long, String> = emptyMap(),
+    // 复用构建输入中已深拷贝的记录，切换时只复查目标成员的引用闭包。
+    internal val selectorSnapshot: ConfigSnapshot? = null,
 ) {
     // 单跳链与成员可复用同一个出站。核心只回 tag，优先保留用户已选中的别名；
     // 从外部面板切换且没有匹配别名时，取最小 id，避免依赖 HashMap 的遍历顺序。
@@ -275,14 +276,6 @@ private fun fullConfigResult(proxy: ProxyEntity) = ConfigBuildResult(
 // 完整配置型自定义节点（ConfigBean.type == 0）：整份配置原样运行，只能单独使用
 internal fun ProxyEntity.isFullConfig() =
     type == TYPE_CONFIG && (requireBean() as ConfigBean).type == 0
-
-// 普通构建（运行模式）得到的 ConfigBuildResult.selectorGroupId：只取决于节点所在分组。完整配置节点同 buildConfig
-// 开头的分支为 -1，其余与 ConfigBuild 同一个判断（selectorGroupOf），分组读一次数据库。
-// canReloadSelector 用它判断能否原地切换，不必为此构建整份配置
-fun selectorGroupIdOf(proxy: ProxyEntity): Long {
-    if (proxy.isFullConfig()) return -1L
-    return selectorGroupOf(SagerDatabase.groupDao.getById(proxy.groupId), ConfigBuildMode.RUN)?.id ?: -1L
-}
 
 // 一次配置构建。下面的状态由 build() 依次运行的各段共用；填 sing-box 选项的段写成 MyOptions 的扩展。
 // 输入只来自 input（设置、数据快照、包名 UID、平台能力），不读 DataStore、DAO、PackageCache、插件，也不改调用方的
@@ -453,6 +446,7 @@ private class ConfigBuild(
             needsRootUidBypass = needsRootUidBypass(trafficMap),
             realityOnSingBox = realityOnSingBox.values.toList(),
             selectorMemberTags = selectorMemberTags,
+            selectorSnapshot = data.takeIf { buildSelector },
         )
     }
 
@@ -931,7 +925,7 @@ private class ConfigBuild(
             val list = data.profilesByGroup(selectorGroup.id)
             list.forEach {
                 // 完整配置型成员不是出站，塞进来会让整份配置被拒；选中它时
-                // selectorGroupIdOf 为 -1，走重启、由 buildConfig 开头单独运行
+                // 没有选择器标签，走重启、由 buildConfig 开头单独运行
                 // 缺失的自定义 bean 交给 planOrSkip，与其它损坏成员走相同诊断。
                 if (it.configBean != null && it.isFullConfig()) return@forEach
                 val plan = planOrSkip(it) ?: return@forEach

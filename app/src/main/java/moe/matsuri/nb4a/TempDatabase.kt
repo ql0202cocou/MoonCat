@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 abstract class TempDatabase : RoomDatabase() {
 
     companion object {
-        private val instance by lazy {
+        internal val instance by lazy {
             Room.inMemoryDatabaseBuilder(SagerNet.application, TempDatabase::class.java)
                 .allowMainThreadQueries()
                 .fallbackToDestructiveMigration(true)

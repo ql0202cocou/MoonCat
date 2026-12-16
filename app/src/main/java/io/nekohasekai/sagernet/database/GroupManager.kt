@@ -5,6 +5,7 @@ import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 
 data class GroupEditorDefaults(val name: String, val nameserver: String)
@@ -224,21 +225,35 @@ object GroupManager {
     }
 
     // 全新安装时 main 与 :bg 可能同时走到创建分支，@Synchronized 只挡得住进程内；
-    // 与恢复日志/安装标记共用同一把跨进程文件锁，锁内按同一查询复查是否已被
-    // 对方进程创建（双检），避免落出两个 ungrouped 分组
+    // 与恢复日志/安装标记共用跨进程文件锁。复查与插入也放进同一个事务，避免和手动导入各建一个未分组。
     private fun createInitialGroup(): ProxyGroup = RestoreJournal.default.withLock {
-        SagerDatabase.groupDao.allGroups().firstOrNull() ?: ProxyGroup(ungrouped = true).apply {
-            id = SagerDatabase.groupDao.createGroup(this)
-        }
+        SagerDatabase.instance.runInTransaction(Callable {
+            SagerDatabase.groupDao.allGroups().firstOrNull() ?: ProxyGroup(ungrouped = true).apply {
+                id = SagerDatabase.groupDao.createGroup(this)
+            }
+        })
     }
 
-    fun selectedGroupForImport(): Long {
-        val current = currentGroup()
-        if (current.type == GroupType.BASIC) return current.id
-        val groups = SagerDatabase.groupDao.allGroups()
-        // no BASIC group yet (e.g. fresh install importing a subscription first):
-        // fall back to the current group, which currentGroup() creates if needed
-        return groups.find { it.type == GroupType.BASIC }?.id ?: current.id
+    internal fun preferredImportGroupId(preferred: Long): Long? {
+        val dao = SagerDatabase.groupDao
+        if (preferred > 0 && dao.getById(preferred)?.type == GroupType.BASIC) return preferred
+        return dao.allGroups().firstOrNull { it.type == GroupType.BASIC }?.id
+    }
+
+    // 编辑期间分组可能已被删除或改成订阅。选组、必要时创建未分组、写入节点共用一个事务。
+    internal suspend fun withImportGroup(preferred: Long, insert: (Long) -> Unit) {
+        var created: ProxyGroup? = null
+        SagerDatabase.instance.runInTransaction {
+            val target = preferredImportGroupId(preferred) ?: run {
+                val dao = SagerDatabase.groupDao
+                val group = ProxyGroup(ungrouped = true, userOrder = dao.nextOrder() ?: 1L)
+                group.id = dao.createGroup(group)
+                created = group
+                group.id
+            }
+            insert(target)
+        }
+        created?.let { group -> iterator { groupAdd(group) } }
     }
 
     // Mirrors the fallback in currentGroup(): fall back to the first remaining

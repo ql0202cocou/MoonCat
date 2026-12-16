@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.ktx.string
 import io.nekohasekai.sagernet.ktx.stringToInt
 import io.nekohasekai.sagernet.ktx.stringToIntIfExists
 import moe.matsuri.nb4a.TempDatabase
+import java.util.concurrent.Callable
 
 // Scratch values of the profile / group / rule editors, backed by the temp
 // database and bound to preference screens through profileCacheStore. Every
@@ -17,6 +18,9 @@ import moe.matsuri.nb4a.TempDatabase
 object EditorCache {
 
     val profileCacheStore = RoomPreferenceDataStore(TempDatabase.profileCacheDao)
+
+    // 会话令牌和所有草稿字段来自同一个内存库事务。这里只读缓存，不跨到持久库或主线程。
+    internal fun <T> readDraft(read: () -> T): T = TempDatabase.instance.runInTransaction(Callable { read() })
 
     var dirty by profileCacheStore.boolean(Key.PROFILE_DIRTY)
     var editingId by profileCacheStore.long(Key.PROFILE_ID)

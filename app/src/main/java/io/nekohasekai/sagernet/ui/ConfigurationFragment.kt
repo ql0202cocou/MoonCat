@@ -330,8 +330,7 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         }
 
     suspend fun import(proxies: List<AbstractBean>) {
-        val targetId = GroupRepository.selectedGroupForImport()
-        ProfileRepository.createProfiles(targetId, proxies)
+        val targetId = ProfileRepository.importProfiles(proxies).firstOrNull()?.groupId ?: return
         // Same tab switch the PROFILE_GROUP cache listener performs; 导入链跑在 appScope，
         // 写库之后页面可能已销毁：切 tab 与提示都只在页面还活着时才碰界面
         onMainDispatcher { selectGroupTab(targetId) }
@@ -370,6 +369,8 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
             })
             return true
         }
+        // 在主线程按当前显示页取组，后台任务执行时用户可能已经切页。
+        fun displayedGroup() = adapter.groupList.getOrNull(groupPager.currentItem)
         when (item.itemId) {
             R.id.action_scan_qr_code -> {
                 startActivity(Intent(context, ScannerActivity::class.java))
@@ -387,9 +388,10 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
             }
 
             R.id.action_update_subscription -> {
-                // 进程级：订阅更新（startUpdate）要在页面离开后继续；currentGroup 有读库兜底，不能留在主线程
+                val groupId = displayedGroup()?.id ?: return true
+                // 进程级：订阅更新要在页面离开后继续，按点击时的分组重新读订阅信息。
                 runOnDefaultDispatcher {
-                    val group = GroupRepository.currentGroup()
+                    val group = GroupRepository.getGroup(groupId) ?: return@runOnDefaultDispatcher
                     if (group.type != GroupType.SUBSCRIPTION) {
                         Logs.e("onMenuItemClick: Group(${group.displayName()}) is not subscription")
                         showSnackbar(R.string.group_not_subscription)
@@ -400,20 +402,19 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
             }
 
             R.id.action_clear_traffic_statistics -> {
-                // 按点击时显示的分组清零，后台写库期间允许继续切页。
-                adapter.groupList.getOrNull(groupPager.currentItem)?.let { maintenance.clearTraffic(it.id) }
+                displayedGroup()?.let { maintenance.clearTraffic(it.id) }
             }
 
             R.id.action_connection_test_clear_results -> {
-                maintenance.clearTestResults()
+                displayedGroup()?.let { maintenance.clearTestResults(it.id) }
             }
 
             R.id.action_connection_test_delete_unavailable -> {
-                maintenance.deleteUnavailable()
+                displayedGroup()?.let { maintenance.confirmDeletion(it, duplicates = false) }
             }
 
             R.id.action_remove_duplicate -> {
-                maintenance.removeDuplicates()
+                displayedGroup()?.let { maintenance.confirmDeletion(it, duplicates = true) }
             }
 
             R.id.action_connection_tcp_ping -> {

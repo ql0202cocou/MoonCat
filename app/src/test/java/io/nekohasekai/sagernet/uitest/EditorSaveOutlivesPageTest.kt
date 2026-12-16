@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.uitest
 import android.content.Intent
 import androidx.preference.EditTextPreference
 import androidx.test.core.app.ApplicationProvider
+import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.database.EditorCache
 import io.nekohasekai.sagernet.database.GroupRepository
@@ -103,6 +104,21 @@ class EditorSaveOutlivesPageTest : UiTestBase() {
 
     private fun savedAddress(id: Long) =
         ui.bg { (ProfileRepository.getProfile(id)!!.requireBean() as ShadowsocksBean).serverAddress }
+
+    @Test
+    fun newProfileCreatesBasicGroupOnlyOnSave() {
+        val fixture = UiFixtures.install()
+        ui.bg { GroupRepository.deleteGroup(fixture.normalGroup.id) }
+        val activity = ui.launchEditor(ShadowsocksSettingsActivity::class.java, 0).get()
+        assertEquals(0L, EditorCache.editingGroup)
+        assertEquals(listOf(fixture.subscriptionGroup.id), ui.bg { GroupRepository.getAllGroups().map { it.id } })
+        activity.editAddress()
+        saveEditor(activity)
+        val group = ui.bg { GroupRepository.getAllGroups().single { it.type == GroupType.BASIC } }
+        val saved = ui.bg { ProfileRepository.getProfilesByGroup(group.id).single() }
+        assertEquals(EDITED, saved.requireBean().serverAddress)
+        assertEquals(3L, ui.bg { ProfileRepository.countProfilesByGroup(fixture.subscriptionGroup.id) })
+    }
 
     /** 节点编辑器：保存写库在途时销毁页面，写库照常完成，收尾不碰已销毁的页面 */
     @Test
@@ -228,6 +244,53 @@ class EditorSaveOutlivesPageTest : UiTestBase() {
         UiSettle.settle()
         assertEquals("页面销毁后分组没有保存", "Renamed group", ui.bg { GroupRepository.getGroup(fixtures.normalGroup.id)!!.name })
         assertEquals("已销毁的页面上弹了 Toast", 0, ShadowToast.shownToastCount())
+    }
+
+    @Test
+    fun groupSaveKeepsItsDraftWhenAnotherEditorClaimsCacheDuringRead() {
+        val groupId = UiFixtures.install().subscriptionGroup.id
+        val controller = ui.launch(GroupSettingsActivity::class.java,
+            editIntent(GroupSettingsActivity::class.java, GroupSettingsActivity.EXTRA_GROUP_ID, groupId))
+        val activity = controller.get()
+        val link = EditorCache.subscriptionLink
+        EditorCache.groupName = "First group"
+        EditorCache.dirty = true
+        DbGate().use { gate ->
+            runOnDefaultDispatcher { activity.saveAndExit() }
+            gate.awaitWriterBlocked()
+            ui.destroyNow(controller)
+            claimEditorSession()
+            EditorCache.groupName = "Second group"
+        }
+        UiSettle.settle()
+        val saved = ui.bg { GroupRepository.getGroup(groupId)!! }
+        assertEquals("First group", saved.name)
+        assertEquals(link, saved.subscription?.link)
+        assertEquals("Second group", EditorCache.groupName)
+    }
+
+    @Test
+    fun ruleSaveKeepsItsDraftWhenAnotherEditorClaimsCacheDuringRead() {
+        UiFixtures.install()
+        val rule = ui.bg { RuleRepository.getRules().first() }
+        val controller = ui.launch(RouteSettingsActivity::class.java,
+            editIntent(RouteSettingsActivity::class.java, RouteSettingsActivity.EXTRA_ROUTE_ID, rule.id))
+        val activity = controller.get()
+        EditorCache.routeName = "First rule"
+        EditorCache.dirty = true
+        DbGate().use { gate ->
+            runOnDefaultDispatcher { activity.saveAndExit() }
+            gate.awaitWriterBlocked()
+            ui.destroyNow(controller)
+            claimEditorSession()
+            EditorCache.routeName = "Second rule"
+        }
+        UiSettle.settle()
+        val saved = ui.bg { RuleRepository.getRule(rule.id)!! }
+        assertEquals("First rule", saved.name)
+        assertEquals(rule.domains, saved.domains)
+        assertEquals(rule.enabled, saved.enabled)
+        assertEquals("Second rule", EditorCache.routeName)
     }
 
     @Test

@@ -96,6 +96,8 @@ internal fun ProxyEntity.resolveChain(
         error("group $groupId $role proxy ${hop.id} (${hop.displayName()}) has no valid member")
     }
     val list = resolveChainInternal(data, warn)
+    // 根链自身必须有可用成员。让整链检查按原有规则报错，分组的附加跳不能代替根链。
+    if (list.isEmpty()) return list
     if (frontProxy != null) {
         list.addAll(expand(frontProxy, "front"))
     }

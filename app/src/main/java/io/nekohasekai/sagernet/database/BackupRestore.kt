@@ -127,6 +127,7 @@ object BackupRestore {
             decodeArray("settings") { encoded ->
                 unmarshal(encoded) {
                     KeyValuePair.CREATOR.createFromParcel(it).also { pair -> pair.validate() }
+                        .takeIf { pair -> pair.key != Key.SERVICE_MODE || isSupportedServiceMode(pair.string) }
                 }
             }
         } else null

@@ -77,13 +77,9 @@ class RouteSettingsActivity(
         }
         packages = EditorCache.routePackages.split("\n").filter { it.isNotBlank() }.toSet()
 
-        if (EditorCache.editingId == 0L) {
+        if (id == 0L) {
             enabled = true
         }
-    }
-
-    fun needSave(): Boolean {
-        return EditorCache.dirty
     }
 
     override fun PreferenceFragmentCompat.createPreferences(
@@ -164,7 +160,7 @@ class RouteSettingsActivity(
         if (finishIfEditorSessionLost()) return
         setupCloseToolbar(findViewById(R.id.toolbar), R.string.cag_route)
 
-        guardUnsavedChanges(::needSave) { UnsavedChangesDialogFragment().apply { key() } }
+        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
 
         // The edit state lives in the in-memory profileCacheStore and dies with
         // the process. On a process-death restore savedInstanceState != null but
@@ -196,11 +192,12 @@ class RouteSettingsActivity(
 
     override suspend fun save() {
 
-        val editingId = EditorCache.editingId
+        val (draft, dirty) = readEditorDraft {
+            RuleEntity(id = EditorCache.editingId).apply { serialize() } to EditorCache.dirty
+        } ?: return
 
-        // Only block a brand-new empty route; an existing rule left unchanged
-        // just exits without saving.
-        if (editingId == 0L && !needSave()) {
+        // 只拦截新建的空规则，未修改的已有规则直接退出。
+        if (draft.id == 0L && !dirty) {
             onLiveActivity {
                 MaterialAlertDialogBuilder(this@RouteSettingsActivity).setTitle(R.string.empty_route)
                     .setMessage(R.string.empty_route_notice)
@@ -210,25 +207,26 @@ class RouteSettingsActivity(
             return
         }
 
-        if (needSave() && (parseRulePorts(EditorCache.routePort) == null || parseRulePorts(EditorCache.routeSourcePort) == null)) {
+        if (dirty && (parseRulePorts(draft.port) == null || parseRulePorts(draft.sourcePort) == null)) {
             onLiveActivity {
                 Toast.makeText(this@RouteSettingsActivity, R.string.invalid_route_ports, Toast.LENGTH_LONG).show()
             }
             return
         }
-        if (editingId == 0L) {
+        if (draft.id == 0L) {
             if (intent.hasExtra(EXTRA_PACKAGE_NAME)) {
                 setResult(RESULT_OK, Intent())
             }
 
-            RuleRepository.createRule(RuleEntity().apply { serialize() })
-        } else if (needSave()) {
-            val entity = RuleRepository.getRule(EditorCache.editingId)
+            RuleRepository.createRule(draft)
+        } else if (dirty) {
+            val entity = RuleRepository.getRule(draft.id)
             if (entity == null) {
                 onLiveActivity { finish() }
                 return
             }
-            RuleRepository.updateRule(entity.apply { serialize() })
+            draft.enabled = entity.enabled
+            RuleRepository.updateRule(draft)
         }
         finishSaved()
 

@@ -52,7 +52,7 @@ fun needsClashApiSecret(mode: ConfigBuildMode, enableClashAPI: Boolean): Boolean
 /**
  * 按选择器构建的分组：主节点所在分组 group 是选择器、且是运行模式时，它的成员建成 selector 出站；测速与导出
  * 总是建单条链，取不到分组时也是。构建（ConfigBuild.selectorGroup）、快照采集（选择器成员进引用闭包）与
- * selectorGroupIdOf（BaseService.canReloadSelector 判断能否原地切换）共用这一个判断。
+ * selectorMemberUnchanged（判断能否原地切换）共用这一个判断。
  */
 fun selectorGroupOf(group: ProxyGroup?, mode: ConfigBuildMode): ProxyGroup? =
     group?.takeIf { mode == ConfigBuildMode.RUN && it.isSelector }
@@ -198,7 +198,7 @@ class ConfigSnapshot private constructor(
     private val ruleTargetQuery: Set<Long>?,
     private val ruleTargetOrder: List<Long>,
 ) {
-    /** 采集到的节点 id（含已知缺失的），给测试核对采集范围用。 */
+    /** 采集到的节点 id（含已知缺失的），原地切换选择器时逐一确认依赖没有变化。 */
     internal val profileIds: Set<Long> get() = profiles.keys
 
     /** 采集到的分组 id（含库里没有的）。 */

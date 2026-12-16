@@ -222,6 +222,11 @@ abstract class EditorActivity : ThemedActivity, OnPreferenceDataStoreChangeListe
         }
     }
 
+    // 保存入口与草稿读取之间可能挂起。取快照时再次确认会话，之后只使用快照写库。
+    protected fun <T : Any> readEditorDraft(read: () -> T): T? = EditorCache.readDraft {
+        if (holdsEditorSession(forSave = true)) read() else null
+    }
+
     // 只发布完成状态，不引用旧页面收尾；新实例会收到状态并关闭，也不能重复插入。
     protected fun finishSaved() {
         editor.markSaveCompleted()

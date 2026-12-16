@@ -51,10 +51,10 @@ class NaiveSettingsActivity : ProfileSettingsActivity<NaiveBean>() {
     }
 
     // 只在保存时切换彩蛋；放弃修改、校验不过、会话已失效都不切换
-    override fun onSaved() {
-        if (EditorCache.profileName == "喵要打开隐藏功能") {
+    override fun onSaved(bean: NaiveBean) {
+        if (bean.name == "喵要打开隐藏功能") {
             DataStore.isExpert = true
-        } else if (EditorCache.profileName == "喵要关闭隐藏功能") {
+        } else if (bean.name == "喵要关闭隐藏功能") {
             DataStore.isExpert = false
         }
     }

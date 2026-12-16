@@ -154,9 +154,7 @@ class MainImporter(private val activity: MainActivity) {
     }
 
     private suspend fun finishImportProfile(profile: AbstractBean) {
-        val targetId = GroupRepository.selectedGroupForImport()
-
-        ProfileRepository.createProfile(targetId, profile)
+        ProfileRepository.importProfiles(listOf(profile))
 
         activity.onLiveActivity {
             activity.displayFragmentWithId(R.id.nav_configuration)

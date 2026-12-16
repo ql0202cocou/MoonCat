@@ -4,12 +4,26 @@ import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.filterValidEndpoint
 import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria1Json
 import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria2Json
+import io.nekohasekai.sagernet.fmt.requireValidEndpoint
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.trojan_go.parseTrojanGo
 import io.nekohasekai.sagernet.ktx.*
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONArray
 import org.json.JSONObject
+
+private fun JSONObject.singBoxOutbound() = ConfigBean().apply {
+    type = 1
+    config = toStringPretty()
+    name = getStr("tag")
+}
+
+// 普通 HysteriaBean 只支持单段内联证书。公钥固定与整证书固定也不能相互代替。
+private fun JSONObject.needsRawHysteriaTls(): Boolean {
+    val tls = optJSONObject("tls") ?: return false
+    return tls.has("certificate_sha256") || tls.has("certificate_public_key_sha256") ||
+            tls.has("certificate") && tls.opt("certificate") !is String
+}
 
 fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
     require(depth <= 32) { "JSON subscription nesting exceeds limit" }
@@ -20,7 +34,20 @@ fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
             // 必须排在 hysteria 1 分支之前：sing-box 的 hysteria2 outbound
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
-                proxies.add(json.parseHysteria2Json())
+                val bean = json.parseHysteria2Json()
+                if (json.needsRawHysteriaTls()) {
+                    // ConfigBean 不参与末尾的端点过滤，转换前仍按原协议校验。
+                    bean.requireValidEndpoint()
+                    proxies.add(json.singBoxOutbound())
+                } else {
+                    proxies.add(bean)
+                }
+            }
+
+            // 明确标注为 sing-box 出站时保留 tag、udp_over_tcp、multiplex 等 SIP008 不支持的字段。
+            json.getStr("type") == "shadowsocks" -> {
+                json.parseShadowsocks().requireValidEndpoint()
+                proxies.add(json.singBoxOutbound())
             }
 
             // hysteria 1 原生客户端配置没有 "type" 键；带 "type" 的是 sing-box 出站
@@ -61,13 +88,7 @@ fun parseJSON(json: Any, depth: Int = 0): List<AbstractBean> {
                             } else {
                                 it
                             }
-                        }.map {
-                            ConfigBean().apply {
-                                type = 1
-                                config = it.toStringPretty()
-                                name = it.getStr("tag")
-                            }
-                        }
+                        }.map { it.singBoxOutbound() }
                 )
             }
 

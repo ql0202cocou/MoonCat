@@ -17,6 +17,8 @@ import io.nekohasekai.sagernet.ktx.string
 import io.nekohasekai.sagernet.ktx.stringToInt
 import java.util.UUID
 
+internal fun isSupportedServiceMode(mode: String?) = mode == Key.MODE_VPN || mode == Key.MODE_PROXY
+
 object DataStore {
 
     val configurationStore = RoomPreferenceDataStore(PublicDatabase.kvPairDao)
@@ -71,7 +73,10 @@ object DataStore {
     var streetCat by configurationStore.boolean(Key.STREET_CAT) { true }
     var nightTheme by configurationStore.stringToInt(Key.NIGHT_THEME)
     var pureBlack by configurationStore.boolean(Key.PURE_BLACK)
-    var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }
+    // 兼容已落库的未知值。服务绑定、权限申请和配置生成必须使用同一模式。
+    var serviceMode: String
+        get() = configurationStore.getString(Key.SERVICE_MODE)?.takeIf(::isSupportedServiceMode) ?: Key.MODE_VPN
+        set(value) = configurationStore.putString(Key.SERVICE_MODE, value)
 
     var trafficSniffing by configurationStore.stringToInt(Key.TRAFFIC_SNIFFING) { 1 }
     var resolveDestination by configurationStore.boolean(Key.RESOLVE_DESTINATION)

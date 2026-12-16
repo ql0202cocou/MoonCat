@@ -79,6 +79,19 @@ class ChainPlanTest {
     }
 
     @Test
+    fun `根链成员全部失效时不能仅凭分组前置或落地通过规划`() {
+        for ((front, landing) in listOf(8L to -1L, -1L to 9L, 8L to 9L)) {
+            val group = ProxyGroup(id = 1, frontProxy = front, landingProxy = landing)
+            val profiles = listOf(chain(1, 2), chain(2, 98, groupId = 2), socks(8, 2), socks(9, 2))
+            val error = assertThrows(IllegalStateException::class.java) { plan(profiles, group) }
+            assertEquals("chain profile 1 (chain-1) has no valid member", error.message)
+        }
+        val partial = plan(listOf(chain(1, 98, 2), socks(2, 2), socks(8, 2), socks(9, 2)),
+            ProxyGroup(id = 1, frontProxy = 8, landingProxy = 9))
+        assertEquals(listOf(9L, 2L, 8L), partial.hops.map { it.entity.id })
+    }
+
+    @Test
     fun `仅本机拨号解析 IPv6 接口名 导出和远端跳保留原名`() {
         val address = "fe80::1%wlan0"
         val local = vless(2).apply { requireBean().serverAddress = address }

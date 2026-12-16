@@ -6,6 +6,7 @@ import android.system.Os
 import moe.matsuri.nb4a.plugin.PluginConflictReporter
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.ProxyConfigSnapshot
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.RuleEntity
@@ -94,7 +95,30 @@ fun ConfigSettings.Companion.fromDataStore(mode: ConfigBuildMode): ConfigSetting
     )
 }
 
-// 构建要读的 DAO 查询，只在 captureConfigInput 的读取事务里用；每次查询 Room 都给新对象
+// 同一 ID 的节点可能被编辑或被订阅原地替换。用单链采集范围读取当前成员、前置、落地和嵌套链，
+// 不取整组、规则或插件，不分配运行资源。主节点由 collect 的调用方提供，须和依赖分开比较。
+internal fun ConfigBuildResult.selectorMemberUnchanged(id: Long): Boolean {
+    val original = selectorSnapshot ?: return false
+    if (selectorMemberTags[id].isNullOrBlank()) return false
+    val (member, current) = readConfigSnapshot {
+        val member = RoomConfigDataSource.profile(id) ?: return@readConfigSnapshot null
+        if (member.groupId != selectorGroupId || member.isFullConfig()) return@readConfigSnapshot null
+        member to ConfigSnapshot.collect(RoomConfigDataSource, ProfileRecord.of(member), ConfigBuildMode.TEST)
+    } ?: return false
+    val before = original.group(selectorGroupId) ?: return false
+    val group = selectorGroupOf(current.group(selectorGroupId), ConfigBuildMode.RUN) ?: return false
+    if (before.frontProxy != group.frontProxy || before.landingProxy != group.landingProxy ||
+        before.proxyServerNameserver != group.proxyServerNameserver) return false
+
+    fun unchanged(profileId: Long, now: ProxyEntity?): Boolean {
+        if (profileId !in original.profileIds) return false
+        val old = original.profile(profileId) ?: return now == null
+        return now != null && old.groupId == now.groupId && !ProxyConfigSnapshot(old).differsFrom(now)
+    }
+    return unchanged(id, member) && current.profileIds.all { unchanged(it, current.profile(it)) }
+}
+
+// 构建要读的 DAO 查询，只在快照读取事务里用；每次查询 Room 都给新对象
 private object RoomConfigDataSource : ConfigDataSource {
     override fun group(id: Long): ProxyGroup? = SagerDatabase.groupDao.getById(id)
     override fun profile(id: Long): ProxyEntity? = SagerDatabase.proxyDao.getById(id)

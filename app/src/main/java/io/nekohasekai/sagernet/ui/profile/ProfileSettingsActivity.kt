@@ -102,7 +102,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             // 都不会提交 Fragment，等初始化的协程随之结束
             launchEditorInit({ MyPreferenceFragmentCompat() }, now = true) {
                 if (editingId == 0L) {
-                    EditorCache.editingGroup = checked { GroupRepository.selectedGroupForImport() }
+                    EditorCache.editingGroup = checked { GroupRepository.preferredImportGroupId() } ?: 0L
                     createEntity().applyDefaultValues().init()
                     EditorCache.profileCacheStore.putString(
                         Key.PROFILE_CORE, ProxyEntity.CORE_AUTO.toString()
@@ -157,9 +157,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     protected fun decideEditorCore(bean: T, core: Int): CoreDecision =
         decideCore(ProxyEntity().putBean(bean).type, core, bean, DataStore.globalAllowInsecure)
 
+    private class ProfileDraft<T>(val id: Long, val groupId: Long, val bean: T, val core: Int)
+
     override suspend fun save() {
         awaitEditorReady()
         val canSave = onMainDispatcher {
+            if (!holdsEditorSession(forSave = true)) return@onMainDispatcher false
             // 保存是进程级的：页面已销毁（保存途中旋转、被系统回收）后也要写完才对得起用户点的「保存」，只是不能再弹提示，
             // 也没有偏好屏幕可查（整数项输入时已逐项拦过，库里旧值原样写回不会更糟）；其余检查都按缓存做，页面活着与否一样。
             // Fragment 还没提交（页面活着、child 为空）则没有可保存的内容，直接不保存
@@ -183,10 +186,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
         // 保存时按能力表拦截：手动选的核心有冲突、或自动选核找不到能完整承载的核心，就列出冲突字段，
         // 不保存。用编辑器当前内容拼临时 bean 判断，放在整数校验之后、主线程之外（serialize 逐字段读库）
-        val probe = editorBean()
+        val draft = readEditorDraft {
+            ProfileDraft(EditorCache.editingId, EditorCache.editingGroup, editorBean(), editorCore())
+        } ?: return
+        val probe = draft.bean
         // 能选核的协议才用核心选项的值；不能选的（HTTP 与其它协议）一律保存为自动，
         // 不把打开时读到的旧值（例如别的协议留下的手动值）原样写回
-        val profileCore = if (coreSelectable(ProxyEntity().putBean(probe).type, probe)) editorCore() else ProxyEntity.CORE_AUTO
+        val profileCore = if (coreSelectable(ProxyEntity().putBean(probe).type, probe)) draft.core else ProxyEntity.CORE_AUTO
         val decision = decideEditorCore(probe, profileCore)
         if (decision is CoreDecision.Rejected) {
             onLiveActivity {
@@ -194,12 +200,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
             return
         }
-        val editingId = EditorCache.editingId
-        if (editingId == 0L) {
-            val editingGroup = EditorCache.editingGroup
-            ProfileRepository.createProfile(
-                editingGroup, probe, profileCore
-            )
+        if (draft.id == 0L) {
+            val saved = ProfileRepository.importProfiles(listOf(probe), draft.groupId, profileCore).single()
+            if (saved.groupId != draft.groupId) onMainDispatcher {
+                if (holdsEditorSession()) EditorCache.editingGroup = saved.groupId
+            }
         } else {
             val entity = awaitProxyEntity()
             if (entity == null) {
@@ -219,13 +224,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 Toast.makeText(this@ProfileSettingsActivity, R.string.deleted_profile, Toast.LENGTH_LONG).show()
             }
         }
-        onSaved()
+        onSaved(probe)
         finishSaved()
 
     }
 
     /** 保存写完库、关闭页面之前调用一次；放弃修改、校验不过、会话已失效都不会走到这里。 */
-    protected open fun onSaved() {
+    protected open fun onSaved(bean: T) {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

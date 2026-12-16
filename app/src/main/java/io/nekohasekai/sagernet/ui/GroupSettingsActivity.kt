@@ -68,14 +68,11 @@ class GroupSettingsActivity(
 
         frontProxy = if (EditorCache.frontProxyTmp == OUTBOUND_PROFILE) EditorCache.frontProxy else -1
         landingProxy = if (EditorCache.landingProxyTmp == OUTBOUND_PROFILE) EditorCache.landingProxy else -1
-        // 用户改了 nameserver 就不再算订阅写入的，订阅撤下该键时不会被清空
-        val nameserver = EditorCache.proxyServerNameserver.trim()
-        val nameserverEdited = nameserver != editor.groupDefaults?.nameserver
-        proxyServerNameserver = nameserver
+        proxyServerNameserver = EditorCache.proxyServerNameserver.trim()
 
         val isSubscription = type == GroupType.SUBSCRIPTION
         if (isSubscription) {
-            subscription = (subscription ?: SubscriptionBean().applyDefaultValues()).apply {
+            subscription = SubscriptionBean().applyDefaultValues().apply {
                 link = EditorCache.subscriptionLink.trim()
                 forceResolve = EditorCache.subscriptionForceResolve
                 deduplication = EditorCache.subscriptionDeduplication
@@ -83,16 +80,9 @@ class GroupSettingsActivity(
                 customUserAgent = EditorCache.subscriptionUserAgent
                 autoUpdate = EditorCache.subscriptionAutoUpdate
                 autoUpdateDelay = EditorCache.subscriptionAutoUpdateDelay
-                if (nameserverEdited) nameserverFromSubscription = false
             }
         }
     }
-
-    fun needSave() = EditorCache.dirty
-
-    // 订阅分组的链接按编辑器的同一条规则检查（见 subscriptionLinkError；空链接可以先建分组再填）
-    private fun subscriptionLinkAcceptable(): Boolean =
-        EditorCache.groupType != GroupType.SUBSCRIPTION || isEditableSubscriptionLink(EditorCache.subscriptionLink.trim())
 
     override fun PreferenceFragmentCompat.createPreferences(
         savedInstanceState: Bundle?,
@@ -187,7 +177,7 @@ class GroupSettingsActivity(
         if (finishIfEditorSessionLost()) return
         setupCloseToolbar(findViewById(R.id.toolbar), R.string.group_settings)
 
-        guardUnsavedChanges(::needSave) { UnsavedChangesDialogFragment().apply { key() } }
+        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
 
         // The edit state lives in the in-memory profileCacheStore and dies with
         // the process. On a process-death restore savedInstanceState != null but
@@ -218,9 +208,12 @@ class GroupSettingsActivity(
 
     override suspend fun save() {
 
-        val editingId = EditorCache.editingId
+        val (draft, dirty) = readEditorDraft {
+            ProxyGroup(id = EditorCache.editingId).apply { serialize() } to EditorCache.dirty
+        } ?: return
         // 真要写库时才校验链接：没改动就退出的旧分组不被历史遗留的值拦住
-        if ((editingId == 0L || needSave()) && !subscriptionLinkAcceptable()) {
+        val subscription = draft.subscription
+        if ((draft.id == 0L || dirty) && subscription != null && !isEditableSubscriptionLink(subscription.link)) {
             onLiveActivity {
                 Toast.makeText(
                     this@GroupSettingsActivity, R.string.invalid_subscription_link_input, Toast.LENGTH_LONG
@@ -228,30 +221,26 @@ class GroupSettingsActivity(
             }
             return
         }
-        if (editingId == 0L) {
-            GroupRepository.createGroup(ProxyGroup().apply { serialize() })
-        } else if (needSave()) {
-            val entity = GroupRepository.getGroup(EditorCache.editingId)
+        if (draft.id == 0L) {
+            GroupRepository.createGroup(draft)
+        } else if (dirty) {
+            val entity = GroupRepository.getGroup(draft.id)
             if (entity == null) {
                 onLiveActivity { finish() }
                 return
             }
-            val keepUserInfo = (entity.type == GroupType.SUBSCRIPTION &&
-                    EditorCache.groupType == GroupType.SUBSCRIPTION &&
-                    // 旧版本保存时不去首尾空白：库里的链接也按去空白后比，只改名之类的保存不当作换了订阅
-                    entity.subscription?.link?.trim() == EditorCache.subscriptionLink.trim())
-            if (!keepUserInfo) {
-                entity.subscription?.subscriptionUserinfo = "";
-                // 链接或类型变了就按新订阅对待：不重置 lastUpdated 的话，
-                // 新链接的首次自动更新会按旧链接的时间点被推迟
-                entity.subscription?.lastUpdated = 0L
-                // 流量与到期信息属于旧订阅，GroupFragment 按这三项显示，一并清零
-                entity.subscription?.bytesUsed = 0L
-                entity.subscription?.bytesRemaining = 0L
-                entity.subscription?.expiryDate = 0L
+            val previous = entity.subscription
+            if (subscription != null && previous != null) {
+                subscription.type = previous.type
+                if (draft.proxyServerNameserver == editor.groupDefaults?.nameserver) {
+                    subscription.nameserverFromSubscription = previous.nameserverFromSubscription
+                }
             }
+            // 同一订阅从库里合入最新运行信息。链接或类型改变时保留新草稿的默认值。
+            val keepUserInfo = entity.type == GroupType.SUBSCRIPTION && subscription != null &&
+                    previous?.link?.trim() == subscription.link
             GroupRepository.updateGroup(
-                entity.apply { serialize() }, preserveSubscriptionRuntime = keepUserInfo,
+                draft, preserveSubscriptionRuntime = keepUserInfo,
                 editorDefaults = editor.groupDefaults,
             )
         }

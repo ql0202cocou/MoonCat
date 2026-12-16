@@ -12,7 +12,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-// 按选择器构建的判断（selectorGroupOf）：构建、快照采集与 selectorGroupIdOf 共用一个，这里核对判断本身，
+// 按选择器构建的判断（selectorGroupOf）：构建、快照采集与切换检查共用一个，这里核对判断本身，
 // 以及构建结果的 selectorGroupId、快照是否采集选择器成员都与它一致
 class SelectorGroupTest {
 

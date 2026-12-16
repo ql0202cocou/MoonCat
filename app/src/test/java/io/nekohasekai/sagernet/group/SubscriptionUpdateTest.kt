@@ -2,10 +2,23 @@ package io.nekohasekai.sagernet.group
 
 import androidx.core.content.FileProvider
 import io.nekohasekai.sagernet.GroupType
-import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GroupManager
+import io.nekohasekai.sagernet.database.GroupRepository
+import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.fmt.ClashImportException
+import io.nekohasekai.sagernet.fmt.ConfigBuildMode
+import io.nekohasekai.sagernet.fmt.ConfigInput
+import io.nekohasekai.sagernet.fmt.ConfigSnapshot
+import io.nekohasekai.sagernet.fmt.EntityFixtures.socks
+import io.nekohasekai.sagernet.fmt.FakeConfigPlatform
+import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
+import io.nekohasekai.sagernet.fmt.ProfileRecord
+import io.nekohasekai.sagernet.fmt.buildConfig
+import io.nekohasekai.sagernet.fmt.selectorMemberUnchanged
+import io.nekohasekai.sagernet.fmt.testConfigSettings
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
 import io.nekohasekai.sagernet.uitest.UiTestBase
 import org.junit.Assert.*
@@ -19,6 +32,70 @@ class SubscriptionUpdateTest : UiTestBase() {
     fun resetFileProviderRoots() {
         // Robolectric 每例换缓存目录，FileProvider 的静态路径缓存却随沙箱复用。
         (FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+    }
+
+    @Test
+    fun selectorRebuildsAfterSubscriptionReplacesEndpointInPlace() = ui.bg {
+        val fixture = SubscriptionUpdateFixture("yaml", "unique", 2)
+        fixture.prepare()
+        try {
+            fixture.file.writeText(fixture.text())
+            fixture.update()
+            val group = GroupRepository.getGroup(fixture.groupId)!!.apply { isSelector = true }
+            GroupRepository.updateGroup(group)
+            val rows = ProfileRepository.getProfilesByGroup(group.id)
+            val source = MemoryConfigDataSource(listOf(group), rows, emptyList())
+            val record = ProfileRecord.of(rows.first())
+            val snapshot = ConfigSnapshot.collect(source, record, ConfigBuildMode.RUN)
+            val running = buildConfig(ConfigInput(ConfigBuildMode.RUN, record, testConfigSettings(), snapshot,
+                emptyMap(), FakeConfigPlatform()))
+            val target = rows.last().id
+            assertTrue(running.selectorMemberUnchanged(target))
+            fixture.file.writeText(fixture.text(port = 8443))
+            fixture.update()
+            assertEquals(8443, ProfileRepository.getProfile(target)!!.requireBean().serverPort)
+            assertFalse(running.selectorMemberUnchanged(target))
+        } finally {
+            fixture.cleanup()
+        }
+    }
+
+    @Test
+    fun importedProfilesSurviveSubscriptionRefreshWhenNoBasicGroupExists() = ui.bg {
+        val fixture = SubscriptionUpdateFixture("yaml", "unique", 2)
+        fixture.prepare()
+        try {
+            DataStore.selectedGroup = fixture.groupId
+            fixture.file.writeText(fixture.text())
+            fixture.update()
+            val manual = ProfileRepository.importProfiles(listOf(socks(7).requireBean())).single()
+            val target = manual.groupId
+            repeat(2) { assertEquals(0, fixture.update().deleted) }
+            assertNotNull(ProfileRepository.getProfile(manual.id))
+            assertEquals(GroupType.BASIC, GroupRepository.getGroup(target)?.type)
+            assertEquals(target, GroupRepository.preferredImportGroupId())
+            assertEquals(2, GroupRepository.getAllGroups().size)
+            fixture.verify(443)
+        } finally {
+            fixture.cleanup()
+        }
+    }
+
+    @Test
+    fun manualSaveRechecksGroupAfterDeletionOrConversionToSubscription() = ui.bg {
+        val original = GroupRepository.createGroup(ProxyGroup(name = "original"))
+        val second = GroupRepository.createGroup(ProxyGroup(name = "second"))
+        DataStore.selectedGroup = second.id
+        val preferred = requireNotNull(GroupRepository.preferredImportGroupId())
+        assertEquals(second.id, preferred)
+        GroupRepository.deleteGroup(preferred)
+        val batch = ProfileRepository.importProfiles(listOf(socks(1).requireBean(), socks(2).requireBean()), preferred)
+        assertEquals(listOf(original.id, original.id), batch.map { it.groupId })
+        GroupRepository.updateGroup(original.apply { type = GroupType.SUBSCRIPTION })
+        val saved = ProfileRepository.importProfiles(listOf(socks(3).requireBean()), original.id).single()
+        assertEquals(GroupType.BASIC, GroupRepository.getGroup(saved.groupId)?.type)
+        assertEquals(2L, ProfileRepository.countProfilesByGroup(original.id))
+        assertEquals(2, GroupRepository.getAllGroups().size)
     }
 
     @Test

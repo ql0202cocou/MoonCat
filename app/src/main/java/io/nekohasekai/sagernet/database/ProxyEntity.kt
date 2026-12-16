@@ -350,6 +350,9 @@ data class ProxyEntity(
         @Query("UPDATE proxy_entities SET status = :status, ping = :ping, error = :error WHERE id = :id")
         fun updateStatus(id: Long, status: Int, ping: Int, error: String?)
 
+        @Query("UPDATE proxy_entities SET status = 0, ping = 0, error = NULL WHERE groupId = :groupId AND status != 0")
+        fun clearTestResults(groupId: Long): Int
+
         // userOrder only: drag-sort holds a stale snapshot, and a full-row
         // @Update would roll back tx/rx persisted meanwhile by TrafficLooper
         @Query("UPDATE proxy_entities SET userOrder = :order WHERE id = :id")

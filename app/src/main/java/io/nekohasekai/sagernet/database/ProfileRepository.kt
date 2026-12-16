@@ -2,6 +2,21 @@ package io.nekohasekai.sagernet.database
 
 import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.fmt.AbstractBean
+import java.util.concurrent.Callable
+
+// 记录用户确认的范围。确认期间新出现的失败或重复项不在本次删除之内。
+class GroupDeletion internal constructor(
+    internal val groupId: Long,
+    internal val generation: Long,
+    internal val duplicates: Boolean,
+    candidates: List<ProxyEntity>,
+) {
+    internal val confirmed = candidates.associate { it.id to ProxyConfigSnapshot(it) }
+    val isEmpty get() = confirmed.isEmpty()
+    val names = if (!duplicates) emptyList() else candidates.take(21).mapIndexed { index, entity ->
+        if (index < 20) entity.displayName() else "......"
+    }
+}
 
 // 界面层访问节点数据的入口：转发 ProfileManager 与节点 DAO，不做缓存，也不提供响应式流。
 //
@@ -53,6 +68,11 @@ object ProfileRepository {
     suspend fun createProfiles(groupId: Long, beans: List<AbstractBean>): List<ProxyEntity> =
         ProfileManager.createProfiles(groupId, beans)
 
+    // 手动创建、扫码与文本导入只写普通分组。返回的节点带有最终分组，供页面切换。
+    suspend fun importProfiles(
+        beans: List<AbstractBean>, preferredGroupId: Long = DataStore.selectedGroup, core: Int = 0,
+    ): List<ProxyEntity> = ProfileManager.createProfiles(preferredGroupId, beans, core, forImport = true)
+
     // 返回 false：这一行已不在库里，什么都没写（见 ProfileManager.updateProfile）
     suspend fun updateProfile(profile: ProxyEntity): Boolean = ProfileManager.updateProfile(profile)
 
@@ -89,13 +109,27 @@ object ProfileRepository {
 
     fun clearGroupTraffic(groupId: Long): List<ProxyEntity> = SagerDatabase.proxyDao.clearGroupTraffic(groupId)
 
-    suspend fun clearTestResults(profiles: List<ProxyEntity>) {
-        for (profile in profiles) {
-            profile.status = 0
-            profile.ping = 0
-            profile.error = null
-        }
-        ProfileManager.updateStatus(profiles)
+    fun clearTestResults(groupId: Long): Int = SagerDatabase.proxyDao.clearTestResults(groupId)
+
+    private fun deletionCandidates(groupId: Long, duplicates: Boolean): List<ProxyEntity> {
+        val profiles = SagerDatabase.proxyDao.getByGroup(groupId)
+        if (!duplicates) return profiles.filter { it.status != 0 && it.status != 1 }
+        // 与订阅去重同一判定，按当前顺序保留每组的第一个。
+        val seen = HashSet<Any>()
+        return profiles.filterNot { seen.add(it.requireBean().comparisonKey()) }
     }
 
+    fun prepareGroupDeletion(groupId: Long, duplicates: Boolean): GroupDeletion =
+        SagerDatabase.instance.runInTransaction(Callable {
+            GroupDeletion(groupId, SagerDatabase.dataGeneration(), duplicates, deletionCandidates(groupId, duplicates))
+        })
+
+    suspend fun deleteConfirmed(plan: GroupDeletion) {
+        ProfileManager.deleteMatchingProfiles {
+            if (plan.generation != SagerDatabase.dataGeneration()) return@deleteMatchingProfiles emptyList()
+            deletionCandidates(plan.groupId, plan.duplicates).mapNotNull { current ->
+                current.id.takeIf { plan.confirmed[it]?.differsFrom(current) == false }
+            }
+        }
+    }
 }

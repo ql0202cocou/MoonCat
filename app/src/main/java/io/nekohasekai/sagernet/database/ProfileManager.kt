@@ -81,25 +81,28 @@ object ProfileManager {
     // 批量导入：整批一个事务、只查一次 nextOrder，userOrder 依次递增；
     // 写完后逐个发 onAdd，与单个创建的通知相同
     suspend fun createProfiles(
-        groupId: Long, beans: List<AbstractBean>, core: Int = 0,
+        groupId: Long, beans: List<AbstractBean>, core: Int = 0, forImport: Boolean = false,
     ): List<ProxyEntity> {
+        if (beans.isEmpty()) return emptyList()
         // 默认值与实体构造不必占着事务。Kryo 序列化仍在事务内：它发生在
         // addProxy 插入时的 Room TypeConverter 里，putBean 只是赋值
         val profiles = beans.map { bean ->
             bean.applyDefaultValues()
-            ProxyEntity(groupId = groupId).apply {
-                id = 0
+            ProxyEntity().apply {
                 this.core = core
                 putBean(bean)
             }
         }
-        SagerDatabase.instance.runInTransaction {
-            var order = SagerDatabase.proxyDao.nextOrder(groupId) ?: 1
+        fun insert(targetId: Long) {
+            var order = SagerDatabase.proxyDao.nextOrder(targetId) ?: 1
             for (profile in profiles) {
+                profile.groupId = targetId
                 profile.userOrder = order++
                 profile.id = SagerDatabase.proxyDao.addProxy(profile)
             }
         }
+        if (forImport) GroupManager.withImportGroup(groupId, ::insert)
+        else SagerDatabase.instance.runInTransaction { insert(groupId) }
         for (profile in profiles) iterator { onAdd(profile) }
         return profiles
     }
@@ -199,19 +202,6 @@ object ProfileManager {
         }
     }
 
-    // 只写测试状态列，不核对配置，整批一个事务。现在只有界面清除测速结果（ProfileRepository.clearTestResults）调用；
-    // 测速结果走 updateTestResults。不发逐行更新：调用方自己刷新
-    suspend fun updateStatus(profiles: List<ProxyEntity>) {
-        if (profiles.isEmpty()) return
-        SagerDatabase.instance.runInTransaction {
-            for (profile in profiles) {
-                SagerDatabase.proxyDao.updateStatus(
-                    profile.id, profile.status, profile.ping, profile.error
-                )
-            }
-        }
-    }
-
     // 拖拽排好的 userOrder 落库：只写这一列，整批一个事务（同
     // GroupManager.updateUserOrders），逐行独立提交会产生 N 次 commit
     fun updateUserOrders(profiles: Collection<ProxyEntity>) {
@@ -240,20 +230,27 @@ object ProfileManager {
     // front/landingProxy 悬挂残留。监听器通知留在事务提交后
     suspend fun deleteProfiles(profileIds: Collection<Long>) {
         if (profileIds.isEmpty()) return
-        val removed = ArrayList<ProxyGroupRef>(profileIds.size)
-        SagerDatabase.instance.runInTransaction {
+        deleteMatchingProfiles { profileIds }
+    }
+
+    // 分组维护在这里复核确认框里的候选，避免复核完到删除之间又被移动、更新或恢复。
+    internal suspend fun deleteMatchingProfiles(matchingIds: () -> Collection<Long>) {
+        val removed = SagerDatabase.instance.runInTransaction(Callable {
+            val profileIds = matchingIds()
+            if (profileIds.isEmpty()) return@Callable null
             // 确认框、撤销窗口里的快照可能已过期，按事务内的当前分组整理和通知；
             // 已不存在的行跳过，通知沿用调用方的顺序。
             val current = SagerDatabase.proxyDao.getGroupRefs(profileIds.toList()).associateBy { it.id }
-            profileIds.distinct().mapNotNullTo(removed) { current[it] }
-            SagerDatabase.proxyDao.deleteByIds(removed.map { it.id })
+            val rows = profileIds.distinct().mapNotNull { current[it] }
+            SagerDatabase.proxyDao.deleteByIds(rows.map { it.id })
             GroupManager.resetDanglingGroupProxies()
-            for (groupId in removed.map { it.groupId }.distinct()) {
+            for (groupId in rows.map { it.groupId }.distinct()) {
                 if (SagerDatabase.proxyDao.countByGroup(groupId) > 1) {
                     GroupManager.rearrange(groupId)
                 }
             }
-        }
+            rows
+        }) ?: return
         // DataStore 写的是 PublicDatabase，放在 SagerDatabase 事务外
         clearSelectedProxyIfGone()
         for (profile in removed) iterator { onRemoved(profile.groupId, profile.id) }

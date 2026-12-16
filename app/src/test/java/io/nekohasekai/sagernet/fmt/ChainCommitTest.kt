@@ -79,6 +79,20 @@ class ChainCommitTest {
     private val missingTrojanGo = mapOf("trojan-go-plugin" to IllegalStateException("plugin trojan-go-plugin is not installed"))
 
     @Test
+    fun emptyChainCannotRunOrEnterSelectorThroughGroupProxies() {
+        val group = ProxyGroup(id = 1, isSelector = true, frontProxy = 8, landingProxy = 9)
+        val empty = chain(1, 98)
+        val valid = socks(2)
+        val source = MemoryConfigDataSource(listOf(group), listOf(empty, valid, socks(8, 2), socks(9, 2)), emptyList())
+        val error = assertThrows(IllegalStateException::class.java) { build(empty, source, FakeConfigPlatform()) }
+        assertEquals("chain profile 1 (chain-1) has no valid member", error.message)
+        val diagnostics = ArrayList<ConfigBuildDiagnostic>()
+        val result = build(valid, source, FakeConfigPlatform(), diagnostics)
+        assertEquals(setOf(valid.id), result.selectorMemberTags.keys)
+        assertEquals(empty.id, (diagnostics.single() as ConfigBuildDiagnostic.ProfileSkipped).profileId)
+    }
+
+    @Test
     fun `规划失败的成员不留下任何输出：与去掉它的同一分组构建结果相同`() {
         // 选择器分组 1：主节点 1、Xray 成员 2、链成员 5（出口 6 Xray 通过检查，最先拨号的 7 Trojan-Go 插件未装）、Xray 成员 3
         val group1 = ProxyGroup(id = 1, isSelector = true)

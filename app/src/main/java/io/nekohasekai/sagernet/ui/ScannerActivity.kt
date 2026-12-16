@@ -43,7 +43,6 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
-import io.nekohasekai.sagernet.database.GroupRepository
 
 
 class ScannerActivity : ThemedActivity(),
@@ -152,11 +151,10 @@ class ScannerActivity : ThemedActivity(),
         val results = RawUpdater.parseRaw(text)
             ?.takeIf { it.isNotEmpty() }
             ?: error(app.getString(R.string.action_import_err))
-        val currentGroupId = GroupRepository.selectedGroupForImport()
+        val currentGroupId = ProfileRepository.importProfiles(results).first().groupId
         if (DataStore.selectedGroup != currentGroupId) {
             DataStore.selectedGroup = currentGroupId
         }
-        ProfileRepository.createProfiles(currentGroupId, results)
         return results.size
     }
 

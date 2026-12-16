@@ -1,12 +1,18 @@
 package io.nekohasekai.sagernet.group
 
 import android.app.Application
+import com.google.gson.JsonParser
+import io.nekohasekai.sagernet.SilencedLogs
+import io.nekohasekai.sagernet.fmt.buildSingBoxOutbound
 import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
+import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
+import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +22,53 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class RawUpdaterJsonTest {
+
+    @get:Rule val logs = SilencedLogs()
+
+    // 同一出站直接粘贴、数组订阅、完整配置中的 outbounds 都应保留校验与传输语义。
+    private fun assertOutboundPreserved(node: JSONObject) {
+        val array = JSONArray().put(node)
+        for (input in listOf(node, array, JSONObject().put("outbounds", array))) {
+            val bean = runBlocking { RawUpdater.parseRaw(input.toString()) }.orEmpty().single() as ConfigBean
+            assertEquals(1, bean.type)
+            assertEquals(node.getString("tag"), bean.name)
+            val expected = JsonParser.parseString(node.toString())
+            assertEquals(expected, JsonParser.parseString(bean.config))
+            val outbound = buildSingBoxOutbound(bean, globalAllowInsecure = false).asMap()
+            assertEquals(expected, JsonParser.parseString(JSONObject(outbound).toString()))
+        }
+    }
+
+    @Test
+    fun hysteria2PreservesPinsAndCertificateLists() {
+        val pin = java.util.Base64.getEncoder().encodeToString(ByteArray(32))
+        for (key in listOf("certificate_sha256", "certificate_public_key_sha256", "certificate")) {
+            val tls = JSONObject().put("enabled", true).put(key,
+                if (key == "certificate") JSONArray().put("first").put("second") else JSONArray().put(pin))
+            if (key != "certificate") tls.put("insecure", true)
+            assertOutboundPreserved(JSONObject().put("type", "hysteria2").put("tag", "hy2")
+                .put("server", "example.org").put("server_ports", JSONArray().put("443:445")).put("tls", tls))
+        }
+    }
+
+    @Test
+    fun shadowsocksOutboundIsNotSip008() {
+        val node = JSONObject().put("server", "example.org").put("server_port", 443).put("method", "aes-128-gcm")
+        assertTrue(parseJSON(node).single() is ShadowsocksBean)
+        assertOutboundPreserved(node.put("type", "shadowsocks").put("tag", "ss").put("udp_over_tcp", true))
+        node.remove("udp_over_tcp")
+        assertOutboundPreserved(node.put("multiplex", JSONObject().put("enabled", true)))
+    }
+
+    @Test
+    fun invalidRawEndpointsAreStillDroppedAlongsideOrdinaryHysteria2() {
+        val node = JSONObject().put("type", "hysteria2").put("server", "example.org").put("server_port", 443)
+        val bad = JSONObject(node.toString()).put("server_port", 0)
+            .put("tls", JSONObject().put("certificate_sha256", JSONArray().put("pin")))
+        val badSs = JSONObject().put("type", "shadowsocks").put("method", "aes-128-gcm").put("server_port", 443)
+        val valid = parseJSON(JSONArray().put(bad).put(node).put(badSs)).single() as HysteriaBean
+        assertEquals("example.org", valid.serverAddress)
+    }
 
     private val singBoxHysteria = """
         {"type":"hysteria","tag":"hy-node","server":"1.2.3.4","server_port":8443,

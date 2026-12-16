@@ -5,10 +5,10 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.ktx.confirm
-import io.nekohasekai.sagernet.ktx.displayName
-import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.onIoDispatcher
+import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import kotlinx.coroutines.launch
 
 /**
@@ -39,55 +39,26 @@ class GroupMaintenance(private val fragment: ConfigurationFragment) {
         }
     }
 
-    fun clearTestResults() {
-        // 进程级：清除测试结果落库，页面离开也要写完，不碰界面
+    fun clearTestResults(groupId: Long) {
         runOnDefaultDispatcher {
-            val groupId = GroupRepository.currentGroupId()
-            val toClear = ProfileRepository.getProfilesByGroup(groupId).filter { it.status != 0 }
-            ProfileRepository.clearTestResults(toClear)
-            // 单列写库不会发通知；与分组测试一样整组重读一次，不逐行刷新
-            if (toClear.isNotEmpty()) GroupRepository.postReload(groupId)
+            if (ProfileRepository.clearTestResults(groupId) > 0) GroupRepository.postReload(groupId)
         }
     }
 
-    fun deleteUnavailable() {
+    fun confirmDeletion(group: ProxyGroup, duplicates: Boolean) {
+        val groupId = group.id
+        val groupName = group.displayName()
         fragment.viewLifecycleOwner.lifecycleScope.launch {
-            val toClear = onIoDispatcher {
-                ProfileRepository.getProfilesByGroup(GroupRepository.currentGroupId())
-                    .filter { it.status != 0 && it.status != 1 }
+            val plan = onIoDispatcher { ProfileRepository.prepareGroupDeletion(groupId, duplicates) }
+            if (plan.isEmpty) return@launch
+            val message = buildString {
+                appendLine(groupName)
+                append(fragment.getString(R.string.delete_confirm_prompt))
+                if (duplicates) append("\n").append(plan.names.joinToString("\n"))
             }
-            if (toClear.isNotEmpty()) {
-                fragment.requireContext().confirm(R.string.delete_confirm_prompt) {
-                    // 进程级：确认后的删除必须做完，不随页面取消
-                    runOnDefaultDispatcher {
-                        ProfileRepository.deleteProfiles(toClear)
-                    }
-                }
-            }
-        }
-    }
-
-    fun removeDuplicates() {
-        fragment.viewLifecycleOwner.lifecycleScope.launch {
-            val toClear = onIoDispatcher {
-                val profiles = ProfileRepository.getProfilesByGroup(GroupRepository.currentGroupId())
-                // 与订阅去重同一判定（AbstractBean.comparisonKey），保留每组的第一个
-                val seen = HashSet<Any>()
-                profiles.filterNot { seen.add(it.requireBean().comparisonKey()) }
-            }
-            if (toClear.isNotEmpty()) {
-                // 最多列出 20 个，再多的用省略号代替
-                val names = toClear.take(21).mapIndexed { index, proxyEntity ->
-                    if (index < 20) proxyEntity.displayName() else "......"
-                }
-                fragment.requireContext().confirm(
-                    fragment.getString(R.string.delete_confirm_prompt) + "\n" + names.joinToString("\n")
-                ) {
-                    // 进程级：确认后的删除必须做完，不随页面取消
-                    runOnDefaultDispatcher {
-                        ProfileRepository.deleteProfiles(toClear)
-                    }
-                }
+            fragment.requireContext().confirm(message) {
+                // 确认后的写入不随页面取消。
+                runOnDefaultDispatcher { ProfileRepository.deleteConfirmed(plan) }
             }
         }
     }

@@ -25,7 +25,7 @@ import io.nekohasekai.sagernet.database.RunGeneration
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.RestoreJournal
 import io.nekohasekai.sagernet.database.ServiceRestoreLock
-import io.nekohasekai.sagernet.fmt.selectorGroupIdOf
+import io.nekohasekai.sagernet.fmt.selectorMemberUnchanged
 import io.nekohasekai.sagernet.fmt.withRealityHint
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.plugin.PluginManager
@@ -277,21 +277,15 @@ class BaseService {
             // 并发的停止置空，要防御性地读
             runOnDefaultDispatcher {
                 if (!fullRestart) try {
-                    val ent = ProfileManager.getProfile(DataStore.selectedProxy)
-                    if (ent != null && canReloadSelector(ent)) {
-                        val tag = data.proxy?.config?.selectorMemberTags?.get(ent.id) ?: ""
-                        if (tag.isNotBlank()) {
-                            // 界面选择走这里；webui 上的选择走 selector_OnProxySelected。
-                            // 返回 false 是选择器里没有这个 tag，同样回落重启，不能静默
-                            // 丢掉；null 是服务已被并发停止，照旧直接返回
-                            if (data.proxy?.box?.selectOutbound(tag) != false) return@runOnDefaultDispatcher
-                            Logs.w("Selector rejected profile ${ent.id}, restarting")
-                        } else {
-                            // no outbound of its own (e.g. only a middle hop of another
-                            // member's chain): fall through to a full restart, which
-                            // rebuilds the config around it, instead of doing nothing
-                            Logs.w("No outbound tag for profile ${ent.id}, restarting")
-                        }
+                    val id = DataStore.selectedProxy
+                    val running = data.proxy
+                    if (running != null && canReloadSelector(id)) {
+                        // 等待读库时可能已经停服或重启，旧配置的标签不可交给新实例。
+                        if (data.proxy !== running || data.state != State.Connected) return@runOnDefaultDispatcher
+                        // 界面选择走这里，WebUI 选择走 selector_OnProxySelected。核心拒绝时回落重启。
+                        val tag = running.config.selectorMemberTags.getValue(id)
+                        if (running.box.selectOutbound(tag)) return@runOnDefaultDispatcher
+                        Logs.w("Selector rejected profile $id, restarting")
                     }
                 } catch (e: Throwable) {
                     // bad profile data (e.g. a chain loop) or a JNI error must not
@@ -311,13 +305,12 @@ class BaseService {
             }
         }
 
-        // 运行中的是选择器分组，且新选中的节点属于同一个选择器分组时可原地切换。
+        // 只有运行中的选择器仍持有目标成员当前的整条链配置时才能原地切换。
         // 只在 Connected 时成立：Connecting 期间 box.start() 还没跑完，Selector 的
         // 出站表要到 Start 里才填，此时选择必然失败，还会与 Start 并发读写那张 map
-        fun canReloadSelector(ent: ProxyEntity): Boolean {
+        fun canReloadSelector(id: Long): Boolean {
             if (data.state != State.Connected) return false
-            val running = data.proxy?.config?.selectorGroupId ?: -1L
-            return running >= 0 && selectorGroupIdOf(ent) == running
+            return data.proxy?.config?.selectorMemberUnchanged(id) == true
         }
 
         // box.start() 在 IO 上跑，见 startConnecting；子类覆盖时在主线程做完
