@@ -222,7 +222,11 @@ abstract class GroupUpdater {
             progress.remove(proxyGroup.id)
             // 传入的是更新开始前的旧快照，直接广播会把用户期间的编辑视觉回滚；
             // 按 id 的通知路径会重读当前行（分组已被删除时则不再广播）
-            GroupManager.postUpdate(proxyGroup.id)
+            val current = SagerDatabase.groupDao.getById(proxyGroup.id) ?: return
+            GroupManager.postUpdate(current)
+            // 更新失败、被放弃或用户取消时分组行没有变化，列表差量不会重绑卡片，
+            // 进度条要单独通知才会收回
+            GroupManager.postProgress(proxyGroup.id)
         }
 
     }

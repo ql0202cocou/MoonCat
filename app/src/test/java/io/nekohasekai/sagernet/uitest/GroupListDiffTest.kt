@@ -109,6 +109,23 @@ class GroupListDiffTest : UiTestBase() {
         assertEquals(target.displayName(), rebound.groupName.text.toString())
     }
 
+    // 更新失败、被放弃或用户在确认框里点「否」时，分组行没有任何变化，差量不发通知：进度条要靠进度通知收回
+    @Test
+    fun finishedUpdateHidesProgressEvenWhenTheGroupIsUnchanged() {
+        val (_, fragment) = open()
+        val target = fragment.groupAdapter.groupList.first { it.type == GroupType.SUBSCRIPTION }
+        fun holder() = fragment.holders().first { it.proxyGroup.id == target.id }
+
+        GroupUpdater.updating.add(target.id)
+        ui.viaWorker { runBlocking { GroupManager.postReload(target.id) } }
+        assertEquals("前置条件：更新开始后显示进度条", View.VISIBLE, holder().subscriptionUpdateProgress.visibility)
+
+        ui.viaWorker { runBlocking { GroupUpdater.finishUpdate(target) } }
+        assertEquals(View.INVISIBLE, holder().subscriptionUpdateProgress.visibility)
+        assertEquals("立即更新按钮随之恢复", View.VISIBLE, holder().updateButton.visibility)
+        assertEquals("编辑按钮随之恢复", View.VISIBLE, holder().editButton.visibility)
+    }
+
     // ---------------------------------------------------------------- 差量
 
     @Test
