@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.fmt.ConfigBuildResult
 import io.nekohasekai.sagernet.fmt.TrafficBindings
 import io.nekohasekai.sagernet.uitest.UiSettle
 import io.nekohasekai.sagernet.uitest.UiTestBase
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Robolectric
@@ -19,6 +20,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowService
+import java.lang.ref.WeakReference
 
 class VpnUnderlyingNetworkTest : UiTestBase() {
 
@@ -120,6 +122,37 @@ class VpnUnderlyingNetworkTest : UiTestBase() {
             controller.destroy()
             pipe[1].close()
             SagerNet.underlyingNetwork = null
+            UiSettle.settle()
+        }
+    }
+
+    // 停止时没注销的监听会一直持有这次运行的 ProxyInstance：反复启停后旧的核心实例和整份配置越积越多。
+    // 监听捕获的 owner 是停止后唯一的引用，注销了才能被回收
+    @Test
+    fun `停止后注销默认网络监听，不再持有本次运行`() {
+        val controller = Robolectric.buildService(VpnService::class.java).create()
+        val vpn = controller.get()
+        fun collected(run: WeakReference<ProxyInstance>): Boolean {
+            repeat(50) {
+                if (run.get() == null) return true
+                System.gc()
+                Thread.sleep(20)
+            }
+            return false
+        }
+        try {
+            vpn.data.proxy = ProxyInstance(ProxyEntity(), vpn, "vpn", RunGeneration(0L, 0L))
+            val run = WeakReference(vpn.data.proxy!!)
+            runBlocking { vpn.preInit() }
+            UiSettle.settle()
+            vpn.data.proxy = null
+            assertFalse("前置条件：登记期间监听持有本次运行", collected(run))
+
+            vpn.releaseWakeLockAndNetworkListener()
+            UiSettle.settle()
+            assertTrue("已停止的运行仍被持有", collected(run))
+        } finally {
+            controller.destroy()
             UiSettle.settle()
         }
     }

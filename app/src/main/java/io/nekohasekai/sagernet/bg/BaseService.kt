@@ -365,7 +365,9 @@ class BaseService {
             // restart the Stop always reaches the listener actor before the
             // new Start (a Default-dispatcher send could overtake it)
             runOnMainDispatcher {
-                DefaultNetworkListener.stop(this)
+                // 协程块里的 this 是协程作用域；键必须是 preInit 登记时的服务，否则注销不掉，
+                // 监听会一直持有这次运行的 ProxyInstance（核心实例与整份配置）
+                DefaultNetworkListener.stop(this@Interface)
             }
         }
 
