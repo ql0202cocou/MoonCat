@@ -6,7 +6,7 @@
 #     所以拉 releases 列表，在本地按版本号过滤、比较。
 #   - Xray 另列出固定版本到最新 tag 之间与 REALITY / XHTTP / 版本门槛 / mux /
 #     Trojan / VLESS / VMess 有关的提交（发布正文没有更新日志，只能看提交标题）。
-#   - sing-box 只提示最新稳定版，不影响退出码。
+#   - sing-box 只提示、不影响退出码；平时只看稳定版，固定的是 alpha / beta / rc 时连同更新的预发布一起列出。
 # 有 GH_TOKEN 或 GITHUB_TOKEN 时带认证头（经环境变量传给 curl），否则走未登录接口
 # （每小时 60 次，够用）。
 # 退出码：0 没有新版本，1 有新版本，2 查询失败。
@@ -63,26 +63,40 @@ gh_get() {
   fi
 }
 
-# 版本号 → 可按数值排序的键：v1.19.32 -> 000001.000019.000032
+# 版本号 → 可按字符串排序的键：v1.19.32 -> 000001.000019.000032.1；
+# 预发布排在同号正式版之前，alpha < beta < rc：v1.15.0-beta.1 -> 000001.000015.000000.0.beta.000001
 vkey() {
-  local v="${1#v}" a b c
+  local v="${1#v}" pre="" a b c
+  if [[ "$v" == *-* ]]; then
+    pre="${v#*-}"
+    v="${v%%-*}"
+  fi
   IFS=. read -r a b c <<<"$v"
   printf '%06d.%06d.%06d' "${a:-0}" "${b:-0}" "${c:-0}"
+  if [ -n "$pre" ]; then
+    printf '.0.%s.%06d' "${pre%%.*}" "${pre##*.}"
+  else
+    printf '.1'
+  fi
 }
 
-# newer_releases <仓库> <固定版本>：打印比固定版本新的正式形式 tag（v数字.数字[.数字]），
-# 每行「tag<TAB>是否 pre-release<TAB>发布日期」，由新到旧。不按 prerelease 过滤，
+# newer_releases <仓库> <固定版本>：打印比固定版本新的正式形式 tag（v数字.数字[.数字]；固定版本自己是
+# -alpha.N / -beta.N / -rc.N 时，也列这种形式的），每行「tag<TAB>是否 pre-release<TAB>发布日期」，由新到旧。不按 prerelease 过滤，
 # 只作为一列输出。结果写入 stdout；失败返回非 0。
 newer_releases() {
   local repo="$1" pin="$2" file="$TMP/rel-${1//\//_}.json" pinkey tag pre date
+  local form='^v[0-9]+\.[0-9]+(\.[0-9]+)?$'
+  if [[ "$pin" == *-* ]]; then
+    form='^v[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)\.[0-9]+)?$'
+  fi
   gh_get "repos/$repo/releases?per_page=50" "$file" || return 1
   jq -e 'type == "array"' "$file" >/dev/null || {
     echo "ERROR: $repo 的 releases 响应不是列表" >&2
     return 1
   }
   pinkey=$(vkey "$pin")
-  jq -r '.[] | select(.draft == false)
-    | select(.tag_name | test("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))
+  jq -r --arg form "$form" '.[] | select(.draft == false)
+    | select(.tag_name | test($form))
     | [.tag_name, (.prerelease | tostring), (.published_at // "" | .[0:10])] | @tsv' "$file" |
     while IFS=$'\t' read -r tag pre date; do
       if [[ "$(vkey "$tag")" > "$pinkey" ]]; then
@@ -131,13 +145,13 @@ else
   xray_commits "$XRAY_PINNED" "$latest" || FAILED=1
 fi
 
-# sing-box：只提示最新稳定版，不影响退出码
+# sing-box：只提示，不影响退出码
 echo "== sing-box: 固定 v${SINGBOX_PINNED}（仅提示，不影响退出码）"
 if sb=$(newer_releases SagerNet/sing-box "v$SINGBOX_PINNED"); then
   if [ -z "$sb" ]; then
-    echo "   没有比 v$SINGBOX_PINNED 更新的稳定发布"
+    echo "   没有比 v$SINGBOX_PINNED 更新的发布"
   else
-    echo "   更新的稳定发布（升级要重做补丁，见 libcore/sing-box/NEKO.md）："
+    echo "   更新的发布（升级要重做补丁，见 libcore/sing-box/NEKO.md）："
     printf '%s\n' "$sb" | while IFS=$'\t' read -r tag pre date; do
       echo "     $tag  prerelease=$pre  $date"
     done
