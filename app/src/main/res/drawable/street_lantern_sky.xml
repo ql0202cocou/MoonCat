@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M11.2 25a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M37.1 9a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M53.35 15a0.65 0.65 0 1 0 1.3 0a0.65 0.65 0 1 0 -1.3 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M72.05 6a0.95 0.95 0 1 0 1.9 0a0.95 0.95 0 1 0 -1.9 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M125.35 12a0.65 0.65 0 1 0 1.3 0a0.65 0.65 0 1 0 -1.3 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M157.15 3.5a0.85 0.85 0 1 0 1.7 0a0.85 0.85 0 1 0 -1.7 0Z" />
+    <path
+        android:fillColor="#fff1d4"
+        android:pathData="M148 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M22 11q0 3.4 3.5 3.7Q22 15 22 19q-.5-4-3.5-4.3Q22 14.4 22 11ZM50 4q.2 2.5 2.3 3-2.1.3-2.3 3-.3-2.7-2.5-3Q50 6.5 50 4Zm94 17q.5 2.4 2.5 3-2.3.3-2.5 3-.4-2.7-2.5-3 2.2-.6 2.5-3Z" />
+    <path
+        android:fillColor="#272a32"
+        android:pathData="M0 55q12-12 31-16l20-5 9 2q21-11 32-6l26 9q14-8 24-8l26-10v34Z" />
+    <path
+        android:fillColor="#383942"
+        android:pathData="M9 52h10V42l9-.3v-6h6v5h8v-3h6v4h20v-5h4v-7h7v2h6v8h9v-4h9v6h9v-7h7v-5h6v7h13v-5h16v-6h5v3h9v26H9Z" />
+    <path
+        android:strokeColor="#ffda8e"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M30 38h2m41-4h2m5 2h2m14 2h3m18-2h1m3-3h1m17.5 3h3m4 0h2m8-6h2m3 3h2" />
+</vector>

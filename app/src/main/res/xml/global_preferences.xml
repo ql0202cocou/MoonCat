@@ -67,6 +67,15 @@
         app:key="sectionInterface"
         app:persistent="false"
         app:title="@string/settings_interface">
+        <SwitchPreferenceCompat
+            app:icon="@drawable/ic_baseline_wb_sunny_24"
+            app:key="streetUi"
+            app:summary="@string/street_switch_hint"
+            app:title="@string/street_switch" />
+        <moe.matsuri.nb4a.ui.ColorPickerPreference
+            app:icon="@drawable/ic_baseline_color_lens_24"
+            app:key="streetTheme"
+            app:title="@string/street_theme" />
         <moe.matsuri.nb4a.ui.ColorPickerPreference
             android:title="@string/theme"
             app:icon="@drawable/ic_baseline_color_lens_24"
@@ -84,6 +93,12 @@
             app:key="pureBlack"
             app:summary="@string/pure_black_sum"
             app:title="@string/pure_black" />
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:icon="@drawable/street_cat"
+            app:key="streetCat"
+            app:summary="@string/street_cat_hint"
+            app:title="@string/street_cat" />
         <SwitchPreferenceCompat
             app:icon="@drawable/ic_baseline_center_focus_weak_24"
             app:key="alwaysShowAddress"

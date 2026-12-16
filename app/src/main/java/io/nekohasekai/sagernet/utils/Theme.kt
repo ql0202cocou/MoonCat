@@ -10,6 +10,11 @@ import androidx.appcompat.app.AppCompatDelegate
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.ktx.themeInteger
+
+// 从当前窗口的主题读取，避免界面切换、重建期间旧视图读到下一套设置。
+val Context.streetPalette: Int get() = themeInteger(R.attr.streetPaletteId, 0)
+val Context.isStreet: Boolean get() = streetPalette != 0
 
 object Theme {
 
@@ -35,6 +40,14 @@ object Theme {
     const val BLUE_GREY = 20
     const val BLACK = 21
 
+    const val STREET_SEA = 101
+    const val STREET_SAKURA = 102
+    const val STREET_TEA = 103
+    const val STREET_SUNSET = 104
+    const val STREET_MOON = 105
+    const val STREET_AMBER = 106
+    const val STREET_INK = 107
+
     private fun defaultTheme() = PINK_SSR
 
     // 一个编号对应的全部资源：主题样式、对话框样式、纯黑覆盖样式、名称、取色网格的种子色
@@ -46,8 +59,7 @@ object Theme {
         @ColorRes val swatch: Int,
     )
 
-    // 恢复 1.4.2 的全部主题编号，一张表：默认粉色在最前，其余按旧编号排列（即 KEPT 的顺序）。
-    // 读取时不改写用户保存的编号；补颜色只改这里（样式与颜色资源由 M3Palette 生成）
+    // 两套界面各自保存编号。新版只有日间配色可选，夜间由 values-night 映射到墨夜黑。
     private val STYLES: Map<Int, Styles> = linkedMapOf(
         PINK_SSR to Styles(
             R.style.Theme_SagerNet_Pink_SSR, R.style.Theme_SagerNet_Dialog_Pink_SSR,
@@ -133,13 +145,42 @@ object Theme {
             R.style.Theme_SagerNet_Black, R.style.Theme_SagerNet_Dialog_Black,
             R.style.ThemeOverlay_SagerNet_PureBlack_Black, R.string.theme_black, R.color.color_ng_black_primary,
         ),
+        STREET_SEA to Styles(
+            R.style.Theme_SagerNet_StreetSea, R.style.Theme_SagerNet_Dialog_StreetSea,
+            0, R.string.street_sea, R.color.swatch_sea,
+        ),
+        STREET_SAKURA to Styles(
+            R.style.Theme_SagerNet_StreetSakura, R.style.Theme_SagerNet_Dialog_StreetSakura,
+            0, R.string.street_sakura, R.color.swatch_sakura,
+        ),
+        STREET_TEA to Styles(
+            R.style.Theme_SagerNet_StreetTea, R.style.Theme_SagerNet_Dialog_StreetTea,
+            0, R.string.street_tea, R.color.swatch_tea,
+        ),
+        STREET_SUNSET to Styles(
+            R.style.Theme_SagerNet_StreetSunset, R.style.Theme_SagerNet_Dialog_StreetSunset,
+            0, R.string.street_sunset, R.color.swatch_sunset,
+        ),
+        STREET_MOON to Styles(
+            R.style.Theme_SagerNet_StreetMoon, R.style.Theme_SagerNet_Dialog_StreetMoon,
+            0, R.string.street_moon, R.color.swatch_moon,
+        ),
+        STREET_AMBER to Styles(
+            R.style.Theme_SagerNet_StreetAmber, R.style.Theme_SagerNet_Dialog_StreetAmber,
+            0, R.string.street_amber, R.color.swatch_amber,
+        ),
     )
 
-    val KEPT: List<Int> = STYLES.keys.toList()
+    val KEPT: List<Int> = STYLES.keys.filter { it < STREET_SEA }
+    val daylight: List<Int> = STYLES.keys.filter { it >= STREET_SEA }
 
-    fun canonicalTheme(theme: Int): Int = if (theme in STYLES) theme else defaultTheme()
+    fun canonicalTheme(theme: Int): Int = if (theme in KEPT) theme else defaultTheme()
+    fun daylightTheme(theme: Int): Int = if (theme in daylight) theme else STREET_SEA
 
-    private fun styles(theme: Int): Styles = STYLES.getValue(canonicalTheme(theme))
+    private fun activeId() = if (DataStore.streetUi) daylightTheme(DataStore.streetTheme)
+        else canonicalTheme(DataStore.appTheme)
+
+    private fun styles(theme: Int): Styles = STYLES[theme] ?: STYLES.getValue(defaultTheme())
 
     @StringRes
     fun nameRes(themeId: Int): Int = styles(themeId).name
@@ -158,14 +199,16 @@ object Theme {
         applyPureBlack(context)
     }
 
-    // 旧版的黑主题也使用普通夜间背景；所有主题都通过同一个开关选择纯黑背景。
+    // 纯黑覆盖只供旧版使用，切换到新版时保留原来的选择。
     private fun applyPureBlack(context: Context) {
-        if (DataStore.pureBlack) context.theme.applyStyle(styles(DataStore.appTheme).pureBlack, true)
+        if (!context.isStreet && DataStore.pureBlack) {
+            context.theme.applyStyle(styles(canonicalTheme(DataStore.appTheme)).pureBlack, true)
+        }
     }
 
-    fun getTheme(): Int = getTheme(DataStore.appTheme)
+    fun getTheme(): Int = getTheme(activeId())
 
-    fun getDialogTheme(): Int = getDialogTheme(DataStore.appTheme)
+    fun getDialogTheme(): Int = getDialogTheme(activeId())
 
     fun getTheme(theme: Int): Int = styles(theme).theme
 

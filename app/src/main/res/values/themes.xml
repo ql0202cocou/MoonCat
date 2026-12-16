@@ -1,4 +1,15 @@
 <resources>
+    <style name="ShapeAppearance.StreetPower" parent="">
+        <item name="cornerSize">15dp</item>
+    </style>
+    <style name="TextAppearance.StreetTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="fontFamily">serif</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textSize">23sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+    </style>
+
     <!-- 应用基础主题 -->
     <style name="Theme.SagerNet" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- 颜色角色由各主题的样式提供（themes_m3.xml，生成）。
@@ -13,6 +24,32 @@
         <item name="selectedColorPrimary">?attr/colorPrimary</item>
         <!-- 顶部栏用旧版主色，文字、图标和分组标签用对应前景色；黑主题的连接按钮另取灰色 -->
         <item name="appBarColor">?attr/colorPrimaryContainer</item>
+        <item name="streetPaletteId">0</item>
+        <item name="streetSkyEnd">?attr/appBarColor</item>
+        <item name="streetAccent">?attr/colorPrimary</item>
+        <item name="streetOnAccent">?attr/colorOnPrimary</item>
+        <item name="streetAccentText">?attr/colorPrimary</item>
+        <item name="streetTabLine">?attr/colorOnPrimaryContainer</item>
+        <item name="streetSelectionOutline">?attr/colorOutline</item>
+        <item name="streetPanel">?attr/colorSurfaceContainer</item>
+        <item name="streetOnPanel">?attr/colorOnSurface</item>
+        <item name="streetPanelDetail">?attr/colorOnSurfaceVariant</item>
+        <item name="streetOnline">?attr/colorPrimary</item>
+        <item name="streetGood">?attr/colorPrimary</item>
+        <item name="streetSlow">?attr/colorSecondary</item>
+        <item name="streetError">?attr/colorError</item>
+        <item name="streetDock">?attr/colorSurfaceContainer</item>
+        <item name="streetScenery">?attr/colorOnPrimaryContainer</item>
+        <item name="streetSun">?attr/colorSecondary</item>
+        <item name="streetOrb">?attr/colorSecondary</item>
+        <item name="streetHills">?attr/colorTertiary</item>
+        <item name="streetRidge">?attr/colorSecondary</item>
+        <item name="streetRoof">?attr/colorSecondary</item>
+        <item name="streetHouse">?attr/colorPrimary</item>
+        <item name="streetWindows">?attr/colorPrimary</item>
+        <item name="streetTrain">?attr/colorPrimary</item>
+        <item name="streetHaze">?attr/appBarColor</item>
+        <item name="streetLight">?attr/colorSecondary</item>
         <item name="appBarLayoutStyle">@style/Widget.SagerNet.AppBarLayout</item>
         <item name="toolbarStyle">@style/Widget.SagerNet.Toolbar</item>
         <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
@@ -62,6 +99,32 @@
         <item name="selectedColorPrimary">?attr/colorPrimary</item>
         <!-- 顶部栏用旧版主色，文字、图标和分组标签用对应前景色；黑主题的连接按钮另取灰色 -->
         <item name="appBarColor">?attr/colorPrimaryContainer</item>
+        <item name="streetPaletteId">0</item>
+        <item name="streetSkyEnd">?attr/appBarColor</item>
+        <item name="streetAccent">?attr/colorPrimary</item>
+        <item name="streetOnAccent">?attr/colorOnPrimary</item>
+        <item name="streetAccentText">?attr/colorPrimary</item>
+        <item name="streetTabLine">?attr/colorOnPrimaryContainer</item>
+        <item name="streetSelectionOutline">?attr/colorOutline</item>
+        <item name="streetPanel">?attr/colorSurfaceContainer</item>
+        <item name="streetOnPanel">?attr/colorOnSurface</item>
+        <item name="streetPanelDetail">?attr/colorOnSurfaceVariant</item>
+        <item name="streetOnline">?attr/colorPrimary</item>
+        <item name="streetGood">?attr/colorPrimary</item>
+        <item name="streetSlow">?attr/colorSecondary</item>
+        <item name="streetError">?attr/colorError</item>
+        <item name="streetDock">?attr/colorSurfaceContainer</item>
+        <item name="streetScenery">?attr/colorOnPrimaryContainer</item>
+        <item name="streetSun">?attr/colorSecondary</item>
+        <item name="streetOrb">?attr/colorSecondary</item>
+        <item name="streetHills">?attr/colorTertiary</item>
+        <item name="streetRidge">?attr/colorSecondary</item>
+        <item name="streetRoof">?attr/colorSecondary</item>
+        <item name="streetHouse">?attr/colorPrimary</item>
+        <item name="streetWindows">?attr/colorPrimary</item>
+        <item name="streetTrain">?attr/colorPrimary</item>
+        <item name="streetHaze">?attr/appBarColor</item>
+        <item name="streetLight">?attr/colorSecondary</item>
         <item name="appBarLayoutStyle">@style/Widget.SagerNet.AppBarLayout</item>
         <item name="toolbarStyle">@style/Widget.SagerNet.Toolbar</item>
         <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>

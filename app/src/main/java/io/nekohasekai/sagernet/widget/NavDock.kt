@@ -29,6 +29,7 @@ import com.google.android.material.card.MaterialCardView
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.animatorsEnabled
 import io.nekohasekai.sagernet.ktx.getColorAttr
+import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.ktx.motionDuration
 import io.nekohasekai.sagernet.ktx.motionEasingStandard
 import kotlin.math.PI
@@ -67,9 +68,11 @@ class NavDock @JvmOverloads constructor(
 
     private val itemViews = mutableMapOf<Int, View>()
 
-    // 共享的选中胶囊：首次对齐前不可见，之后只动 translationX
+    private val street = context.isStreet
+
+    // 新版短线与旧版胶囊共用选中位置、触摸预览和动画。
     private val pill = View(context).apply {
-        setBackgroundResource(R.drawable.nav_dock_pill)
+        setBackgroundResource(if (street) R.drawable.street_nav_mark else R.drawable.nav_dock_pill)
         visibility = INVISIBLE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -109,12 +112,12 @@ class NavDock @JvmOverloads constructor(
     var onItemSelected: ((Int) -> Unit)? = null
 
     init {
-        radius = resources.getDimension(R.dimen.nav_dock_radius)
-        cardElevation = resources.getDimension(R.dimen.nav_dock_elevation)
+        radius = if (street) 0f else resources.getDimension(R.dimen.nav_dock_radius)
+        cardElevation = if (street) 0f else resources.getDimension(R.dimen.nav_dock_elevation)
         strokeWidth = 0
-        setCardBackgroundColor(context.getColorAttr(com.google.android.material.R.attr.colorSurfaceContainer))
+        setCardBackgroundColor(context.getColorAttr(if (street) R.attr.streetDock else com.google.android.material.R.attr.colorSurfaceContainer))
         val padding = resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
-        setContentPadding(padding, padding, padding, padding)
+        setContentPadding(padding, if (street) 0 else padding, padding, padding)
 
         val content = FrameLayout(context)
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -130,8 +133,14 @@ class NavDock @JvmOverloads constructor(
         for (item in items) {
             val view = inflater.inflate(R.layout.layout_nav_dock_item, row, false)
             val title = context.getText(item.title)
-            view.findViewById<ImageView>(R.id.nav_dock_icon_outline).setImageResource(item.iconOutline)
-            view.findViewById<ImageView>(R.id.nav_dock_icon_fill).setImageResource(item.icon)
+            val outline = if (!street) item.iconOutline else when (item.id) {
+                R.id.nav_configuration -> R.drawable.street_file
+                R.id.nav_group -> R.drawable.street_group
+                R.id.nav_route -> R.drawable.street_route
+                else -> R.drawable.street_settings
+            }
+            view.findViewById<ImageView>(R.id.nav_dock_icon_outline).setImageResource(outline)
+            if (!street) view.findViewById<ImageView>(R.id.nav_dock_icon_fill).setImageResource(item.icon)
             view.findViewById<TextView>(R.id.nav_dock_label).text = title
             view.contentDescription = title
             ViewCompat.setAccessibilityDelegate(view, buttonRole)

@@ -7,6 +7,33 @@
     <attr name="selectedColorPrimary" format="color" />
     <!-- 顶部栏（含其下的 TabLayout）的底色；状态栏图标颜色与 Custom Tabs 工具栏色也按它取 -->
     <attr name="appBarColor" format="color" />
+    <!-- 晴日街角的界面、页头插画与连接栏 -->
+    <attr name="streetPaletteId" format="integer" />
+    <attr name="streetSkyEnd" format="color" />
+    <attr name="streetAccent" format="color" />
+    <attr name="streetOnAccent" format="color" />
+    <attr name="streetAccentText" format="color" />
+    <attr name="streetTabLine" format="color" />
+    <attr name="streetSelectionOutline" format="color" />
+    <attr name="streetPanel" format="color" />
+    <attr name="streetOnPanel" format="color" />
+    <attr name="streetPanelDetail" format="color" />
+    <attr name="streetOnline" format="color" />
+    <attr name="streetGood" format="color" />
+    <attr name="streetSlow" format="color" />
+    <attr name="streetError" format="color" />
+    <attr name="streetDock" format="color" />
+    <attr name="streetScenery" format="color" />
+    <attr name="streetSun" format="color" />
+    <attr name="streetOrb" format="color" />
+    <attr name="streetHills" format="color" />
+    <attr name="streetRidge" format="color" />
+    <attr name="streetRoof" format="color" />
+    <attr name="streetHouse" format="color" />
+    <attr name="streetWindows" format="color" />
+    <attr name="streetTrain" format="color" />
+    <attr name="streetHaze" format="color" />
+    <attr name="streetLight" format="color" />
     <!-- 连接按钮呼吸叠层：一个周期、重绘间隔、进出淡入淡出的时长（ms），M3 无对应档位 -->
     <attr name="serviceBreathPeriod" format="integer" />
     <attr name="serviceBreathStep" format="integer" />

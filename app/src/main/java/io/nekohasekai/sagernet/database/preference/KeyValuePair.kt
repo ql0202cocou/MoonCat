@@ -37,6 +37,9 @@ class KeyValuePair() : Parcelable {
         @Query("SELECT * FROM `KeyValuePair`")
         fun all(): List<KeyValuePair>
 
+        @Query("SELECT EXISTS(SELECT 1 FROM `KeyValuePair`)")
+        fun hasEntries(): Boolean
+
         @Query("SELECT * FROM `KeyValuePair` WHERE `key` = :key")
         operator fun get(key: String): KeyValuePair?
 

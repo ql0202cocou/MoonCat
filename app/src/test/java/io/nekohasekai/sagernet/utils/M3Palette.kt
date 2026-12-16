@@ -306,5 +306,7 @@ object M3Palette {
         put("values/colors_m3_pure.xml", pureColorsXml(false))
         put("values-night/colors_m3_pure.xml", pureColorsXml(true))
         put("values/themes_m3.xml", themesXml())
+        put("values/themes_street.xml", StreetPalette.xml(false))
+        put("values-night/themes_street.xml", StreetPalette.xml(true))
     }
 }

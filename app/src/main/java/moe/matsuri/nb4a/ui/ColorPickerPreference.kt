@@ -24,6 +24,7 @@ import androidx.preference.PreferenceViewHolder
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.utils.Theme
 import kotlin.math.roundToInt
 
@@ -38,9 +39,12 @@ class ColorPickerPreference
     context, attrs, defStyle
 ) {
 
+    private val street get() = key == Key.STREET_THEME
+    private fun currentTheme() = if (street) Theme.daylightTheme(getPersistedInt(0))
+        else Theme.canonicalTheme(getPersistedInt(0))
+
     init {
-        // 摘要按原编号显示主题名，旧编号恢复为各自的配色
-        setSummaryProvider { context.getString(Theme.nameRes(getPersistedInt(0))) }
+        setSummaryProvider { context.getString(Theme.nameRes(currentTheme())) }
     }
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
@@ -50,8 +54,7 @@ class ColorPickerPreference
 
         // holder 会被复用：每次绑定都重建右侧色点，不用一次性标记，否则重新绑定后不会再加回来
         widgetFrame.removeAllViews()
-        // 当前主题的旧版主色，与选色网格一致
-        val seed = ContextCompat.getColor(context, Theme.swatchRes(getPersistedInt(0)))
+        val seed = ContextCompat.getColor(context, Theme.swatchRes(currentTheme()))
         val factor = context.resources.displayMetrics.density
         widgetFrame.addView(ImageView(context).apply {
             layoutParams = ViewGroup.LayoutParams((48 * factor).roundToInt(), (48 * factor).roundToInt())
@@ -116,14 +119,13 @@ class ColorPickerPreference
 
         lateinit var dialog: AlertDialog
 
-        // 原编号直接对应选中项，未知编号才回退到默认粉色
-        val current = Theme.canonicalTheme(getPersistedInt(0))
+        val current = currentTheme()
 
         val grid = GridLayout(context).apply {
-            // 每格 64dp，21 种主题排成 3 列 7 行；矮屏由外层滚动容器承接
+            // 每行三种配色，矮屏由外层滚动容器承接。
             columnCount = 3
 
-            for (themeId in Theme.KEPT) {
+            for (themeId in if (street) Theme.daylight else Theme.KEPT) {
                 val color = ContextCompat.getColor(context, Theme.swatchRes(themeId))
                 val view = getSwatchView(color, themeId == current).apply {
                     contentDescription = context.getString(Theme.nameRes(themeId))
@@ -137,7 +139,22 @@ class ColorPickerPreference
                         dialog.dismiss()
                     }
                 }
-                addView(view)
+                if (street) {
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        addView(view)
+                        addView(android.widget.TextView(context).apply {
+                            text = view.contentDescription
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                            textSize = 12f
+                            maxLines = 2
+                            gravity = Gravity.CENTER
+                            maxWidth = (84 * resources.displayMetrics.density).roundToInt()
+                            setOnClickListener { view.performClick() }
+                        })
+                    })
+                } else addView(view)
             }
 
         }

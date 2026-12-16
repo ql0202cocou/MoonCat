@@ -28,6 +28,13 @@ import io.nekohasekai.sagernet.fmt.toUniversalLink
 import io.nekohasekai.sagernet.group.GroupUpdater
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.hostMainScrollable
+import io.nekohasekai.sagernet.widget.StreetFilters
+import io.nekohasekai.sagernet.widget.streetList
+import io.nekohasekai.sagernet.widget.streetAction
+import io.nekohasekai.sagernet.widget.streetCard
+import io.nekohasekai.sagernet.widget.streetCheck
+import io.nekohasekai.sagernet.widget.showStreetResults
+import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.widget.QRCodeDialog
 import io.nekohasekai.sagernet.widget.UndoSnackbarManager
 import io.nekohasekai.sagernet.widget.insertClamped
@@ -90,6 +97,14 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
     // 列表数据、选中分组 id 与仓库监听在 ViewModel 里：旋转后不重读库，滚动位置随之恢复
     val groupModel: GroupViewModel by viewModels()
+    private var filters: StreetFilters? = null
+    private var filter = 0
+    private var currentGroup = -1L
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("streetFilter", filter)
+    }
 
     // 适配器和撤销管理器每次建视图都重建，onDestroy 还要据此判断是否建过，所以保留 lateinit
     lateinit var groupAdapter: GroupAdapter
@@ -102,6 +117,17 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         toolbar.setTitle(R.string.menu_group)
         toolbar.inflateMenu(R.menu.add_group_menu)
         toolbar.setOnMenuItemClickListener(this)
+        if (requireContext().isStreet) {
+            currentGroup = DataStore.selectedGroup
+            filter = savedInstanceState?.getInt("streetFilter") ?: 0
+            filters = StreetFilters(toolbar, R.drawable.street_train, R.string.street_subscriptions,
+                R.string.street_local, filter) {
+                filter = it
+                groupAdapter.submit(groupModel.groupList)
+                groupListView.scrollToPosition(0)
+            }
+            groupListView.streetList()
+        }
 
         hostMainScrollable(groupListView, appBar = binding.appbar.root)
         groupListView.layoutManager = FixedLinearLayoutManager(groupListView)
@@ -143,8 +169,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                 if (index == RecyclerView.NO_POSITION) return
                 // 先取项再移除：移除后这个 holder 已不在任何位置
                 val group = (viewHolder as GroupHolder).proxyGroup
-                groupAdapter.remove(index)
-                undoManager.remove(index to group)
+                val source = groupAdapter.sourceIndex(index)
+                if (source < 0) return
+                groupAdapter.remove(source)
+                undoManager.remove(source to group)
             }
 
             override fun onMove(
@@ -245,7 +273,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         init {
             setHasStableIds(true)
             // 把 ViewModel 的工作副本交给 differ（旋转后是现成的列表，行直接出现），之后它们始终是同一个实例
-            submitList(groupList)
+            submit(groupList)
             // 进程重建后第一批分组到达时才有内容可恢复：滚动位置等布局状态等到列表非空再恢复，
             // 免得在空列表上布局时把已保存的位置丢掉
             stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
@@ -254,9 +282,26 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         // GroupViewModel.Host
         override fun mutate(block: () -> Unit) = undoManager.mutate(block)
 
-        override fun submit(groups: ArrayList<ProxyGroup>) = submitList(groups)
+        private fun counts() = filters?.counts(groupList.size, groupList.count { it.type == GroupType.SUBSCRIPTION })
 
-        override fun notifyChanged(index: Int, payload: Any?) = notifyItemChanged(index, payload)
+        override fun submit(groups: ArrayList<ProxyGroup>) {
+            counts()
+            val shown = if (filter == 0) groups else groups.filter { (it.type == GroupType.SUBSCRIPTION) == (filter == 1) }
+            submitList(shown)
+            if (filters != null) groupListView.showStreetResults(filter == 0 || shown.isNotEmpty())
+        }
+
+        // 撤销和持久化使用完整列表中的位置，按稳定编号把筛选后的行映射回去。
+        fun sourceIndex(index: Int): Int {
+            if (filter == 0) return index
+            val id = currentList.getOrNull(index)?.id ?: return -1
+            return groupList.indexOfFirst { it.id == id }
+        }
+
+        override fun notifyChanged(index: Int, payload: Any?) {
+            val position = if (filter == 0) index else currentList.indexOfFirst { it.id == groupList[index].id }
+            if (position >= 0) notifyItemChanged(position, payload)
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GroupHolder {
             return GroupHolder(LayoutGroupItemBinding.inflate(layoutInflater, parent, false))
@@ -287,13 +332,13 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         private val updated = HashSet<ProxyGroup>()
 
         fun move(from: Int, to: Int): Boolean {
-            val moved = moveUserOrder(from, to, ProxyGroup::userOrder, groupList::get) { i, group ->
+            val moved = moveUserOrder(sourceIndex(from), sourceIndex(to), ProxyGroup::userOrder, groupList::get) { i, group ->
                 groupList[i] = group
                 updated.add(group)
             }
             if (moved) {
                 model.beginDrag()
-                notifyItemMoved(from, to)
+                if (filter == 0) notifyItemMoved(from, to) else submit(groupList)
             }
             return moved
         }
@@ -315,14 +360,19 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         // 滑动删除：就地改（见 groupList 的说明）
         fun remove(index: Int) {
             groupList.removeAt(index)
-            notifyItemRemoved(index)
+            if (filter == 0) {
+                notifyItemRemoved(index)
+                counts()
+            } else submit(groupList)
         }
 
         // 撤销插回：就地改，下标夹在当前范围内
         override fun undo(actions: List<Pair<Int, ProxyGroup>>) {
             for ((index, item) in actions) {
-                notifyItemInserted(groupList.insertClamped(index, item))
+                val inserted = groupList.insertClamped(index, item)
+                if (filter == 0) notifyItemInserted(inserted)
             }
+            if (filter == 0) counts() else submit(groupList)
         }
 
         override fun commit(actions: List<Pair<Int, ProxyGroup>>) {
@@ -342,6 +392,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             // 拖动中途销毁时由 ViewModel 放弃这次拖动并按库重读，摘掉的适配器不再收通知
             groupModel.detach(groupAdapter)
         }
+        filters = null
         _binding = null
         super.onDestroyView()
     }
@@ -373,7 +424,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         // 动作（二维码、立即更新、滑动 / 拖动判定）取用的分组：每次取当前位置的最新项。
         // 差量认为内容没变时不会重绑，持有绑定那一刻的实例会让这些动作读到过期的订阅链接
         val proxyGroup: ProxyGroup
-            get() = (bindingAdapter as? GroupAdapter)?.groupList?.getOrNull(bindingAdapterPosition) ?: boundGroup!!
+            get() = (bindingAdapter as? GroupAdapter)?.currentList?.getOrNull(bindingAdapterPosition) ?: boundGroup!!
         val groupName = binding.groupName
         val groupStatus = binding.groupStatus
         val groupTraffic = binding.groupTraffic
@@ -382,6 +433,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         val optionsButton = binding.options
         val updateButton = binding.groupUpdate
         val subscriptionUpdateProgress = binding.subscriptionUpdateProgress
+
+        init {
+            if (filters != null) editButton.streetAction(R.drawable.street_edit)
+        }
 
         override fun onMenuItemClick(item: MenuItem): Boolean {
             when (item.itemId) {
@@ -461,6 +516,14 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         fun bind(group: ProxyGroup) {
             cancelPendingCount()
             boundGroup = group
+            if (filters != null) {
+                itemView.streetCard(group.id == currentGroup)
+                groupName.streetCheck(group.id == currentGroup)
+                itemView.setOnClickListener {
+                    DataStore.selectedGroup = proxyGroup.id
+                    activity.displayFragmentWithId(R.id.nav_configuration)
+                }
+            }
 
             editButton.isGone = group.ungrouped
             updateButton.isInvisible = group.type != GroupType.SUBSCRIPTION

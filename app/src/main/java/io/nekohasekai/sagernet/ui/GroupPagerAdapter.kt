@@ -34,7 +34,7 @@ class GroupPagerAdapter(private val fragment: ConfigurationFragment) : FragmentS
         if (model.groupsLoaded) {
             // 现成的列表：ViewPager2 的状态（当前页、各页 Fragment）在第一次布局时按它恢复，不必再切页
             selectedGroupIndex = groupList.indexOfFirst { it.id == currentGroupId() }.coerceAtLeast(0)
-            fragment.tabLayout.isGone = groupList.size < 2
+            fragment.tabLayout.isGone = !fragment.streetHome && groupList.size < 2
             registerSelectedCallback()
         } else {
             reload(true)
@@ -87,7 +87,7 @@ class GroupPagerAdapter(private val fragment: ConfigurationFragment) : FragmentS
         if (set) pager.setCurrentItem(selectedGroupIndex, false)
         // 换页后新页的滚动位置不同，等页面挂上再取一次抬升状态
         pager.post { fragment.updateAppBarLift() }
-        fragment.tabLayout.isGone = groups.size < 2
+        fragment.tabLayout.isGone = !fragment.streetHome && groups.size < 2
         registerSelectedCallback()
     }
 

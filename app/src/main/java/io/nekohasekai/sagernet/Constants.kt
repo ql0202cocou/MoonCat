@@ -11,6 +11,9 @@ object Key {
 
     const val APP_EXPERT = "isExpert"
     const val APP_THEME = "appTheme"
+    const val STREET_UI = "streetUi"
+    const val STREET_THEME = "streetTheme"
+    const val STREET_CAT = "streetCat"
     const val NIGHT_THEME = "nightTheme"
     const val PURE_BLACK = "pureBlack"
     const val SERVICE_MODE = "serviceMode"

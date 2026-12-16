@@ -8,6 +8,7 @@ import com.google.android.material.color.MaterialColors
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.getColorAttr
 import io.nekohasekai.sagernet.ktx.getColour
+import io.nekohasekai.sagernet.utils.isStreet
 
 /**
  * 测速与日志的语义色。字面色（res/color 的 status_* / log_*，亮暗各一套）在显示前向主题的 primary 和谐化
@@ -42,10 +43,14 @@ object StatusColors {
 
     /** 测速成功时按延迟取色 */
     @ColorInt
-    fun Context.latencyColor(ping: Int): Int =
-        semanticColor(if (ping > SLOW_THRESHOLD_MS) R.color.status_slow else R.color.status_ok)
+    fun Context.latencyColor(ping: Int): Int {
+        val slow = ping > SLOW_THRESHOLD_MS
+        return if (isStreet) getColorAttr(if (slow) R.attr.streetSlow else R.attr.streetGood)
+        else semanticColor(if (slow) R.color.status_slow else R.color.status_ok)
+    }
 
     /** 测速失败 / 不可用 */
     @ColorInt
-    fun Context.statusErrorColor(): Int = semanticColor(R.color.status_error)
+    fun Context.statusErrorColor(): Int =
+        if (isStreet) getColorAttr(R.attr.streetError) else semanticColor(R.color.status_error)
 }

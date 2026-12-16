@@ -2,6 +2,9 @@ package io.nekohasekai.sagernet.ui
 
 import android.content.Intent
 import android.os.Bundle
+import io.nekohasekai.sagernet.utils.isStreet
+import io.nekohasekai.sagernet.widget.streetHeader
+import io.nekohasekai.sagernet.widget.styleStreetTab
 import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.View
@@ -71,6 +74,8 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
     }
 
     val select get() = arguments?.getBoolean(ARG_SELECT) ?: false
+    internal var streetHome = false
+        private set
     val selectedItemId: Long? get() = arguments?.getLong(ARG_SELECTED_ID, NO_SELECTION)?.takeIf { it != NO_SELECTION }
     private val selectedGroupId: Long? get() = arguments?.getLong(ARG_SELECTED_GROUP_ID, NO_SELECTION)?.takeIf { it != NO_SELECTION }
     private val titleRes get() = arguments?.getInt(ARG_TITLE_RES) ?: 0
@@ -157,9 +162,18 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
     fun allowsEnterAnimation(): Boolean = model.pageSelections > 1 || enterTransition == null
 
     val updateSelectedCallback = object : ViewPager2.OnPageChangeCallback() {
+        override fun onPageSelected(position: Int) {
+            // 轻扫未翻页时保留原分组，点页签或直接跳转时也只记最终选中的一页。
+            if (streetHome) rememberGroup(position)
+        }
+
         override fun onPageScrolled(
             position: Int, positionOffset: Float, positionOffsetPixels: Int
         ) {
+            if (!streetHome) rememberGroup(position)
+        }
+
+        private fun rememberGroup(position: Int) {
             // 滑动时每帧都会回调；只在分组变化时写，免得每帧一次主线程写库和监听回调
             val id = adapter.groupList.getOrNull(position)?.id ?: return
             if (DataStore.selectedGroup != id) DataStore.selectedGroup = id
@@ -187,6 +201,17 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
 
         groupPager = view.findViewById(R.id.group_pager)
         tabLayout = view.findViewById(R.id.group_tab)
+        streetHome = !select && requireContext().isStreet
+        if (streetHome) {
+            toolbar.streetHeader(R.drawable.street_town, tabLayout)
+            tabLayout.visibility = View.VISIBLE
+            val more = toolbar.menu.findItem(R.id.action_misc)
+            more.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            more.subMenu?.add(R.string.night_mode)?.setOnMenuItemClickListener {
+                showStreetAppearance()
+                true
+            }
+        }
 
         // 选择模式下已选节点所在的分组，读库决定落在哪一页时用
         model.argGroupId = selectedGroupId
@@ -204,6 +229,7 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         groupPager.registerOnPageChangeCallback(selectionCallback)
 
         TabLayoutMediator(tabLayout, groupPager) { tab, position ->
+            if (streetHome) tab.styleStreetTab()
             if (adapter.groupList.size > position) {
                 tab.text = adapter.groupList[position].displayName()
             }

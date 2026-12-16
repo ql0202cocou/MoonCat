@@ -5,6 +5,7 @@ import android.os.Parcelable
 import android.view.View
 import androidx.preference.PreferenceFragmentCompat
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.utils.isStreet
 
 /**
  * 设置页的外壳：一级页（[hub]，七个分类入口加页面入口）和七个分类二级页（[section]）共用。
@@ -25,6 +26,12 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_config_settings) {
         val key = sectionKey
         val title = SettingsPreferenceFragment.sections.firstOrNull { it.first == key }?.second
         toolbar.setTitle(title ?: R.string.settings)
+        if (key == null && requireContext().isStreet) {
+            streetSearch { query ->
+                (childFragmentManager.findFragmentById(R.id.settings) as? SettingsPreferenceFragment)
+                    ?.filterStreetSettings(query)
+            }
+        }
 
         // 列表挂在自己的 childFragmentManager 上；重建时它已被自动恢复，不重复创建
         if (childFragmentManager.findFragmentById(R.id.settings) == null) {

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="?attr/streetHills"
+        android:fillAlpha=".53"
+        android:pathData="M8 48Q28 35 42 35t27-6q7-5 18 3l26 13 55 1v9H8z" />
+    <group android:translateX="34" android:translateY="35" android:scaleX=".62" android:scaleY=".62">
+        <path
+            android:fillColor="?attr/streetAccent"
+            android:pathData="M-18 3q-6-6 1-11-1-6 8-5 2-8 11-5 7-4 10 5 8-1 9 6 7 1 4 9 2 4-8 6-5 5-11 1-6 5-11 0-9 4-13-6Z" />
+        <path
+            android:fillColor="#FFC0D6"
+            android:pathData="M-19-3q-2-5 5-8 4-5 8 0-2-10 7-8 5-4 9 5 6-2 9 5 3 4-4 5-3 4-9 0-2 6-7 3-2 5-6 0-5 6-12-2Z" />
+        <path
+            android:fillColor="#FFFEFA"
+            android:pathData="M-5-10l1.5-3 2 2-1 3zm15-1 2-3 1 1-1 3zM-13 0l-2-1-2 2 2 2zM6 5l-1-2 2-1 2 1-1 3zM18 1l3-3 1 3z" />
+        <path
+            android:strokeColor="?attr/streetRidge"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round"
+            android:strokeAlpha=".7"
+            android:pathData="m-8-5 2 1m13-5 2 2m7 4 3-.8m-23 7 2 2" />
+    </group>
+    <group android:translateX="154" android:translateY="25" android:scaleX="1.13" android:scaleY="1.13">
+        <path
+            android:fillColor="?attr/streetAccent"
+            android:pathData="M-18 3q-6-6 1-11-1-6 8-5 2-8 11-5 7-4 10 5 8-1 9 6 7 1 4 9 2 4-8 6-5 5-11 1-6 5-11 0-9 4-13-6Z" />
+        <path
+            android:fillColor="#FFC0D6"
+            android:pathData="M-19-3q-2-5 5-8 4-5 8 0-2-10 7-8 5-4 9 5 6-2 9 5 3 4-4 5-3 4-9 0-2 6-7 3-2 5-6 0-5 6-12-2Z" />
+        <path
+            android:fillColor="#FFFEFA"
+            android:pathData="M-5-10l1.5-3 2 2-1 3zm15-1 2-3 1 1-1 3zM-13 0l-2-1-2 2 2 2zM6 5l-1-2 2-1 2 1-1 3zM18 1l3-3 1 3z" />
+        <path
+            android:strokeColor="?attr/streetRidge"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round"
+            android:strokeAlpha=".7"
+            android:pathData="m-8-5 2 1m13-5 2 2m7 4 3-.8m-23 7 2 2" />
+    </group>
+    <group android:translateX="65" android:translateY="38" android:scaleX=".5" android:scaleY=".5">
+        <path
+            android:fillColor="?attr/streetAccent"
+            android:pathData="M-18 3q-6-6 1-11-1-6 8-5 2-8 11-5 7-4 10 5 8-1 9 6 7 1 4 9 2 4-8 6-5 5-11 1-6 5-11 0-9 4-13-6Z" />
+        <path
+            android:fillColor="#FFC0D6"
+            android:pathData="M-19-3q-2-5 5-8 4-5 8 0-2-10 7-8 5-4 9 5 6-2 9 5 3 4-4 5-3 4-9 0-2 6-7 3-2 5-6 0-5 6-12-2Z" />
+        <path
+            android:fillColor="#FFFEFA"
+            android:pathData="M-5-10l1.5-3 2 2-1 3zm15-1 2-3 1 1-1 3zM-13 0l-2-1-2 2 2 2zM6 5l-1-2 2-1 2 1-1 3zM18 1l3-3 1 3z" />
+        <path
+            android:strokeColor="?attr/streetRidge"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round"
+            android:strokeAlpha=".7"
+            android:pathData="m-8-5 2 1m13-5 2 2m7 4 3-.8m-23 7 2 2" />
+    </group>
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:fillAlpha=".8"
+        android:pathData="M153 42l-1-14 6-8-3 9 1 10m-3-8-8-6 8 3m0-3-4-7 6 6M34 48l.3-10-4-5 5 4 4-6-3 8v9" />
+    <path
+        android:strokeColor="#FFFEFA"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M3 26q9-1 13-7m58-2 15 .4" />
+</vector>

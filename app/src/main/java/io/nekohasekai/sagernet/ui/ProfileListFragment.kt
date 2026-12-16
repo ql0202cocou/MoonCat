@@ -7,6 +7,9 @@ import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.view.ViewGroup
 import android.widget.TextView
+import io.nekohasekai.sagernet.utils.isStreet
+import io.nekohasekai.sagernet.widget.streetList
+import io.nekohasekai.sagernet.widget.streetEmpty
 import androidx.core.view.isGone
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
@@ -217,6 +220,10 @@ class ProfileListFragment : Fragment() {
         if (!hasGroup) return
 
         configurationListView = view.findViewById(R.id.configuration_list)
+        if (requireContext().isStreet) {
+            configurationListView.streetList()
+            view.findViewById<View>(R.id.profile_list_empty).streetEmpty()
+        }
         if (select) {
             // 选择节点页没有 FAB：保留 XML 的 48dp 底部留白，只保证不低于导航栏。
             // 这一页不加载工具栏菜单，没有搜索框，不需要让开键盘

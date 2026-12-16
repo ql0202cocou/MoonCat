@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:fillAlpha=".16"
+        android:pathData="M119 10 50 23l3 10 66-20Zm6 0 43-6v9l-43-.7z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M117 10h9v3h-9Z" />
+    <path
+        android:strokeColor="?attr/streetOrb"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M69 40h11m-4 3.5h12M66 46h12m-1 3h7m-14 3.5h8" />
+</vector>

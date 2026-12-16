@@ -1,11 +1,18 @@
 package io.nekohasekai.sagernet.ui
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.MenuItem
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.nekohasekai.sagernet.utils.isStreet
+import io.nekohasekai.sagernet.widget.streetAction
+import io.nekohasekai.sagernet.widget.streetCard
+import io.nekohasekai.sagernet.widget.streetCheck
+import io.nekohasekai.sagernet.widget.streetDp
+import androidx.core.view.updateLayoutParams
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -69,6 +76,25 @@ class ConfigurationHolder(
     val shareLayer: LinearLayout = view.findViewById(R.id.share_layer)
     val shareButton: ImageView = view.findViewById(R.id.shareIcon)
     val removeButton: ImageView = view.findViewById(R.id.remove)
+    private val street = view.context.isStreet
+
+    init {
+        if (street) {
+            editButton.streetAction(R.drawable.street_edit)
+            removeButton.streetAction(R.drawable.street_bin)
+            selectedView.background = GradientDrawable().apply {
+                cornerRadius = view.context.streetDp(2).toFloat()
+                setColor(view.context.getColorAttr(R.attr.streetAccent))
+            }
+            selectedView.updateLayoutParams<LinearLayout.LayoutParams> {
+                topMargin = view.context.streetDp(10)
+                bottomMargin = topMargin
+            }
+            shareLayer.setPadding(0, 0, 0, 0)
+            shareButton.streetAction(R.drawable.street_share)
+            view.streetCard(false)
+        }
+    }
 
     // 上次绑定的节点 id 与本次绑定是否要让状态行淡入：只有「同一个 holder 上同一个节点」
     // 的测试结果文字变化才淡入（整组重读的差量变化与 onUpdated 都带 payload 就地重绑，会走到这里），
@@ -194,7 +220,7 @@ class ConfigurationHolder(
 
             if (!selectOrChain) {
                 shareLayer.setBackgroundColor(Color.TRANSPARENT)
-                shareButton.setImageResource(R.drawable.ic_social_share)
+                shareButton.setImageResource(if (street) R.drawable.street_share else R.drawable.ic_social_share)
                 shareButton.setColorFilter(shareButton.context.getColorAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 shareButton.isVisible = true
 
@@ -207,6 +233,10 @@ class ConfigurationHolder(
     }
 
     private fun updateSelection(selected: Boolean) {
+        if (street) {
+            view.streetCard(selected)
+            profileName.streetCheck(selected)
+        }
         view.isSelected = selected
         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
     }

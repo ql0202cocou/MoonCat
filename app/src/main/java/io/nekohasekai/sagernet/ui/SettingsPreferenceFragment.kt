@@ -13,6 +13,7 @@ import androidx.core.view.setMargins
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.preference.*
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.Key
@@ -24,6 +25,9 @@ import io.nekohasekai.sagernet.databinding.LayoutDialogInputBinding
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.ui.profile.bindPortPreference
 import io.nekohasekai.sagernet.utils.Theme
+import io.nekohasekai.sagernet.utils.isStreet
+import io.nekohasekai.sagernet.widget.streetDp
+import io.nekohasekai.sagernet.widget.showStreetResults
 import io.nekohasekai.sagernet.widget.liftAncestorAppBar
 import io.nekohasekai.sagernet.widget.hostMainScrollable
 import moe.matsuri.nb4a.ui.*
@@ -39,15 +43,29 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
     private lateinit var globalCustomConfig: EditConfigPreference
 
+    private val streetHub get() = arguments?.getString(ARG_PREFERENCE_ROOT) == null && requireContext().isStreet
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        listView.layoutManager = FixedLinearLayoutManager(listView)
-        val spacing = resources.getDimensionPixelSize(R.dimen.settings_card_spacing)
-        listView.updatePadding(left = spacing, top = spacing, right = spacing)
+        if (streetHub) {
+            listView.layoutManager = GridLayoutManager(requireContext(), 3).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int): Int {
+                        val key = (listView.adapter as? PreferenceGroupAdapter)?.getItem(position)?.key
+                        return if (streetUtility(key)) 1 else 3
+                    }
+                }
+            }
+            val spacing = requireContext().streetDp(12)
+            listView.updatePadding(left = spacing, right = spacing, top = 0)
+        } else {
+            listView.layoutManager = FixedLinearLayoutManager(listView)
+            val spacing = resources.getDimensionPixelSize(R.dimen.settings_card_spacing)
+            listView.updatePadding(left = spacing, top = spacing, right = spacing)
+        }
         setDivider(null)
-        hostMainScrollable(listView, liftAncestorAppBar = true)
+        hostMainScrollable(listView, liftAncestorAppBar = true, ime = streetHub)
         // 从二级页面返回一级页：恢复进入前的滚动位置（页面入口在列表末尾）
         if (arguments?.getString(ARG_PREFERENCE_ROOT) == null) {
             (activity as? MainActivity)?.takeSettingsListState()?.let {
@@ -70,7 +88,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
                 super.onBindViewHolder(holder, position)
                 // 基类每次绑定都恢复行的原始背景，普通行要换回卡片；分类标题留在页面底色上。
-                if (getItem(position) !is PreferenceCategory) {
+                if (streetHub) {
+                    holder.styleStreetSetting(
+                        requireNotNull(getItem(position)).key,
+                        if (position > 0) getItem(position - 1)?.key else null,
+                        if (position + 1 < itemCount) getItem(position + 1)?.key else null,
+                    )
+                } else if (getItem(position) !is PreferenceCategory) {
                     holder.itemView.setBackgroundResource(R.drawable.settings_preference_background)
                 }
             }
@@ -110,6 +134,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
     // 一级页：末尾的页面入口点击打开 MainActivity 的对应页面；仪表板只在开启 Clash API 时显示
     // （开关在「高级」页，回到一级页时重建列表，这里读取最新值）
     private fun setupHub() {
+        if (streetHub) {
+            for (index in 0 until preferenceScreen.preferenceCount) {
+                val item = preferenceScreen.getPreference(index)
+                item.layoutResource = R.layout.layout_street_setting
+                streetSettingsIcons[item.key]?.let { item.setIcon(it) }
+            }
+        }
         for ((key, page) in navEntries) {
             findPreference<Preference>(key)!!.setOnPreferenceClickListener {
                 (activity as? MainActivity)?.displayFragmentWithId(page)
@@ -117,6 +148,18 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             }
         }
         findPreference<Preference>(KEY_NAV_DASHBOARD)!!.isVisible = DataStore.enableClashAPI
+    }
+
+    internal fun filterStreetSettings(value: String) {
+        val query = value.trim()
+        var hasResults = false
+        for (index in 0 until preferenceScreen.preferenceCount) {
+            val item = preferenceScreen.getPreference(index)
+            item.isVisible = (item.key != KEY_NAV_DASHBOARD || DataStore.enableClashAPI) &&
+                item.matchesStreetSearch(query)
+            if (item.isVisible) hasResults = true
+        }
+        parentFragment?.view?.findViewById<View>(R.id.settings)?.showStreetResults(hasResults)
     }
 
     // 这些设置改了要重载服务；按分类各自绑定（只找本分类里的设置项）
@@ -137,10 +180,27 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
     }
 
     private fun setupInterface() {
-        val appTheme = findPreference<ColorPickerPreference>(Key.APP_THEME)!!
+        val street = DataStore.streetUi
+        findPreference<SwitchPreferenceCompat>(Key.STREET_UI)!!.setOnPreferenceChangeListener { _, enabled ->
+            DataStore.streetUi = enabled as Boolean
+            Theme.apply(app)
+            ActivityCompat.recreate(requireActivity())
+            true
+        }
+        findPreference<Preference>(Key.STREET_CAT)!!.apply {
+            isVisible = street
+            setOnPreferenceChangeListener { _, enabled ->
+                DataStore.streetCat = enabled as Boolean
+                (activity as? MainActivity)?.binding?.stats?.refreshCat()
+                true
+            }
+        }
+        findPreference<Preference>(Key.PURE_BLACK)!!.isVisible = !street
+        findPreference<Preference>(if (street) Key.APP_THEME else Key.STREET_THEME)!!.isVisible = false
+        val appTheme = findPreference<ColorPickerPreference>(if (street) Key.STREET_THEME else Key.APP_THEME)!!
         appTheme.setOnPreferenceChangeListener { _, newTheme ->
             // 服务通知的强调色取自主题、在通知创建时设定，要整个重启才换
-            if (ServiceRegistry.state.started) {
+            if (!street && ServiceRegistry.state.started) {
                 SagerNet.reloadService(fullRestart = true)
             }
             val theme = Theme.getTheme(newTheme as Int)

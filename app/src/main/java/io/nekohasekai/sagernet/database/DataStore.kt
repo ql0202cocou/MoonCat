@@ -65,6 +65,10 @@ object DataStore {
 
     var isExpert by configurationStore.boolean(Key.APP_EXPERT)
     var appTheme by configurationStore.int(Key.APP_THEME)
+    // 缺键表示沿用旧界面。新安装在创建安装标记时显式启用新版。
+    var streetUi by configurationStore.boolean(Key.STREET_UI)
+    var streetTheme by configurationStore.int(Key.STREET_THEME)
+    var streetCat by configurationStore.boolean(Key.STREET_CAT) { true }
     var nightTheme by configurationStore.stringToInt(Key.NIGHT_THEME)
     var pureBlack by configurationStore.boolean(Key.PURE_BLACK)
     var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }

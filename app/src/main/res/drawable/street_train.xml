@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="?attr/streetSun"
+        android:fillAlpha=".85"
+        android:pathData="M95 24a17 17 0 1 0 34 0a17 17 0 1 0 -34 0Z" />
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:fillAlpha=".1"
+        android:pathData="M5 53Q24 42 32 43q17-16 29-7l20-8 22 15 42-13 23-9v32" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8 49.4h160M23 53h145M27 51l-2 2m8-2-2 2m66-2-2 2m12-2-2 2m13-2-2 2m19-2-2 2" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M33 49V13h2v36M26.5 19h16M31 16v3m7-3v3m95 30V5h2.3v44m-10-36h18m-14-3v3m11-3v3M29 26l10-7m88 1 10-7" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth=".85"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M0 15q24 6 34 3 38 5 96-5 17-1 38-9M14 9q37 17 116-1 24-3 38-6" />
+    <path
+        android:fillColor="?attr/streetSkyEnd"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M48 44.1V29q0-5.5 7-5.5h53q7 0 7 6v14.6q0 2.6-3 2.6H51q-3 0-3-2.6Z" />
+    <path
+        android:fillColor="?attr/streetTrain"
+        android:pathData="M48.7 38.5h65v6.8h-65z" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M49 37.7h65m-20-14v22m-38.5 0V28h8v17.7m20 0V28h7v17.7M76 23l-7-4 7-4 7 4-7 4m-6-8h12M62 21H51" />
+    <path
+        android:fillColor="?attr/streetLight"
+        android:fillAlpha=".82"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M67 28h5.5v6.5H67zm9 0h5v6.5h-5zm21-.2h6.5v7.5H97zm9 0h6.2v7.5H106z" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M58 30.2V34m3-4v4m25-4v4m2.5-4v4m11.5-9h9" />
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M57.4 47.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0Z" />
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M85.4 47.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0Z" />
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M105.4 47.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth=".9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M97.35 41.6a1.65 1.65 0 1 0 3.3 0a1.65 1.65 0 1 0 -3.3 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth=".9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M109.35 41.6a1.65 1.65 0 1 0 3.3 0a1.65 1.65 0 1 0 -3.3 0Z" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.35"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M137 48V35l13-9 17 .5M149 26l10 9v13m-22-13h30m-27 6h5m3.5 0h4M5 44l10-7h13l4 6m-17-6 7 7v5m-16-5h25M13 29l6-1m-3-6 5 2 4-4" />
+</vector>

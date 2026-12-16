@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.database
 
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import java.io.File
 import java.util.UUID
 
@@ -19,6 +20,8 @@ object InstallMarker {
     fun ensure() {
         val marker = marker
         if (marker.exists()) return
+        // 首装且配置库为空才默认使用晴日街角。换机恢复、旧版升级和显式选过的界面保持原样。
+        if (!PublicDatabase.kvPairDao.hasEntries()) DataStore.streetUi = true
         DataStore.resetClashApiSecret()
         // Android 9–11 换机只迁 configuration.db（sager_net.db 有节点凭证，见
         // xml-v28/backup_descriptor.xml；云备份已不含任何数据）：恢复后

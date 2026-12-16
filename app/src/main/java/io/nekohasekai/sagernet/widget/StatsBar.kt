@@ -2,8 +2,12 @@ package io.nekohasekai.sagernet.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import androidx.core.view.isVisible
 import android.util.AttributeSet
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.TooltipCompat
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -14,6 +18,8 @@ import com.google.android.material.card.MaterialCardView
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.ui.MainActivity
 import kotlinx.coroutines.CancellationException
@@ -26,7 +32,7 @@ import kotlinx.coroutines.withContext
 /**
  * 主界面的状态卡片：悬浮在 Dock 上方，显示上下行速率与连接状态，点按测试连通性。
  *
- * 只有已连接时允许出现（[allowShow]）；已连接时列表向下滚动收起、向上滚动出现。
+ * 晴日街角始终固定在导航栏上。旧版只有已连接时允许出现（[allowShow]），随滚动收放。
  * 收起时整张卡片移到屏幕底边之下（从 Dock 后面滑出），见 [Behavior]。
  */
 class StatsBar @JvmOverloads constructor(
@@ -37,6 +43,13 @@ class StatsBar @JvmOverloads constructor(
     private val txText by lazy(LazyThreadSafetyMode.NONE) { findViewById<TextView>(R.id.tx) }
     private val rxText by lazy(LazyThreadSafetyMode.NONE) { findViewById<TextView>(R.id.rx) }
     private val behavior = Behavior { allowShow }
+    private val pinned = context.isStreet
+    private val action by lazy { findViewById<TextView>(R.id.street_action) }
+    private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
+    private val cat by lazy { findViewById<View>(R.id.street_cat) }
+    private var profileJob: Job? = null
+    private var connected = false
+    private var passed = false
 
     /**
      * 卡片收放进度：0 = 收起，1 = 展开，滑动中取卡片的实际位置。Snackbar 用它跟随卡片；列表留白独立于动画进度。
@@ -60,16 +73,37 @@ class StatsBar @JvmOverloads constructor(
         private set
 
     /** 卡片当前是否展开（已连接且没有被滚动收起） */
-    val isExpanded get() = allowShow && behavior.isScrolledUp
+    val isExpanded get() = pinned || (allowShow && behavior.isScrolledUp)
 
     init {
         // 初始收起：此时还没布局，位移由 Behavior.onLayoutChild 补上
-        behavior.slideDown(this, false)
+        if (!pinned) behavior.slideDown(this, false)
+    }
+
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        if (!pinned) return
+        // 窄屏或放大字号时单列节点名，给连接状态和测试结果留出完整一行。
+        val config = resources.configuration
+        if (config.screenWidthDp / config.fontScale < 350f) {
+            val row = profile.parent as LinearLayout
+            val column = row.parent as LinearLayout
+            row.removeView(profile)
+            (cat.parent as ViewGroup).removeView(cat)
+            val profileRow = LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(profile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(cat)
+            }
+            column.addView(profileRow, 1)
+            action.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            action.gravity = android.view.Gravity.END
+        }
     }
 
     override fun onDetachedFromWindow() {
         // 离开窗口时停止动画并落在当前状态的终点，重新挂回时不能保留半途的位置。
-        behavior.stopAnimation(this)
+        if (!pinned) behavior.stopAnimation(this)
         onClearanceChanged?.invoke(true)
         super.onDetachedFromWindow()
     }
@@ -191,8 +225,61 @@ class StatsBar @JvmOverloads constructor(
         TooltipCompat.setTooltipText(this, text)
     }
 
+    fun showProfile(name: String) {
+        if (!pinned) return
+        profileJob?.cancel()
+        profile.text = name
+    }
+
+    fun refreshProfile() {
+        if (!pinned) return
+        profileJob?.cancel()
+        profileJob = context.unwrapTo<MainActivity>().lifecycleScope.launch {
+            profile.text = onIoDispatcher {
+                val id = if (connected) DataStore.currentProfile.takeIf { it > 0 } else null
+                ProfileRepository.getProfile(id ?: DataStore.selectedProxy)?.displayName().orEmpty()
+            }
+        }
+    }
+
+    fun refreshCat() {
+        if (pinned) cat.isVisible = passed && DataStore.streetCat
+    }
+
+    private fun renderPinned(state: BaseService.State) {
+        connected = state.connected
+        testJob?.cancel()
+        passed = false
+        refreshCat()
+        isClickable = connected
+        isFocusable = connected
+        val label = when (state) {
+            BaseService.State.Connected -> R.string.street_connected
+            BaseService.State.Connecting -> R.string.connecting
+            BaseService.State.Stopping -> R.string.stopping
+            else -> R.string.not_connected
+        }
+        setStatus(context.getText(label))
+        action.isVisible = connected
+        action.setText(R.string.street_tap)
+        rxText.isVisible = connected
+        findViewById<View>(R.id.street_dot).background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(context.getColorAttr(if (connected) R.attr.streetOnline else R.attr.streetPanelDetail))
+        }
+        txText.isVisible = connected || !(state.started || state == BaseService.State.Stopping)
+        txText.setCompoundDrawablesRelativeWithIntrinsicBounds(if (connected) R.drawable.street_up else 0, 0, 0, 0)
+        if (connected) {
+            updateSpeed(0, 0)
+        } else {
+            txText.setText(R.string.street_connect_hint)
+        }
+        refreshProfile()
+    }
+
     /** [animate] 为假时（启动、重建后首次拿到服务状态）直接到位，不播滑动动画 */
     fun changeState(state: BaseService.State, animate: Boolean) {
+        if (pinned) return renderPinned(state)
         val activity = context.unwrapTo<MainActivity>()
         fun postWhenStarted(what: () -> Unit) = activity.lifecycleScope.launch(Dispatchers.Main) {
             delay(100L)
@@ -222,6 +309,13 @@ class StatsBar @JvmOverloads constructor(
 
     @SuppressLint("SetTextI18n")
     fun updateSpeed(txRate: Long, rxRate: Long) {
+        if (pinned) {
+            if (connected) {
+                txText.text = context.formatSpeed(txRate)
+                rxText.text = context.formatSpeed(rxRate)
+            }
+            return
+        }
         txText.text = "▲  ${context.formatSpeed(txRate)}"
         rxText.text = "▼  ${context.formatSpeed(rxRate)}"
     }
@@ -232,12 +326,25 @@ class StatsBar @JvmOverloads constructor(
 
     fun testConnection() {
         val activity = context.unwrapTo<MainActivity>()
-        isEnabled = false
-        setStatus(app.getText(R.string.connection_test_testing))
+        if (pinned) {
+            if (!connected || testJob?.isActive == true) return
+            passed = false
+            refreshCat()
+            action.setText(R.string.connection_test_testing)
+        } else {
+            isEnabled = false
+            setStatus(app.getText(R.string.connection_test_testing))
+        }
         testJob?.cancel()
         testJob = activity.lifecycleScope.launch {
             try {
                 val elapsed = withContext(Dispatchers.Default) { activity.urlTest() }
+                if (pinned) {
+                    action.text = context.getString(R.string.street_latency, elapsed)
+                    passed = true
+                    refreshCat()
+                    return@launch
+                }
                 isEnabled = true
                 setStatus(
                     app.getString(
@@ -254,7 +361,8 @@ class StatsBar @JvmOverloads constructor(
                 Logs.w(e.toString())
                 isEnabled = true
                 // 失败要落回失败文案：重置成「测试中」会让状态栏永久停在错误状态
-                setStatus(app.getString(R.string.connection_test_error, e.readableMessage))
+                if (pinned) action.setText(R.string.street_tap)
+                else setStatus(app.getString(R.string.connection_test_error, e.readableMessage))
 
                 activity.snackbar(
                     app.getString(

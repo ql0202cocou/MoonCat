@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="street_sea">海風藍</string>
+    <string name="street_sakura">薄櫻粉</string>
+    <string name="street_tea">若竹綠</string>
+    <string name="street_sunset">蜜柑橙</string>
+    <string name="street_moon">藤月紫</string>
+    <string name="street_amber">琥珀黃</string>
+    <string name="street_ink">墨夜黑</string>
+    <string name="street_switch">晴日街角</string>
+    <string name="street_switch_hint">啟用新版介面，關閉後恢復舊版配置和配色</string>
+    <string name="street_theme">日間配色</string>
+    <string name="street_cat">貓咪彩蛋</string>
+    <string name="street_cat_hint">在測試成功和清單空白時顯示小貓</string>
+    <string name="street_all">全部</string>
+    <string name="street_subscriptions">訂閱</string>
+    <string name="street_local">本機</string>
+    <string name="street_enabled">已啟用</string>
+    <string name="street_disabled">已停用</string>
+    <string name="street_search">搜尋設定</string>
+    <string name="street_connected">已連線</string>
+    <string name="street_tap">點按測試</string>
+    <string name="street_connect_hint">點按右側按鈕連線</string>
+    <string name="street_latency">%1$d 毫秒</string>
+    <string name="street_light">淺色</string>
+    <string name="street_dark">深色</string>
+    <string name="street_no_results">沒有符合的結果</string>
+</resources>

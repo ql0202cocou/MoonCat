@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <group android:translateX="0" android:translateY="11" android:rotation="-12" android:scaleX=".84" android:scaleY=".84">
+        <path
+            android:strokeColor="?attr/streetScenery"
+            android:strokeWidth=".9"
+            android:strokeLineCap="round"
+            android:pathData="M1 17Q16 13 26 0M11 15q5-8 13-8" />
+        <path
+            android:fillColor="?attr/streetRidge"
+            android:pathData="M8 14Q2 5 4 1q7 6 4 13Zm4-2q1-10 7-11-1 6-7 11Zm2-1q13-5 18-1-10 3-18 1Zm-7 5q6-1 13 5-10-1-13-5Z" />
+    </group>
+    <group android:translateX="168" android:translateY="4" android:scaleX="-.72" android:scaleY=".72">
+        <path
+            android:strokeColor="?attr/streetScenery"
+            android:strokeWidth=".9"
+            android:strokeLineCap="round"
+            android:pathData="M1 17Q16 13 26 0M11 15q5-8 13-8" />
+        <path
+            android:fillColor="?attr/streetRidge"
+            android:pathData="M8 14Q2 5 4 1q7 6 4 13Zm4-2q1-10 7-11-1 6-7 11Zm2-1q13-5 18-1-10 3-18 1Zm-7 5q6-1 13 5-10-1-13-5Z" />
+    </group>
+</vector>

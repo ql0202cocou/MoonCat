@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="?attr/streetSun"
+        android:fillAlpha=".84"
+        android:pathData="M64.7 27a17.3 17.3 0 1 0 34.6 0a17.3 17.3 0 1 0 -34.6 0Z" />
+    <path
+        android:fillColor="?attr/streetRidge"
+        android:fillAlpha=".6"
+        android:pathData="M0 55q19-15 56-11 53 3 112-14v25Z" />
+    <path
+        android:fillColor="?attr/streetRoof"
+        android:pathData="M52 28h12l6 6H59Z" />
+    <path
+        android:fillColor="?attr/streetScenery"
+        android:fillAlpha=".12"
+        android:pathData="M0 55Q21 36 54 43q11-6 28-5 10-8 28-4 17-10 32-6 13-5 26-10v37" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M1 54q25-14 50-8 44 0 73-10t44-4M38 53q44-10 74-6t55-7M89 52q54 0 70-15" />
+    <path
+        android:fillColor="?attr/streetSkyEnd"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M109 40l2-18 1.8.2.5 17.7M111 16l-3-7-18-6 15 9zm5 1 8-4 6-12-11 10zm-3 4 6 5 8 11-11-9z" />
+    <path
+        android:fillColor="?attr/streetSkyEnd"
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M110.3 18a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0 -5.4 0Z" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44 43v-9l8-6 12 .2 6 6.3v8m-18-14.3 7 6v9M44 34h25m-21 4h6m9 0h3m8 4v-6m-2 0q1-10 3-9 3 3 2 9ZM34 43v-7m-2 0q2-15 5-11 3 6 2 11zM135 35v-8m-3 0q2-13 5-10 4 6 2 10zM146 32v-5m-2 0q1-12 4-10 4 6 2 10z" />
+    <path
+        android:strokeColor="?attr/streetScenery"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeAlpha=".8"
+        android:pathData="M30 18h21m-10-4h17m-8-5 5 3 5-6m12 9 4 2 4-4M6 48l7-1m7 3h14" />
+</vector>

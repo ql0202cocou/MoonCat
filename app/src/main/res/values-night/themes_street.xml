@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 M3Palette.kt 和 StreetPalette.kt 生成，勿手改 -->
+<resources>
+    <style name="Theme.SagerNet.StreetSea" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.StreetSakura" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.StreetTea" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.StreetSunset" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.StreetMoon" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.StreetAmber" parent="Theme.SagerNet.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetSea" parent="Theme.SagerNet.Dialog.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetSakura" parent="Theme.SagerNet.Dialog.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetTea" parent="Theme.SagerNet.Dialog.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetSunset" parent="Theme.SagerNet.Dialog.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetMoon" parent="Theme.SagerNet.Dialog.StreetInk" />
+    <style name="Theme.SagerNet.Dialog.StreetAmber" parent="Theme.SagerNet.Dialog.StreetInk" />
+</resources>

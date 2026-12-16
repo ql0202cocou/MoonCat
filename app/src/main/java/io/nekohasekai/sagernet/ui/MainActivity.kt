@@ -18,6 +18,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.activity.viewModels
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceDataStore
@@ -52,6 +54,7 @@ import io.nekohasekai.sagernet.widget.MainContentHostOwner
 import io.nekohasekai.sagernet.widget.safeDrawingTypes
 import io.nekohasekai.sagernet.widget.systemBarMargins
 import io.nekohasekai.sagernet.bg.ServiceRegistry
+import io.nekohasekai.sagernet.utils.isStreet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -92,10 +95,16 @@ class MainActivity : ThemedActivity(),
         if (!isSamePage(currentFragment(), next)) displayFragment(next)
     }
 
+    // 建界面时固定布局版本，后台设置监听只读这个值，不在写入线程访问主题或视图。
+    private val streetLayout by lazy { isStreet }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        binding = LayoutMainBinding.inflate(layoutInflater)
+        binding = if (streetLayout) {
+            val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+            LayoutMainBinding.bind(layoutInflater.inflate(R.layout.layout_main_street, content, false))
+        } else LayoutMainBinding.inflate(layoutInflater)
         binding.fab.initProgress(binding.fabProgress)
         binding.dock.onItemSelected = { id ->
             // 已在该页时不重建页面；二级页面（含设置的分类页）上点「设置」回到设置一级页
@@ -106,10 +115,18 @@ class MainActivity : ThemedActivity(),
         // Dock、连接按钮、状态卡片悬浮在导航栏上方，横屏时也避开侧边的导航栏与刘海。插入区在
         // 外层 coordinator 上统一取：它先于所有子视图收到，API 30 以下某个页面（仪表板的 WebView
         // 容器）把插入区清零后，排在后面的兄弟视图就只能收到清零后的值
-        val floatingMargins = listOf(binding.dock, binding.fab, binding.stats).map { it.systemBarMargins() }
+        val footer = binding.root.findViewById<View>(R.id.street_footer)
+        binding.root.findViewById<View>(R.id.street_panel_container)?.setBackgroundColor(getColor(R.color.profile_list_background))
+        val floatingMargins = if (footer == null) {
+            listOf(binding.dock, binding.fab, binding.stats).map { it.systemBarMargins() }
+        } else emptyList()
         ViewCompat.setOnApplyWindowInsetsListener(binding.coordinator) { _, insets ->
             val safeDrawing = insets.getInsets(safeDrawingTypes)
             for (apply in floatingMargins) apply(safeDrawing)
+            if (footer != null) {
+                footer.setPadding(safeDrawing.left, 0, safeDrawing.right, safeDrawing.bottom)
+                footer.isVisible = !insets.isVisible(WindowInsetsCompat.Type.ime())
+            }
             insets
         }
         // 卡片到位后才更新列表目标留白；宿主会冻结滚动中的列表，并安全回收接近底部的留白。
@@ -242,6 +259,7 @@ class MainActivity : ThemedActivity(),
      */
     fun bottomControlsClearance(): Int {
         val stats = binding.stats
+        if (streetLayout) return resources.getDimensionPixelSize(R.dimen.nav_dock_height) + stats.height + 2 * statsBarGap
         return navDockClearance + if (stats.isExpanded) stats.height + statsBarGap else 0
     }
 
@@ -423,7 +441,7 @@ class MainActivity : ThemedActivity(),
     // 卡片顶边高过 Dock 顶边时锚卡片，否则锚 Dock：卡片从 Dock 后面进出屏幕，那一段不能带着 Snackbar 盖住 Dock。
     // Snackbar 按锚点在屏幕上的实际位置（含滑动中的平移）算底部间距，所以锚卡片时会跟着卡片的位置走
     private fun snackbarAnchor(): View =
-        if (binding.stats.risesAbove(binding.dock)) binding.stats else binding.dock
+        if (streetLayout || binding.stats.risesAbove(binding.dock)) binding.stats else binding.dock
 
     // 状态卡片逐帧变化时调用：换到当前该锚的控件，并请求一次布局。卡片滑动只改平移、不触发布局，
     // Snackbar 的锚点监听要等下一次全局布局才按当前位置重算底部间距
@@ -436,6 +454,7 @@ class MainActivity : ThemedActivity(),
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
         changeState(state, msg, true)
+        if (state.connected && !profileName.isNullOrBlank()) binding.stats.showProfile(profileName)
     }
 
     val connection = SagerConnection(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND, true)
@@ -479,6 +498,10 @@ class MainActivity : ThemedActivity(),
     // 切到页面作用域的主线程（已在主线程时立即执行），页面销毁后协程随之取消，不会碰已销毁的 Activity
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
         val action: () -> Unit = when (key) {
+            Key.PROFILE_ID -> {
+                if (!streetLayout) return
+                { binding.stats.refreshProfile() }
+            }
             Key.SERVICE_MODE -> ::onBinderDied
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {
                 {
@@ -503,6 +526,7 @@ class MainActivity : ThemedActivity(),
     override fun onStart() {
         connection.updateConnectionId(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND)
         super.onStart()
+        binding.stats.refreshProfile()
         val before = selectedWhenStopped ?: return
         selectedWhenStopped = null
         // 读库与重读两行都在 IO 线程

@@ -23,4 +23,6 @@
 
     <!-- padForSystemBars 挂在视图上的重算函数（按最近一次的插入区重新算内边距），见 reapplySystemBarPadding -->
     <item name="system_bar_padding" type="id" />
+    <item name="street_search_input" type="id" />
+    <item name="street_no_results" type="id" />
 </resources>

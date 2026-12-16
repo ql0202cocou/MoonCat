@@ -92,7 +92,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
         binding.resetSettings.setOnClickListener {
             requireContext().confirm(R.string.reset_settings_message) {
+                val street = DataStore.streetUi
                 DataStore.configurationStore.reset()
+                DataStore.streetUi = street
                 triggerFullRestart(requireContext())
             }
         }

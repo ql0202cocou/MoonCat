@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.isVisible
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.viewModels
 
@@ -20,6 +22,12 @@ import io.nekohasekai.sagernet.databinding.LayoutRouteBinding
 import io.nekohasekai.sagernet.databinding.LayoutRouteItemBinding
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.hostMainScrollable
+import io.nekohasekai.sagernet.widget.StreetFilters
+import io.nekohasekai.sagernet.widget.streetList
+import io.nekohasekai.sagernet.widget.streetAction
+import io.nekohasekai.sagernet.widget.streetCard
+import io.nekohasekai.sagernet.widget.streetEmpty
+import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.widget.UndoSnackbarManager
 import io.nekohasekai.sagernet.widget.syncDifferConfig
 
@@ -36,6 +44,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
     // 列表数据、出站节点名与仓库监听在 ViewModel 里：旋转后不重读库，滚动位置随之恢复
     val routeModel: RouteViewModel by viewModels()
+    private var filters: StreetFilters? = null
+    private var filter = 0
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("streetFilter", filter)
+    }
 
     // 适配器和撤销管理器每次建视图都重建，onDestroy 还要据此判断是否建过，所以保留 lateinit
     lateinit var ruleAdapter: RuleAdapter
@@ -57,7 +72,14 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
     private fun updateEmptyState() {
         val holder = _binding?.routeListEmpty ?: return
-        holder.setPlaceholderVisible(listLoaded && ::ruleAdapter.isInitialized && ruleAdapter.itemCount == 0)
+        val empty = listLoaded && ::ruleAdapter.isInitialized && ruleAdapter.itemCount == 0
+        if (empty && filters != null) {
+            holder.findViewById<TextView>(R.id.empty_title).setText(
+                if (filter == 0) R.string.route_list_empty else R.string.street_no_results
+            )
+            holder.findViewById<View>(R.id.empty_hint).isVisible = filter == 0
+        }
+        holder.setPlaceholderVisible(empty)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -68,6 +90,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         toolbar.setTitle(R.string.menu_route)
         toolbar.inflateMenu(R.menu.add_route_menu)
         toolbar.setOnMenuItemClickListener(this)
+        if (requireContext().isStreet) {
+            filter = savedInstanceState?.getInt("streetFilter") ?: 0
+            filters = StreetFilters(toolbar, R.drawable.street_coast, R.string.street_enabled,
+                R.string.street_disabled, filter) {
+                filter = it
+                ruleAdapter.refresh()
+                ruleListView.scrollToPosition(0)
+            }
+            ruleListView.streetList()
+            binding.routeListEmpty.streetEmpty()
+        }
 
         hostMainScrollable(ruleListView, appBar = binding.appbar.root)
         ruleListView.layoutManager = FixedLinearLayoutManager(ruleListView)
@@ -91,8 +124,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 val index = viewHolder.bindingAdapterPosition
                 // 滑出动画期间这一行可能已被别处的刷新移除，此时没有位置可删
                 if (index == RecyclerView.NO_POSITION) return
-                ruleAdapter.remove(index)
-                undoManager.remove(index to (viewHolder as RuleAdapter.RuleHolder).rule)
+                val source = ruleAdapter.sourceIndex(index)
+                if (source < 0) return
+                ruleAdapter.remove(source)
+                undoManager.remove(source to (viewHolder as RuleAdapter.RuleHolder).rule)
             }
 
             override fun onMove(
@@ -118,6 +153,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             ruleAdapter.discardPendingMoves()
             routeModel.detach(ruleAdapter)
         }
+        filters = null
         _binding = null
         super.onDestroyView()
     }
@@ -210,7 +246,16 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
         // 把工作副本提交给 DiffUtil；只在主线程调用
         private fun submit() {
-            submitList(ruleList.map(::rowOf))
+            filters?.counts(ruleList.size, ruleList.count { it.enabled })
+            val shown = if (filter == 0) ruleList else ruleList.filter { it.enabled == (filter == 1) }
+            submitList(shown.map(::rowOf))
+            if (model.loaded && filters != null) onListChanged()
+        }
+
+        fun sourceIndex(index: Int): Int {
+            if (filter == 0) return index
+            val id = currentList.getOrNull(index)?.id ?: return -1
+            return ruleList.indexOfFirst { it.id == id }
         }
 
 
@@ -242,7 +287,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
         private val updated = HashSet<RuleEntity>()
         fun move(from: Int, to: Int): Boolean {
-            val moved = moveUserOrder(from, to, RuleEntity::userOrder, ruleList::get) { i, rule ->
+            val moved = moveUserOrder(sourceIndex(from), sourceIndex(to), RuleEntity::userOrder, ruleList::get) { i, rule ->
                 ruleList[i] = rule
                 updated.add(rule)
             }
@@ -306,9 +351,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             val shareLayout = binding.share
             val enableSwitch = binding.enable
 
+            init {
+                if (filters != null) editButton.streetAction(R.drawable.street_edit)
+            }
+
             fun bind(row: RuleRow) {
                 val ruleEntity = row.rule
                 rule = ruleEntity
+                if (filters != null) {
+                    itemView.streetCard(false)
+                    profileName.alpha = if (row.enabled) 1f else .67f
+                }
                 profileName.text = row.name
                 profileType.text = row.summary
                 routeOutbound.text = row.outbound

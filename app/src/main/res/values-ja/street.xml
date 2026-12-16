@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="street_sea">海風ブルー</string>
+    <string name="street_sakura">桜色</string>
+    <string name="street_tea">若竹色</string>
+    <string name="street_sunset">蜜柑色</string>
+    <string name="street_moon">藤紫</string>
+    <string name="street_amber">琥珀色</string>
+    <string name="street_ink">墨黒</string>
+    <string name="street_switch">晴れの街角</string>
+    <string name="street_switch_hint">新しい画面を使います。オフにすると従来の画面と配色に戻ります。</string>
+    <string name="street_theme">昼の配色</string>
+    <string name="street_cat">猫のイラスト</string>
+    <string name="street_cat_hint">テスト成功時やリストが空の時に猫を表示</string>
+    <string name="street_all">すべて</string>
+    <string name="street_subscriptions">購読</string>
+    <string name="street_local">ローカル</string>
+    <string name="street_enabled">有効</string>
+    <string name="street_disabled">無効</string>
+    <string name="street_search">設定を検索</string>
+    <string name="street_connected">接続済み</string>
+    <string name="street_tap">タップでテスト</string>
+    <string name="street_connect_hint">電源ボタンで接続</string>
+    <string name="street_latency">%1$d ms</string>
+    <string name="street_light">ライト</string>
+    <string name="street_dark">ダーク</string>
+    <string name="street_no_results">一致する項目はありません</string>
+</resources>

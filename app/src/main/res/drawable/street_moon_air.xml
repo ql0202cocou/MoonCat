@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp"
+    android:height="55dp"
+    android:viewportWidth="168"
+    android:viewportHeight="55">
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:fillAlpha=".07"
+        android:pathData="M86 20a20 20 0 1 0 40 0a20 20 0 1 0 -40 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M112 4a16 16 0 1 0 9 24A15.5 15.5 0 0 1 112 4Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M80 4q.5 4 4 4-3 .3-4 4-1-3.7-4-4 3.2-.5 4-4ZM50 21l.8 2.3 2.2.7-2.2.8L50 27l-.8-2.2L47 24l2.2-.7ZM128 4l1 3 3 .7-3 1-1 3-1-3-3-1 3-.7Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M31 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M21.8 29a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M61 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M41.2 6a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M120.8 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M14.1 15a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M161.1 15a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z" />
+    <path
+        android:fillColor="?attr/streetOrb"
+        android:pathData="M136.8 24a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z" />
+    <path
+        android:strokeColor="?attr/streetOrb"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M69 1 50 11" />
+</vector>

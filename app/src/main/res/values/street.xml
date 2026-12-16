@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="street_sea">Sea breeze</string>
+    <string name="street_sakura">Sakura</string>
+    <string name="street_tea">Young bamboo</string>
+    <string name="street_sunset">Mandarin</string>
+    <string name="street_moon">Wisteria</string>
+    <string name="street_amber">Amber sun</string>
+    <string name="street_ink">Charcoal</string>
+    <string name="street_switch">Sunny Street</string>
+    <string name="street_switch_hint">Use the new interface. Turn off to return to the classic layout.</string>
+    <string name="street_theme">Daytime theme</string>
+    <string name="street_cat">Cat illustrations</string>
+    <string name="street_cat_hint">Show a cat after a successful test and on empty lists</string>
+    <string name="street_all">All</string>
+    <string name="street_subscriptions">Feeds</string>
+    <string name="street_local">Local</string>
+    <string name="street_enabled">On</string>
+    <string name="street_disabled">Off</string>
+    <string name="street_search">Search settings</string>
+    <string name="street_connected">Connected</string>
+    <string name="street_tap">Tap to test</string>
+    <string name="street_connect_hint">Use the power button to connect</string>
+    <string name="street_latency">%1$d ms</string>
+    <string name="street_light">Light</string>
+    <string name="street_dark">Dark</string>
+    <string name="street_no_results">No matches</string>
+</resources>
