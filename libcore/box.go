@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"libcore/boxapi"
 	"libcore/device"
 	"log"
 	"net/http"
@@ -12,19 +13,13 @@ import (
 
 	"github.com/matsuridayo/libneko/speedtest"
 	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/boxapi"
 	"github.com/sagernet/sing-box/protocol/group"
 
 	box "github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/pause"
 )
-
-func init() {
-	dialer.DoNotSelectInterface = true
-}
 
 var mainInstanceAccess sync.Mutex
 var mainInstance *BoxInstance

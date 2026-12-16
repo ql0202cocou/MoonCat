@@ -1,3 +1,6 @@
+// Package boxapi 是应用用的流量统计与经 box 拨号的 HTTP 客户端，来自 MatsuriDayo/sing-box 的 boxapi
+// （GPL-3.0；统计部分对照上游 experimental/v2rayapi/stats.go，不带 gRPC）。只用 sing-box 的公开接口，
+// 所以放在 libcore，不放进 vendored 树。升级 sing-box 时对照 adapter.ConnectionTracker 的变化
 package boxapi
 
 import (

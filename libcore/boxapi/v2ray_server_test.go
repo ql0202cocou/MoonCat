@@ -1,4 +1,3 @@
-// 本仓库新增的测试（boxapi 是 neko 补丁新增的包，见 libcore/sing-box/NEKO.md）
 package boxapi
 
 import (

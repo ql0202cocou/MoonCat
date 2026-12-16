@@ -102,6 +102,9 @@ func (w *boxPlatformInterfaceWrapper) CreateDefaultInterfaceMonitor(l logger.Log
 	return &interfaceMonitorStub{}
 }
 
+// 必须保持 false：返回 true 时 sing-box 会给拨号器设 network_strategy、自己挑网卡绑定，与 Android VPN 的 protect
+// 语义冲突。为 false 时配置里写了 network_strategy 也不生效（common/dialer/default.go 的 NewDefault），
+// 由 TestBoxInstanceNeverSelectsInterface 钉住
 func (w *boxPlatformInterfaceWrapper) UsePlatformNetworkInterfaces() bool {
 	return false
 }

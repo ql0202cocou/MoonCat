@@ -27,8 +27,6 @@ import (
 	"github.com/database64128/tfo-go/v2"
 )
 
-var DoNotSelectInterface = false
-
 var (
 	_ ParallelNetworkDialer = (*DefaultDialer)(nil)
 	_ UDPListener           = (*DefaultDialer)(nil)
@@ -295,7 +293,7 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
 	} else if address.IsDomain() {
 		return nil, E.New("domain not resolved")
 	}
-	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		if d.netns == "" && address.Addr.Zone() == "" && isLinkScoped(address.Addr) {
 			if d.bindInterface != "" {
 				address.Addr = address.Addr.WithZone(d.bindInterface)
@@ -338,10 +336,7 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 	if len(destinationAddresses) == 0 {
 		destinationAddresses = []netip.Addr{destination.Addr}
 	}
-	// DoNotSelectInterface 时接口选择与 Android VPN protect 语义冲突
-	// （libcore 的 init 置 true，见 DialContext 的同名分支）：即使调用方
-	// 显式传入非 nil strategy（路由规则的 network_strategy）也必须忽略，兜底走普通拨号
-	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		strategy = nil
 	} else if strategy == nil {
 		strategy = d.networkStrategy
@@ -388,7 +383,7 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 }
 
 func (d *DefaultDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
-	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		packetConn, err := listener.ListenNetworkNamespace[net.PacketConn](ctx, d.netns, func() (net.PacketConn, error) {
 			listenConfig := d.udpListener
 			if d.autoDetectBindFunc != nil {
@@ -414,9 +409,7 @@ func (d *DefaultDialer) ListenPacket(ctx context.Context, destination M.Socksadd
 }
 
 func (d *DefaultDialer) ICMPControl() control.Func {
-	// neko：同 DialContext，DoNotSelectInterface 时不按 networkStrategy 绑接口（v1.14.4 起设了 networkStrategy 时
-	// ICMP 也会绑，与 Android VPN protect 语义冲突）。libcore 的 UsePlatformNetworkInterfaces 为 false，从不设它，这里是兜底
-	if DoNotSelectInterface || d.networkStrategy == nil || d.defaultNetworkStrategy && len(d.networkType) == 0 {
+	if d.networkStrategy == nil || d.defaultNetworkStrategy && len(d.networkType) == 0 {
 		return d.dialer4.Control
 	}
 	interfaceControl := d.serialInterfaceControl(*d.networkStrategy)
@@ -446,9 +439,7 @@ func (d *DefaultDialer) ListenSerialNetworkPacket(ctx context.Context, destinati
 }
 
 func (d *DefaultDialer) listenSerialInterfacePacket(ctx context.Context, destination M.Socksaddr, strategy *C.NetworkStrategy) (net.PacketConn, error) {
-	// 同 DialParallelNetwork：DoNotSelectInterface 时忽略显式传入的
-	// strategy，兜底走普通 ListenPacket
-	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		strategy = nil
 	} else if strategy == nil {
 		strategy = d.networkStrategy
