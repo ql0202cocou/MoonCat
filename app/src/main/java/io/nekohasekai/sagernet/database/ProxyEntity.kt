@@ -20,6 +20,7 @@ import io.nekohasekai.sagernet.fmt.tuic.TuicBean
 import io.nekohasekai.sagernet.fmt.v2ray.*
 import io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean
 import io.nekohasekai.sagernet.ktx.app
+import kotlinx.coroutines.flow.Flow
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.proxy.neko.*
@@ -294,6 +295,9 @@ data class ProxyEntity(
 
         @Query("SELECT * FROM proxy_entities WHERE id = :proxyId")
         fun getById(proxyId: Long): ProxyEntity?
+
+        @Query("SELECT * FROM proxy_entities WHERE id = :proxyId")
+        fun observeById(proxyId: Long): Flow<ProxyEntity?>
 
         @Query("SELECT EXISTS(SELECT 1 FROM proxy_entities WHERE id = :proxyId)")
         fun exists(proxyId: Long): Boolean

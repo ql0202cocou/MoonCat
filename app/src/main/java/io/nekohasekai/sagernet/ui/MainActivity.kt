@@ -21,7 +21,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceScreen
@@ -174,6 +176,11 @@ class MainActivity : ThemedActivity(),
         binding.stats.setOnClickListener { if (ServiceRegistry.state.connected) binding.stats.testConnection() }
 
         setContentView(binding.root)
+        if (streetLayout) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                binding.stats.observeSelectedProfile()
+            }
+        }
         changeState(BaseService.State.Idle)
         connection.connect(this, this)
         DataStore.configurationStore.registerChangeListener(this)
@@ -505,6 +512,10 @@ class MainActivity : ThemedActivity(),
             Key.PROFILE_ID -> {
                 if (!streetLayout) return
                 { binding.stats.refreshProfile() }
+            }
+            Key.PROFILE_GROUP -> {
+                if (!streetLayout) return
+                { (currentFragment() as? GroupFragment)?.refreshSelection() }
             }
             Key.SERVICE_MODE -> ::onBinderDied
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {

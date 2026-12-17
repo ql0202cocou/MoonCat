@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.uitest
 
 import android.graphics.Color
+import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -21,7 +22,9 @@ import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.aidl.ISagerNetService
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.InstallMarker
+import io.nekohasekai.sagernet.database.ProfileRepository
 import io.nekohasekai.sagernet.ui.ConfigurationFragment
 import io.nekohasekai.sagernet.ui.GroupFragment
 import io.nekohasekai.sagernet.ui.MainActivity
@@ -32,12 +35,14 @@ import io.nekohasekai.sagernet.ui.ToolbarFragment
 import io.nekohasekai.sagernet.utils.Theme
 import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.utils.streetPalette
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -296,6 +301,69 @@ class StreetUiTest : UiTestBase() {
         assertEquals(b, DataStore.currentProfile)
         assertEquals(main.getString(R.string.street_tap), main.findViewById<TextView>(R.id.street_action).text)
         assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+    }
+
+    private fun renameProfile(id: Long, name: String) {
+        ui.viaWorker {
+            runBlocking {
+                val row = ProfileRepository.getProfile(id)!!
+                row.requireBean().name = name
+                assertTrue(ProfileRepository.updateProfile(row))
+                GroupRepository.postReload(row.groupId)
+            }
+        }
+    }
+
+    @Test fun disconnectedCardFollowsOnlyTheSelectedProfileAcrossPages() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val (a, b) = UiFixtures.profileIds(DataStore.selectedGroup)
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        main.page(R.id.nav_settings)
+        renameProfile(a, "First")
+        assertEquals("First", name.text.toString())
+        DataStore.selectedProxy = b
+        UiSettle.settle()
+        renameProfile(a, "Old selection")
+        assertEquals("Singapore 02 SS", name.text.toString())
+        renameProfile(b, "Second")
+        assertEquals("Second", name.text.toString())
+    }
+
+    @Test fun disconnectedCardResumesWithTheLatestNameAfterReturningToForeground() {
+        DataStore.streetUi = true
+        val controller = ui.launchMain()
+        val name = controller.get().findViewById<TextView>(R.id.street_profile)
+        val id = DataStore.selectedProxy
+        controller.pause().stop()
+        UiSettle.settle()
+        renameProfile(id, "While away")
+        assertEquals("Tokyo 01 VMess", name.text.toString())
+        controller.start().resume()
+        UiSettle.settle()
+        assertEquals("While away", name.text.toString())
+        renameProfile(id, "Visible again")
+        assertEquals("Visible again", name.text.toString())
+    }
+
+    @Test fun renameWhileConnectedKeepsRunningNameAndLatencyUntilDisconnect() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest() = 86
+        }
+        main.stateChanged(BaseService.State.Connected, "Running", null)
+        UiSettle.settle()
+        main.tap(main.binding.stats)
+        renameProfile(DataStore.selectedProxy, "New name")
+        assertEquals("Running", name.text.toString())
+        assertEquals("86 ms", main.findViewById<TextView>(R.id.street_action).text.toString())
+        assertTrue(main.findViewById<View>(R.id.street_cat).isShown)
+        main.stateChanged(BaseService.State.Stopped, null, null)
+        UiSettle.settle()
+        assertEquals("New name", name.text.toString())
+        main.connection.service = null
     }
 
     @Test fun pinnedCardKeepsLastRowReachableAndFollowsProfileSelection() {
@@ -563,6 +631,34 @@ class StreetUiTest : UiTestBase() {
         }
     }
 
+    @Test fun settingsSearchOmitsMeteredOnApi24() = checkMeteredSearch(24, false)
+
+    @Test fun settingsSearchOmitsMeteredOnApi27() = checkMeteredSearch(27, false)
+
+    @Test fun settingsSearchIncludesMeteredOnApi28() = checkMeteredSearch(28, true)
+
+    private fun checkMeteredSearch(sdk: Int, visible: Boolean) {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        // 沿用仓库固定的 SDK 35 运行时，只在加载和搜索偏好时模拟系统版本判断。
+        val original = Build.VERSION.SDK_INT
+        try {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+            main.page(R.id.nav_settings)
+            val field = main.findViewById<EditText>(R.id.street_search_input)
+            field.setText(main.getString(R.string.metered))
+            UiSettle.settle()
+            val hub = main.settingsList()
+            assertEquals(if (visible) 1 else 0, hub.listView.adapter!!.itemCount)
+            assertEquals(visible, hub.findPreference<Preference>(SettingsPreferenceFragment.KEY_SERVICE)!!.isVisible)
+            main.displayFragment(SettingsFragment.section(SettingsPreferenceFragment.KEY_SERVICE))
+            UiSettle.settle()
+            assertEquals(visible, main.settingsList().findPreference<Preference>(Key.METERED_NETWORK)?.isVisible == true)
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", original)
+        }
+    }
+
     @Test fun settingsSearchMatchesOnlyVisibleInterfacePreferences() {
         DataStore.streetUi = true
         val main = ui.launchMain().get()
@@ -579,6 +675,71 @@ class StreetUiTest : UiTestBase() {
         UiSettle.settle()
         assertTrue(main.settingsList().findPreference<Preference>(Key.STREET_THEME)!!.isVisible)
         assertFalse(main.settingsList().findPreference<Preference>(Key.PURE_BLACK)!!.isVisible)
+    }
+
+    private fun GroupFragment.assertGroupMarks() {
+        val holders = groupListView.holders<GroupFragment.GroupHolder>()
+        assertEquals(groupAdapter.itemCount, holders.size)
+        for (holder in holders) {
+            val selected = holder.proxyGroup.id == DataStore.selectedGroup
+            assertEquals(selected, holder.itemView.isSelected)
+            assertEquals(selected, holder.groupName.compoundDrawablesRelative[2] != null)
+        }
+    }
+
+    @Test fun deletingSelectedGroupMarksFallbackWithoutLeavingPage() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.page(R.id.nav_group)
+        val groups = main.hostedFragment<GroupFragment>()
+        groups.assertGroupMarks()
+        val selected = DataStore.selectedGroup
+        ui.viaWorker { runBlocking { GroupRepository.deleteGroup(selected) } }
+        assertEquals(1, groups.groupAdapter.itemCount)
+        assertEquals(groups.groupAdapter.getItemId(0), DataStore.selectedGroup)
+        groups.assertGroupMarks()
+    }
+
+    @Test fun swipingCurrentGroupUpdatesFallbackOnlyAfterUndoWindowCloses() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.page(R.id.nav_group)
+        val groups = main.hostedFragment<GroupFragment>()
+        val (first, second) = groups.groupAdapter.groupList
+        groups.groupAdapter.remove(0)
+        groups.undoManager.remove(0 to first)
+        UiSettle.settle()
+        assertEquals(first.id, DataStore.selectedGroup)
+        groups.assertGroupMarks()
+        groups.undoManager.flush()
+        UiSettle.settle()
+        assertEquals(second.id, DataStore.selectedGroup)
+        assertEquals(1, groups.groupAdapter.itemCount)
+        groups.assertGroupMarks()
+    }
+
+    @Test fun filteredGroupMarksFollowSelectionAndRotateWithoutDuplicateNotifications() {
+        DataStore.streetUi = true
+        val controller = ui.launchMain()
+        controller.get().page(R.id.nav_group)
+        controller.rotate()
+        val main = controller.get()
+        val groups = main.hostedFragment<GroupFragment>()
+        val (first, second) = groups.groupAdapter.groupList
+        main.filter(1)
+        groups.assertGroupMarks()
+        val changes = AdapterEvents().also { groups.groupAdapter.registerAdapterDataObserver(it) }
+        ui.offMain { DataStore.selectedGroup = second.id }
+        UiSettle.settle()
+        groups.assertGroupMarks()
+        assertEquals(listOf(0), changes.changed.map { it.first })
+        main.filter(0)
+        changes.clear()
+        DataStore.selectedGroup = first.id
+        UiSettle.settle()
+        groups.assertGroupMarks()
+        assertEquals(listOf(0, 1), changes.changed.map { it.first }.sorted())
+        assertEquals(2, changes.total)
     }
 
     @Test fun doubleHeaderIsLevelAndFiltersKeepSourceIdentity() {

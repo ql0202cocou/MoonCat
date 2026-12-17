@@ -118,7 +118,10 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         DataStore.initGlobal()
         setPreferencesFromResource(R.xml.global_preferences, rootKey)
 
-        // 一级页搜索也遍历二级选项，先和界面页应用相同的可见性。
+        // 一级页搜索也遍历二级选项，先和分类页应用相同的可见性。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            findPreference<Preference>(Key.METERED_NETWORK)?.remove()
+        }
         if (rootKey == null || rootKey == KEY_INTERFACE) {
             val street = DataStore.streetUi
             findPreference<Preference>(Key.STREET_CAT)!!.isVisible = street
@@ -182,10 +185,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             true
         }
         reloadOn(Key.TUN_IMPLEMENTATION, Key.MTU, Key.ACQUIRE_WAKE_LOCK)
-        val metedNetwork = findPreference<Preference>(Key.METERED_NETWORK)!!
-        if (Build.VERSION.SDK_INT < 28) {
-            metedNetwork.remove()
-        }
     }
 
     private fun setupInterface() {

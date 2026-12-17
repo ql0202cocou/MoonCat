@@ -1,7 +1,9 @@
 package io.nekohasekai.sagernet.group
 
+import android.widget.TextView
 import androidx.core.content.FileProvider
 import io.nekohasekai.sagernet.GroupType
+import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.GroupRepository
@@ -33,7 +35,9 @@ import io.nekohasekai.sagernet.group.JsonOutboundFixtures.realm
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.ss
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
 import io.nekohasekai.sagernet.ktx.applyDefaultValues
+import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.uitest.UiTestBase
+import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +52,36 @@ class SubscriptionUpdateTest : UiTestBase() {
     fun resetFileProviderRoots() {
         // Robolectric 每例换缓存目录，FileProvider 的静态路径缓存却随沙箱复用。
         (FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+    }
+
+    @Test
+    fun streetFooterFollowsSubscriptionRenameWithoutReselecting() {
+        DataStore.streetUi = true
+        DataStore.rulesFirstCreate = true
+        val fixture = SubscriptionUpdateFixture("links", "unique", 1)
+        ui.offMain { fixture.prepare() }
+        try {
+            val id = ui.bg {
+                fixture.file.writeText(fixture.text())
+                fixture.update()
+                ProfileRepository.getProfilesByGroup(fixture.groupId).single().id
+            }
+            DataStore.selectedGroup = fixture.groupId
+            DataStore.selectedProxy = id
+            val main = ui.launch<MainActivity>().get()
+            val name = main.findViewById<TextView>(R.id.street_profile)
+            assertEquals("node-0", name.text.toString())
+            // 订阅整批写库，不发逐行 onUpdated。页面不切换，选中 ID 也不变。
+            fixture.file.writeText(fixture.text().replace("#node-0", "#renamed"))
+            val report = ui.viaWorker { runBlocking { fixture.update() } }
+            assertEquals(1, report.updated)
+            assertEquals(id, DataStore.selectedProxy)
+            assertEquals("renamed", ui.offMain { ProfileRepository.getProfile(id)!!.displayName() })
+            assertEquals("renamed", name.text.toString())
+        } finally {
+            ui.finishActivities()
+            ui.offMain { fixture.cleanup() }
+        }
     }
 
     @Test

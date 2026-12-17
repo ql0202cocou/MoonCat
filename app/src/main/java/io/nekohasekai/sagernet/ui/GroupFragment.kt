@@ -100,6 +100,21 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
     private var filters: StreetFilters? = null
     private var filter = 0
     private var currentGroup = -1L
+    private object SelectionChanged
+
+    // 分组删除后仓库会改写选中 ID。通知到达时筛选和行位置可能已变，只按当前显示列表定位新旧行。
+    internal fun refreshSelection() {
+        if (filters == null || !::groupAdapter.isInitialized) return
+        val previous = currentGroup
+        val selected = DataStore.selectedGroup
+        if (previous == selected) return
+        currentGroup = selected
+        groupAdapter.currentList.forEachIndexed { position, group ->
+            if (group.id == previous || group.id == selected) {
+                groupAdapter.notifyItemChanged(position, SelectionChanged)
+            }
+        }
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -312,11 +327,13 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         }
 
         override fun onBindViewHolder(holder: GroupHolder, position: Int, payloads: List<Any>) {
-            if (payloads.isNotEmpty() && payloads.all { it == GroupViewModel.PAYLOAD_PROGRESS }) {
-                holder.bindProgress(getItem(position))
-            } else {
+            if (payloads.isEmpty() || payloads.any { it != GroupViewModel.PAYLOAD_PROGRESS && it !== SelectionChanged }) {
                 onBindViewHolder(holder, position)
+                return
             }
+            val group = getItem(position)
+            if (GroupViewModel.PAYLOAD_PROGRESS in payloads) holder.bindProgress(group)
+            if (SelectionChanged in payloads) holder.bindSelection(group)
         }
 
         // 行被回收时取消它还在途的节点数查询
@@ -513,12 +530,17 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             }
         }
 
+        fun bindSelection(group: ProxyGroup) {
+            val selected = group.id == currentGroup
+            itemView.streetCard(selected)
+            groupName.streetCheck(selected)
+        }
+
         fun bind(group: ProxyGroup) {
             cancelPendingCount()
             boundGroup = group
             if (filters != null) {
-                itemView.streetCard(group.id == currentGroup)
-                groupName.streetCheck(group.id == currentGroup)
+                bindSelection(group)
                 itemView.setOnClickListener {
                     DataStore.selectedGroup = proxyGroup.id
                     activity.displayFragmentWithId(R.id.nav_configuration)

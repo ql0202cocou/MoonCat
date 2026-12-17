@@ -1,7 +1,13 @@
 package io.nekohasekai.sagernet.database
 
+import android.database.SQLException
 import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.fmt.AbstractBean
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.Callable
 
 // 记录用户确认的范围。确认期间新出现的失败或重复项不在本次删除之内。
@@ -18,7 +24,7 @@ class GroupDeletion internal constructor(
     }
 }
 
-// 界面层访问节点数据的入口：转发 ProfileManager 与节点 DAO，不做缓存，也不提供响应式流。
+// 界面层访问节点数据的入口：转发 ProfileManager 与节点 DAO，不做缓存。
 //
 // 线程：本类不切线程，调用方沿用各自的调度器（runOnDefaultDispatcher 等）。
 // - 非 suspend 的读取（getProfile、getProfiles、getProfilesByGroup、countProfilesByGroup）是阻塞查询，
@@ -49,6 +55,18 @@ object ProfileRepository {
 
     // 按 id 读一行，不存在返回 null；异常语义见文件头
     fun getProfile(profileId: Long): ProxyEntity? = ProfileManager.getProfile(profileId)
+
+    // 订阅在事务里批量改名，没有逐行通知。由 Room 在提交后重读选中行，测速、流量等变化不重复刷新名称。
+    internal fun observeProfileName(profileId: Long): Flow<String> {
+        if (profileId <= 0L) return flowOf("")
+        return SagerDatabase.proxyDao.observeById(profileId)
+            .map { it?.displayName().orEmpty() }
+            .distinctUntilChanged()
+            .catch { error ->
+                if (error !is SQLException) throw error
+                emit("")
+            }
+    }
 
     // 按 id 读多行，缺失的省略；异常语义见文件头
     fun getProfiles(profileIds: List<Long>): List<ProxyEntity> = ProfileManager.getProfiles(profileIds)

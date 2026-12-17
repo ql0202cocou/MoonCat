@@ -30,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -54,6 +56,7 @@ class StatsBar @JvmOverloads constructor(
     private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
     private val cat by lazy { findViewById<View>(R.id.street_cat) }
     private var profileJob: Job? = null
+    private val observedId = MutableStateFlow<Long?>(null)
     // 每次测速单独记录归属，后台在调用服务前写入，主线程刷新节点时读取。
     private var testProfile: AtomicReference<Long?>? = null
     private enum class StreetLines { NORMAL, SEPARATE_PROFILE, SINGLE }
@@ -274,15 +277,33 @@ class StatsBar @JvmOverloads constructor(
 
     private fun runningProfileId() = DataStore.currentProfile.takeIf { it > 0 } ?: DataStore.selectedProxy
 
+    // 由主界面在可见期间收集。切换节点取消旧查询，连接成功后只显示服务的运行名称。
+    internal suspend fun observeSelectedProfile() {
+        observedId.collectLatest { id ->
+            if (id == null) return@collectLatest
+            val names = onIoDispatcher { ProfileRepository.observeProfileName(id) }
+            names.collect { name ->
+                if (observedId.value == id) profile.text = name
+            }
+        }
+    }
+
     fun refreshProfile(serviceName: String? = null) {
         if (!pinned) return
         profileJob?.cancel()
-        val running = connected
+        val activity = context.unwrapTo<MainActivity>()
+        if (!connected) {
+            profileJob = activity.lifecycleScope.launch {
+                observedId.value = onIoDispatcher { DataStore.selectedProxy }
+            }
+            return
+        }
+        observedId.value = null
         val test = testProfile
         if (serviceName != null) profile.text = serviceName
-        profileJob = context.unwrapTo<MainActivity>().lifecycleScope.launch {
+        profileJob = activity.lifecycleScope.launch {
             val (id, name) = onIoDispatcher {
-                val id = if (running) runningProfileId() else DataStore.selectedProxy
+                val id = runningProfileId()
                 val name = serviceName ?: try {
                     ProfileRepository.getProfile(id)?.displayName()
                 } catch (_: IOException) {
