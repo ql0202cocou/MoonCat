@@ -303,7 +303,7 @@ func TestBoxInstanceSetV2rayStatsRace(t *testing.T) {
 	}
 	wg.Wait()
 
-	if instance.v2api == nil {
+	if instance.stats == nil {
 		t.Fatal("SetV2rayStats before Start did not install a tracker")
 	}
 	// the winner installed exactly one tracker serving both directions
@@ -320,7 +320,7 @@ func TestBoxInstanceSetV2rayStatsRace(t *testing.T) {
 func TestBoxInstanceSetV2rayStatsAfterStart(t *testing.T) {
 	instance := newStartedTestBox(t)
 	instance.SetV2rayStats("direct", "")
-	if instance.v2api != nil {
+	if instance.stats != nil {
 		t.Fatal("SetV2rayStats installed a tracker on a started instance")
 	}
 	if err := instance.Close(); err != nil {
@@ -337,7 +337,7 @@ func TestBoxInstanceStatsAfterClose(t *testing.T) {
 	}
 
 	instance.SetV2rayStats("direct", "")
-	if instance.v2api != nil {
+	if instance.stats != nil {
 		t.Fatal("SetV2rayStats installed a tracker on a closed instance")
 	}
 	if got := instance.QueryStats("direct", "uplink"); got != 0 {

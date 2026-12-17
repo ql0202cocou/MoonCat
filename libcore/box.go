@@ -69,7 +69,7 @@ type BoxInstance struct {
 	cancel context.CancelFunc
 	state  int
 
-	v2api *boxapi.SbV2rayServer
+	stats *boxapi.SbStatsService
 	// 登记给路由的流量统计 tracker；运行时只经路由调用，留在实例上供测试直接驱动
 	statsTracker adapter.ConnectionTracker
 	selector     *group.Selector
@@ -249,20 +249,17 @@ func (b *BoxInstance) SetV2rayStats(outbounds string, ignoredInbounds string) {
 		log.Println("SetV2rayStats after Start ignored")
 		return
 	}
-	if b.v2api != nil {
+	if b.stats != nil {
 		log.Println("duplicate call of SetV2rayStats")
 		return
 	}
-	b.v2api = boxapi.NewSbV2rayServer(option.V2RayStatsServiceOptions{
+	// Enabled 为 true 时 NewSbStatsService 不会返回 nil
+	b.stats = boxapi.NewSbStatsService(option.V2RayStatsServiceOptions{
 		Enabled:   true,
 		Outbounds: strings.Split(outbounds, "\n"),
 	})
-	// StatsService 在服务未启用时返回 nil；AppendTracker 不拒绝 nil，
-	// 装进去后第一条路由的连接就会 panic
-	if tracker := b.v2api.StatsService(); tracker != nil {
-		b.statsTracker = newTrafficTracker(tracker, strings.Split(ignoredInbounds, "\n"))
-		b.Box.Router().AppendTracker(b.statsTracker)
-	}
+	b.statsTracker = newTrafficTracker(b.stats, strings.Split(ignoredInbounds, "\n"))
+	b.Box.Router().AppendTracker(b.statsTracker)
 }
 
 func (b *BoxInstance) QueryStats(tag, direct string) int64 {
@@ -273,10 +270,15 @@ func (b *BoxInstance) QueryStats(tag, direct string) int64 {
 	}
 	defer b.access.Unlock()
 
-	if b.v2api == nil {
+	if b.stats == nil {
 		return 0
 	}
-	return b.v2api.QueryStats("outbound>>>" + tag + ">>>traffic>>>" + direct)
+	// 还没有流量的出站没有计数器，按 0 计
+	value, err := b.stats.GetStats(context.TODO(), "outbound>>>"+tag+">>>traffic>>>"+direct, true)
+	if err != nil {
+		return 0
+	}
+	return value
 }
 
 // SelectOutbound 必须保持无锁，不能改用 lockIfOpen：selector 切换时同步回调
@@ -299,12 +301,8 @@ func (b *BoxInstance) newProxyHttpClient() (*http.Client, error) {
 		return nil, errors.New("instance is closed")
 	}
 	defer b.access.Unlock()
-	// HTTP 直拨没有映射入站；boxapi 使用具体统计类型按直拨方向计数，仍传原始 tracker。
-	var connectionTracker adapter.ConnectionTracker
-	if b.v2api != nil {
-		connectionTracker = b.v2api.StatsService()
-	}
-	return boxapi.CreateProxyHttpClient(b.Box, connectionTracker), nil
+	// HTTP 直拨没有映射入站，直接用统计服务按直拨方向计数
+	return boxapi.CreateProxyHttpClient(b.Box, b.stats), nil
 }
 
 func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err error) {
