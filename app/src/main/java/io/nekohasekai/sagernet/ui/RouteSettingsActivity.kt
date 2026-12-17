@@ -220,12 +220,10 @@ class RouteSettingsActivity(
 
             RuleRepository.createRule(draft)
         } else if (dirty) {
-            val entity = RuleRepository.getRule(draft.id)
-            if (entity == null) {
+            if (RuleRepository.getRule(draft.id) == null) {
                 onLiveActivity { finish() }
                 return
             }
-            draft.enabled = entity.enabled
             RuleRepository.updateRule(draft)
         }
         finishSaved()

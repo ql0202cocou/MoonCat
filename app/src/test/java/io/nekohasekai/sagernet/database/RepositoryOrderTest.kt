@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RepositoryOrderTest : UiTestBase() {
@@ -49,6 +50,17 @@ class RepositoryOrderTest : UiTestBase() {
         RuleRepository.updateRule(stale)
         assertEquals(listOf("g2", "g1", "g0"), SagerDatabase.groupDao.allGroups().map { it.name })
         assertEquals(listOf("r2", "r1", "r0"), SagerDatabase.rulesDao.allRules().map { it.name })
+    }
+
+    @Test
+    fun staleEditorSaveKeepsListToggle() = ui.bg {
+        DataStore.rulesFirstCreate = true
+        val stale = RuleRepository.createRule(RuleEntity(name = "r", enabled = true))
+        RuleRepository.updateRuleEnabled(stale.id, false)
+        RuleRepository.updateRule(stale.copy(name = "renamed"))
+        val saved = RuleRepository.getRule(stale.id)!!
+        assertEquals("renamed", saved.name)
+        assertFalse(saved.enabled)
     }
 
     @Test

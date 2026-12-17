@@ -317,7 +317,9 @@ object ProfileManager {
     suspend fun updateRule(rule: RuleEntity) {
         val updated = SagerDatabase.instance.runInTransaction(Callable {
             val current = SagerDatabase.rulesDao.getById(rule.id) ?: return@Callable false
+            // 开关只经 updateRuleEnabled 写入；编辑页打开期间列表里的切换不能被保存覆盖
             rule.userOrder = current.userOrder
+            rule.enabled = current.enabled
             SagerDatabase.rulesDao.updateRule(rule)
             true
         })
