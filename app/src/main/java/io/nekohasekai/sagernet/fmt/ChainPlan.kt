@@ -363,7 +363,7 @@ private fun AbstractBean.withLocalScope(interfaceIndex: (String) -> Int?): Abstr
     val zone = host.substringAfter('%')
     if (zone.all { it in '0'..'9' }) return this
     val index = interfaceIndex(zone) ?: return this
-    return clone().also { it.replaceDialServer(host.substringBefore('%') + "%" + index, preserveSni = false) }
+    return clone().also { it.replaceDialServer(host.substringBefore('%') + "%" + index) }
 }
 
 // 试生成外核配置用的占位端口与占位凭据，生成的配置随即丢弃；不为它消耗随机数

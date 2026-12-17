@@ -92,9 +92,6 @@ object RawUpdater : GroupUpdater() {
         // 只在本次更新保留需要核对旧入库表示的 JSON。别名可能相等，必须按对象身份对应。
         val legacyJson = IdentityHashMap<AbstractBean, JSONObject>()
         val hoppingSources = IdentityHashMap<AbstractBean, ConfigBean>()
-        fun rememberSource(bean: AbstractBean, source: JSONObject) {
-            legacyJson[bean] = source
-        }
         var isClash = false
         var parsedNameserver: String? = null
         fun readClashDns(root: Map<*, *>) {
@@ -102,7 +99,7 @@ object RawUpdater : GroupUpdater() {
             parsedNameserver = parseProxyServerNameserver(root)
         }
         suspend fun parseSubscription(text: String) = parseRaw(
-            text, onLegacyJson = ::rememberSource,
+            text, onLegacyJson = { bean, source -> legacyJson[bean] = source },
             onHoppingSource = { bean, original -> hoppingSources[bean] = original }, onClashYaml = ::readClashDns,
         )
         var remoteGroupName: String? = null
@@ -271,12 +268,12 @@ object RawUpdater : GroupUpdater() {
                 if (source != entity.subscriptionSource) sourceChanges[entity.id] = source
                 val existsBean = entity.requireBean()
                 // 旧行首次收到或再次收到相同的下发值即可确认来源，即使整行无需更新。
-                if (entity.outboundJsonLocal == null && !bean.customOutboundJson.isNullOrEmpty() &&
-                    (existsBean.customOutboundJson.isNullOrEmpty() || existsBean.customOutboundJson == bean.customOutboundJson)) {
+                fun confirms(local: Boolean?, old: String?, new: String?) =
+                    local == null && !new.isNullOrEmpty() && (old.isNullOrEmpty() || old == new)
+                if (confirms(entity.outboundJsonLocal, existsBean.customOutboundJson, bean.customOutboundJson)) {
                     publishedOutbounds.add(entity.id)
                 }
-                if (entity.configJsonLocal == null && !bean.customConfigJson.isNullOrEmpty() &&
-                    (existsBean.customConfigJson.isNullOrEmpty() || existsBean.customConfigJson == bean.customConfigJson)) {
+                if (confirms(entity.configJsonLocal, existsBean.customConfigJson, bean.customConfigJson)) {
                     publishedConfigs.add(entity.id)
                 }
                 // 比较用副本；事务内要将原始订阅值与当时的本地设置重新合并。

@@ -132,13 +132,7 @@ object GroupManager {
             // 普通分组草稿没有订阅字段，隐藏不代表删除。用事务内最新的设置，切换类型时清掉运行信息。
             if (editorDefaults != null && group.type == GroupType.BASIC) {
                 group.subscription = current.subscription?.apply {
-                    if (current.type == GroupType.SUBSCRIPTION) {
-                        lastUpdated = 0L
-                        subscriptionUserinfo = ""
-                        bytesUsed = 0L
-                        bytesRemaining = 0L
-                        expiryDate = 0L
-                    }
+                    if (current.type == GroupType.SUBSCRIPTION) clearRuntime()
                 }
             }
             if (preserveSubscriptionRuntime) {
@@ -149,15 +143,7 @@ object GroupManager {
                         group.subscription?.nameserverFromSubscription = current.subscription?.nameserverFromSubscription == true
                     }
                 }
-                val currentSubscription = current.subscription
-                group.subscription?.apply {
-                    lastUpdated = currentSubscription?.lastUpdated ?: lastUpdated
-                    subscriptionUserinfo =
-                        currentSubscription?.subscriptionUserinfo ?: subscriptionUserinfo
-                    bytesUsed = currentSubscription?.bytesUsed ?: bytesUsed
-                    bytesRemaining = currentSubscription?.bytesRemaining ?: bytesRemaining
-                    expiryDate = currentSubscription?.expiryDate ?: expiryDate
-                }
+                current.subscription?.let { group.subscription?.copyRuntimeFrom(it) }
             }
             dropMissingGroupProxies(group)
             SagerDatabase.groupDao.updateGroup(group)

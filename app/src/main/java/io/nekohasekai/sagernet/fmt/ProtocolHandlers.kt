@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.fmt
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.ProxyEntity
@@ -476,29 +477,24 @@ fun udpOverTcp(bean: AbstractBean): Boolean = when (bean) {
 fun udpOverTcpOption(bean: AbstractBean): Any =
     if (bean is ShadowsocksBean && bean.sUoTVersion == 1) linkedMapOf("enabled" to true, "version" to 1) else true
 
+internal fun JsonElement?.stringOrNull(): String? =
+    takeIf { it != null && it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
 // 历史自定义出站的通用地址列是环回占位值。直接读出站，避免改动持久化格式或依赖导入时的副本。
 internal fun AbstractBean.dialServer(forResolution: Boolean = false): String? {
     if (this !is ConfigBean) return serverAddress
     val node = nodeOutbound() ?: return null
     // 出站自带解析器时由核心按原配置解析，分组 DNS 和订阅强制解析均不接管。
     if (forResolution && node.has("domain_resolver")) return null
-    val server = node["server"] ?: return null
-    return server.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+    return node["server"].stringOrNull()
 }
 
 internal fun AbstractBean.serverDomain(): String? =
     dialServer(forResolution = true)?.takeIf { it.isNotBlank() && !it.isIpAddress() }
 
-internal fun AbstractBean.replaceDialServer(address: String, preserveSni: Boolean) {
+internal fun AbstractBean.replaceDialServer(address: String) {
     if (this is ConfigBean) {
         val node = nodeOutbound() ?: return
-        if (preserveSni && node["type"].asString == "hysteria2") {
-            val tls = node["tls"]?.takeIf { it.isJsonObject }?.asJsonObject
-            val sni = tls?.get("server_name")
-            if (tls != null && (sni == null || sni.isJsonNull || sni.isJsonPrimitive && sni.asString.isBlank())) {
-                tls.add("server_name", node["server"])
-            }
-        }
         node.addProperty("server", address)
         config = node.toString()
     } else {
@@ -518,7 +514,7 @@ internal fun addressRewrite(bean: AbstractBean, customOutbound: String?): Addres
         return AddressRewrite.SKIP
     }
     local?.get("server")?.let { server ->
-        return if (server.isJsonPrimitive && server.asJsonPrimitive.isString && server.asString.isIpAddress()) {
+        return if (server.stringOrNull()?.isIpAddress() == true) {
             AddressRewrite.LOCAL_IP
         } else AddressRewrite.SKIP
     }
@@ -549,6 +545,17 @@ fun fillSniFromServerAddress(bean: AbstractBean) {
         is HysteriaBean -> if (bean.sni.isBlank()) bean.sni = bean.serverAddress
         is TuicBean -> if (bean.sni.isNullOrBlank()) bean.sni = bean.serverAddress
         is AnyTLSBean -> if (bean.sni.isNullOrBlank()) bean.sni = bean.serverAddress
+        is ConfigBean -> {
+            // 原始 Hysteria2 出站：空着的 tls.server_name 补成原来的 server
+            val node = bean.nodeOutbound() ?: return
+            if (node["type"].asString != "hysteria2") return
+            val tls = node["tls"]?.takeIf { it.isJsonObject }?.asJsonObject ?: return
+            val sni = tls["server_name"]
+            if (sni == null || sni.isJsonNull || sni.isJsonPrimitive && sni.asString.isBlank()) {
+                tls.add("server_name", node["server"])
+                bean.config = node.toString()
+            }
+        }
     }
 }
 

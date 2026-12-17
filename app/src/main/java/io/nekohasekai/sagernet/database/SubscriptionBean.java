@@ -46,6 +46,24 @@ public class SubscriptionBean extends Serializable {
     public SubscriptionBean() {
     }
 
+    // 订阅更新写入的运行信息：更新时间、流量与到期时间
+    public void clearRuntime() {
+        lastUpdated = 0L;
+        subscriptionUserinfo = "";
+        bytesUsed = 0L;
+        bytesRemaining = 0L;
+        expiryDate = 0L;
+    }
+
+    // 取另一份订阅设置里的运行信息，对方没有的字段保留本值
+    public void copyRuntimeFrom(SubscriptionBean other) {
+        if (other.lastUpdated != null) lastUpdated = other.lastUpdated;
+        if (other.subscriptionUserinfo != null) subscriptionUserinfo = other.subscriptionUserinfo;
+        if (other.bytesUsed != null) bytesUsed = other.bytesUsed;
+        if (other.bytesRemaining != null) bytesRemaining = other.bytesRemaining;
+        if (other.expiryDate != null) expiryDate = other.expiryDate;
+    }
+
     @Override
     public void serializeToBuffer(ByteBufferOutput output) {
         output.writeInt(5);

@@ -82,9 +82,16 @@ internal fun ConfigBean.normalizedHysteriaConfig(): String? {
     }.getOrNull()
 }
 
+// 出站的显示名：sing-box 写 tag，旧订阅写 remarks。
+private fun JSONObject.outboundLabel() = getStr("tag") ?: getStr("remarks")
+
+// remarks 只用来取名，不进出站配置。
+private fun JSONObject.copyWithoutRemarks() =
+    JSONObject(this, keys().asSequence().toList().toTypedArray()).apply { remove("remarks") }
+
 // 只在副本上归一化旧订阅写法。JSONObject.getInt 会截断小数和溢出的 Long，不能用于这一步。
 private fun JSONObject.normalizedOutbound(): JSONObject {
-    val copy = JSONObject(this, keys().asSequence().toList().toTypedArray())
+    val copy = copyWithoutRemarks()
     if (has("server_port")) {
         val port = opt("server_port")?.toString()?.toIntOrNull()
         // 仅 Hysteria2 允许暂留零占位，交给 normalizeHysteriaRanges 核对跳端口。
@@ -93,7 +100,6 @@ private fun JSONObject.normalizedOutbound(): JSONObject {
         }
         copy.put("server_port", port)
     }
-    copy.remove("remarks")
     if (getStr("type") == "shadowsocks" && getStr("plugin") == "none") {
         copy.remove("plugin")
         copy.remove("plugin_opts")
@@ -110,7 +116,7 @@ private fun JSONObject.typedShadowsocks(): AbstractBean {
     val node = normalizedOutbound()
     val bean = node.parseShadowsocks()
     bean.requireValidEndpoint()
-    val label = getStr("tag") ?: getStr("remarks")
+    val label = outboundLabel()
     val plugin = node.getStr("plugin")
     if (node.keys().asSequence().any { it !in simpleShadowsocksKeys } ||
         listOf("password", "plugin", "plugin_opts").any { node.has(it) && node.opt(it) !is String } ||
@@ -132,14 +138,12 @@ private fun JSONObject.rawHysteria2(onHoppingSource: ((ConfigBean, ConfigBean) -
             (!has("server_ports") || optJSONArray("server_ports")?.length() == 0)) {
             "Invalid Hysteria2 realm endpoint"
         }
-        val node = JSONObject(this, keys().asSequence().toList().toTypedArray())
-        node.remove("remarks")
-        return node.singBoxOutbound(getStr("tag") ?: getStr("remarks"))
+        return copyWithoutRemarks().singBoxOutbound(outboundLabel())
     }
     val node = normalizedOutbound()
     val portsChanged = node.normalizeHysteriaRanges()
     // 规范化端口后仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
-    val label = getStr("tag") ?: getStr("remarks")
+    val label = outboundLabel()
     val generated = if (label == null && portsChanged) singBoxOutbound().displayName() else null
     val bean = node.parseHysteria2Json()
     bean.requireValidEndpoint()

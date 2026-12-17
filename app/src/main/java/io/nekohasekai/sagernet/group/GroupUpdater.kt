@@ -48,7 +48,7 @@ abstract class GroupUpdater {
 
     protected suspend fun forceResolve(
         profiles: List<AbstractBean>, groupId: Long, groupNameserver: String,
-        localOverride: (AbstractBean) -> String? = { it.customOutboundJson },
+        localOverride: (AbstractBean) -> String?,
     ) {
         val ipv6Mode = DataStore.ipv6Mode
 
@@ -59,9 +59,9 @@ abstract class GroupUpdater {
                 AddressRewrite.SKIP -> continue
                 AddressRewrite.LOCAL_IP -> {
                     // IP 由构建时的本地覆写写入，订阅配置仍保留域名。
-                    val domain = profile.dialServer()?.takeIf { it.isNotBlank() && !it.isIpAddress() } ?: continue
+                    val server = profile.dialServer()
+                    if (server.isNullOrBlank() || server.isIpAddress()) continue
                     preserveDialName(profile)
-                    if (profile is ConfigBean) profile.replaceDialServer(domain, preserveSni = true)
                 }
                 AddressRewrite.RESOLVE -> {
                     val domain = profile.serverDomain() ?: continue
@@ -115,7 +115,7 @@ abstract class GroupUpdater {
     protected fun rewriteAddress(bean: AbstractBean, addresses: List<InetAddress>) {
         val address = checkNotNull(addresses.first().hostAddress)
         preserveDialName(bean)
-        bean.replaceDialServer(address, preserveSni = true)
+        bean.replaceDialServer(address)
     }
 
     companion object {

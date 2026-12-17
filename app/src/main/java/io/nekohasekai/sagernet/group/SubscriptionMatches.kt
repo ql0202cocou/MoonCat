@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.fmt.internal.InternalBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.replaceDialServer
 import io.nekohasekai.sagernet.fmt.serverDomain
+import io.nekohasekai.sagernet.fmt.stringOrNull
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
@@ -67,6 +68,7 @@ private class LegacyName(val label: String, val beforeResolution: String)
 // 用旧表示核对身份，写入始终使用当前解析结果，保留证书固定和传输选项。
 private fun legacyJsonMatches(
     exists: List<ProxyEntity>, proxies: List<AbstractBean>, sources: IdentityHashMap<AbstractBean, JSONObject>,
+    subscriptionKey: (ProxyEntity) -> Any,
 ): Map<Long, AbstractBean> {
     val oldRows = exists.filter {
         it.requireBean().let { bean -> bean is ShadowsocksBean || bean is HysteriaBean || bean is ConfigBean }
@@ -74,7 +76,7 @@ private fun legacyJsonMatches(
     val hadSs = oldRows.any { it.requireBean() is ShadowsocksBean }
     val hadHy2 = oldRows.any { it.requireBean() is HysteriaBean }
     val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
-    val oldByKey = oldRows.groupBy { it.subscriptionKey() }
+    val oldByKey = oldRows.groupBy(subscriptionKey)
     val matches = mutableMapOf<Long, AbstractBean>()
     val seen = hashSetOf<Long>()
     val names = mutableMapOf<Long, LegacyName>()
@@ -150,16 +152,14 @@ private fun AbstractBean.accountWithoutServer(): Any? {
         is ConfigBean -> {
             val node = nodeOutbound() ?: return null
             if (node["type"].asString != "shadowsocks") return null
-            val method = node["method"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-            val value = node["password"] ?: return null
-            !method.isNullOrBlank() && method != "none" &&
-                value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.isNotBlank()
+            val method = node["method"].stringOrNull()
+            !method.isNullOrBlank() && method != "none" && !node["password"].stringOrNull().isNullOrBlank()
         }
         else -> return null
     }
     if (!eligible) return null
     return clone().apply {
-        replaceDialServer("", preserveSni = false)
+        replaceDialServer("")
         customConfigJson = ""
         customOutboundJson = ""
     }.comparisonKey()
@@ -168,8 +168,8 @@ private fun AbstractBean.accountWithoutServer(): Any? {
 // 未开启强制解析时，已知的 IP 字面量也要记下来源，否则首次开启时会把它误认成旧版解析结果。
 private fun AbstractBean.isLiteralShadowsocks(): Boolean {
     if (this is ShadowsocksBean) return serverAddress.isIpAddress()
-    if (this !is ConfigBean || nodeOutbound()?.get("type")?.asString != "shadowsocks") return false
-    return dialServer()?.isIpAddress() == true
+    val node = (this as? ConfigBean)?.nodeOutbound() ?: return false
+    return node["type"].asString == "shadowsocks" && node["server"].stringOrNull()?.isIpAddress() == true
 }
 
 // 地址与显示名会在解析过程中改变，用对象身份保存解析前的摘要和已核实的绑定。
@@ -188,6 +188,9 @@ internal class SubscriptionMatches(
     private val resolutionOverrides = IdentityHashMap<AbstractBean, String>()
     private val originalAddresses: Set<String>
     private val legacySsDuplicates = hashSetOf<String>()
+    // 匹配期间只改新节点，旧行的比较键每行只算一次。
+    private val exactKeys = HashMap<Long, Any>()
+    private val subscriptionKeys = HashMap<Long, Any>()
     private val hasPublishedOverrides = incoming.any {
         !it.customOutboundJson.isNullOrEmpty() || !it.customConfigJson.isNullOrEmpty()
     }
@@ -246,6 +249,9 @@ internal class SubscriptionMatches(
             ?: resolutionOverrides[bean] ?: bean.customOutboundJson
     fun deletions() = existing.filterNot { it.id in used }
 
+    private fun ProxyEntity.exactKey() = exactKeys.getOrPut(id) { requireBean().comparisonKey() }
+    private fun ProxyEntity.cachedSubscriptionKey() = subscriptionKeys.getOrPut(id) { subscriptionKey() }
+
     private fun normalizedSource(row: ProxyEntity) = row.subscriptionSource?.let { normalizedSources[it] ?: it }
 
     private fun bind(bean: AbstractBean, row: ProxyEntity) {
@@ -260,11 +266,16 @@ internal class SubscriptionMatches(
         if (complete()) return
         val byName = incoming.associateBy { it.displayName() }
         val upgrades by lazy(LazyThreadSafetyMode.NONE) {
-            if (legacyJson.isEmpty()) emptyMap() else legacyJsonMatches(existing, incoming, legacyJson)
+            if (legacyJson.isEmpty()) emptyMap() else legacyJsonMatches(existing, incoming, legacyJson) {
+                it.cachedSubscriptionKey()
+            }
         }
+        // 强制解析会改写新节点，它们的比较键只在本轮内复用。
+        val newKeys = IdentityHashMap<AbstractBean, Any>()
+        fun AbstractBean.key() = newKeys.getOrPut(this) { comparisonKey() }
         val anonymousAccounts by lazy(LazyThreadSafetyMode.NONE) {
             incoming.asSequence().filter { it in anonymous && it.usesAddressName() }
-                .mapTo(hashSetOf()) { it.comparisonKey() }
+                .mapTo(hashSetOf()) { it.key() }
         }
         for (row in existing) {
             if (row.id in used) continue
@@ -284,16 +295,16 @@ internal class SubscriptionMatches(
             val generated = row.subscriptionSource != null ||
                 bean in anonymous && (forceResolve || bean is ShadowsocksBean) ||
                 addressName ||
-                numbered && row.subscriptionKey() in anonymousAccounts
+                numbered && row.cachedSubscriptionKey() in anonymousAccounts
             if (!generated || bean == previous ||
-                !hasPublishedOverrides && bean.comparisonKey() == row.subscriptionKey()) bind(bean, row)
+                !hasPublishedOverrides && bean.key() == row.cachedSubscriptionKey()) bind(bean, row)
         }
         if (complete()) return
 
         // 通用链接可携带覆写，优先核对完整配置，再尝试剔除旧行本地设置的兼容比较。
-        val newByKey = incoming.groupBy { it.comparisonKey() }
+        val newByKey = incoming.groupBy { it.key() }
         fun matchUnique(exact: Boolean) {
-            val old = existing.groupBy { if (exact) it.requireBean().comparisonKey() else it.subscriptionKey() }
+            val old = existing.groupBy { if (exact) it.exactKey() else it.cachedSubscriptionKey() }
             for ((key, entries) in old) {
                 val row = entries.singleOrNull() ?: continue
                 val bean = newByKey[key]?.singleOrNull() ?: continue
