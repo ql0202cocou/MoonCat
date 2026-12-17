@@ -16,6 +16,7 @@ import androidx.preference.*
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.nekohasekai.sagernet.BootReceiver
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
@@ -185,6 +186,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             true
         }
         reloadOn(Key.TUN_IMPLEMENTATION, Key.MTU, Key.ACQUIRE_WAKE_LOCK)
+        // 自动连接只在停机 / 更新前正在运行时生效：连接中打开立即启用开机接收器，关掉立即撤销；
+        // 没在运行时打开，下一次连接时由服务启用（BaseService），用户停止时撤销
+        findPreference<Preference>(Key.PERSIST_ACROSS_REBOOT)!!.setOnPreferenceChangeListener { _, newValue ->
+            BootReceiver.enabled = newValue as Boolean && ServiceRegistry.state.canStop
+            true
+        }
     }
 
     private fun setupInterface() {

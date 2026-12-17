@@ -133,6 +133,9 @@ class BaseService {
                 // 日志里只看到一次干净的停止，查不出原因
                 Action.CLOSE -> {
                     Logs.i("Broadcast ${intent.action}: stopping service")
+                    // 用户明确要停：之前记下的重启意图（重载触发的重启、停止期间到达的启动）作废。
+                    // 这之后再到达的启动请求照常记下并在停完后重放
+                    pendingStart = false
                     service.stopRunner()
                 }
 
@@ -452,7 +455,12 @@ class BaseService {
                 // Stopped 状态
                 val start = data.pendingStart
                 data.pendingStart = false
-                if (!start || !startRunner()) service.stopSelf()
+                if (!start || !startRunner()) {
+                    // 停下来且不再重启：之后关机或更新时不在运行，「自动连接」不该再拉起它。
+                    // 关机、更新时进程直接被杀，不经过这里，接收器保持启用
+                    BootReceiver.enabled = false
+                    service.stopSelf()
+                }
             }
         }
 
