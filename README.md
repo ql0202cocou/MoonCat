@@ -6,7 +6,7 @@
 ## 下载与系统要求
 
 * Android 7.0（API 24）及以上，支持 arm64-v8a 和 x86_64。
-* 前往[发布页](https://github.com/ql0202cocou/NekoBoxForAndroid/releases)下载通用 APK。
+* 前往[发布页](https://github.com/ql0202cocou/MoonCat/releases)下载通用 APK。
 * 版本号带 `-a` 或 `-b` 后缀的是预览版。
 
 ## 界面与导航

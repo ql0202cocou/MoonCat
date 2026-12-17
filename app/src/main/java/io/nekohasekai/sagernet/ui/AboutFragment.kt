@@ -31,7 +31,7 @@ import moe.matsuri.nb4a.plugin.Plugins
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private const val REPO_URL = "https://github.com/ql0202cocou/NekoBoxForAndroid"
+private const val REPO_URL = "https://github.com/ql0202cocou/MoonCat"
 
 // 应用图标来自 OpenMoji（CC BY-SA 4.0），关于页按许可署名
 private const val APP_ICON_URL = "https://www.flaticon.com/free-icons/black-cat"
