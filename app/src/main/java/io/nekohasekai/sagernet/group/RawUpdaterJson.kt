@@ -112,12 +112,12 @@ private fun JSONObject.needsRawHysteria2(): Boolean {
 fun parseJSON(
     json: Any,
     depth: Int = 0,
-    onTypedShadowsocks: ((AbstractBean, JSONObject) -> Unit)? = null,
+    onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
 ): List<AbstractBean> {
     require(depth <= 32) { "JSON subscription nesting exceeds limit" }
     val proxies = ArrayList<AbstractBean>()
 
-    fun JSONObject.importShadowsocks() = typedShadowsocks().also { onTypedShadowsocks?.invoke(it, this) }
+    fun JSONObject.importShadowsocks() = typedShadowsocks().also { onLegacyJson?.invoke(it, this) }
 
     if (json is JSONObject) {
         when {
@@ -125,7 +125,10 @@ fun parseJSON(
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
                 if (json.needsRawHysteria2()) {
-                    proxies.add(json.rawHysteria2())
+                    val outbound = json.rawHysteria2()
+                    // 只有独立节点曾经转为 HysteriaBean。完整配置中的出站一直保留原文，Realm 没有旧端点。
+                    if (json.isNull("realm")) onLegacyJson?.invoke(outbound, json)
+                    proxies.add(outbound)
                 } else {
                     proxies.add(json.parseHysteria2Json())
                 }
@@ -188,7 +191,7 @@ fun parseJSON(
         // 标量或坏节点不能拖垮同层的有效节点
         json.forEach { _, entry ->
             if (entry is JSONObject || entry is JSONArray) {
-                runCatching { parseJSON(entry, depth + 1, onTypedShadowsocks) }
+                runCatching { parseJSON(entry, depth + 1, onLegacyJson) }
                     .onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }
                     .getOrNull()?.let { proxies.addAll(it) }
             }

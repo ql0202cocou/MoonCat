@@ -84,10 +84,10 @@ object RawUpdater : GroupUpdater() {
         val startedNameserverFromSubscription = subscription.nameserverFromSubscription == true
         val link = subscription.link.trim()
         var proxies: List<AbstractBean>
-        // 只在本次更新保留显式类型的 Shadowsocks 来源。别名可能相等，必须按对象身份对应，不能用 bean.equals。
-        val ssSources = IdentityHashMap<AbstractBean, JSONObject>()
+        // 只在本次更新保留需要核对旧入库表示的 JSON。别名可能相等，必须按对象身份对应。
+        val legacyJson = IdentityHashMap<AbstractBean, JSONObject>()
         fun rememberSource(bean: AbstractBean, source: JSONObject) {
-            ssSources[bean] = source
+            legacyJson[bean] = source
         }
         var isClash = false
         var parsedNameserver: String? = null
@@ -101,7 +101,7 @@ object RawUpdater : GroupUpdater() {
                 ?.use { it.readBytesLimited().toString(Charsets.UTF_8) }
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
-            proxies = parseRaw(contentText, onTypedShadowsocks = ::rememberSource, onClashYaml = ::readClashDns)
+            proxies = parseRaw(contentText, onLegacyJson = ::rememberSource, onClashYaml = ::readClashDns)
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
             // 本地文件没有 Subscription-Userinfo 响应头：订阅从 http(s) 改成
@@ -125,7 +125,7 @@ object RawUpdater : GroupUpdater() {
             }.execute()
             try {
                 val responseText = Util.getStringBox(response.contentString)
-                proxies = parseRaw(responseText, onTypedShadowsocks = ::rememberSource, onClashYaml = ::readClashDns)
+                proxies = parseRaw(responseText, onLegacyJson = ::rememberSource, onClashYaml = ::readClashDns)
                     ?: error(app.getString(R.string.no_proxies_found))
 
                 subscription.subscriptionUserinfo =
@@ -192,24 +192,11 @@ object RawUpdater : GroupUpdater() {
         // 地址改写成 IP 后 displayName 可能再次撞名，resolve 后还要再跑一遍。
         // 原地改名：首个同名节点名字不变，后续追加 " (1)"/" (2)" 后缀
         fun uniquifyNames(list: List<AbstractBean>) {
-            // 输入是不可信的订阅内容，同名节点逐个扫表查重是 O(n²)，几十万个
-            // 同名节点会卡死更新任务（期间一直持有跨进程文件锁），这里用哈希表
-            // 做到 O(n)。只对改名后的新名字查重：节点本名里带 " (1)" 这类串时
-            // （"HK (1) Premium"）不会被当成序号剥掉
-            val taken = HashSet<String>()
-            val next = HashMap<String, Int>() // 基础名 -> 下一个要试的序号
+            val names = SubscriptionNames()
             fun generatedSs(bean: AbstractBean) = bean is ShadowsocksBean && bean in anonymous
             val ordered = if (anonymous.isEmpty()) list.asSequence() else
                 list.asSequence().filterNot(::generatedSs) + list.asSequence().filter(::generatedSs)
-            for (proxy in ordered) {
-                val base = proxy.displayName()
-                if (taken.add(base)) continue
-                var index = next[base] ?: 1
-                var name = "$base ($index)"
-                while (!taken.add(name)) name = "$base (${++index})"
-                next[base] = index + 1
-                proxy.name = name
-            }
+            for (proxy in ordered) names.numberIfTaken(proxy.displayName())?.let { proxy.name = it }
         }
         uniquifyNames(proxies)
 
@@ -233,7 +220,7 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
-        val matches = SubscriptionMatches(exists, proxies, ssSources, anonymous, subscription.forceResolve)
+        val matches = SubscriptionMatches(exists, proxies, legacyJson, anonymous, subscription.forceResolve)
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
             matches.match(beforeResolution = true)
@@ -438,7 +425,7 @@ object RawUpdater : GroupUpdater() {
         text: String,
         fileName: String = "",
         base64Depth: Int = 0,
-        onTypedShadowsocks: ((AbstractBean, JSONObject) -> Unit)? = null,
+        onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
         onClashYaml: (Map<*, *>) -> Unit = {},
     ): List<AbstractBean>? {
 
@@ -486,7 +473,7 @@ object RawUpdater : GroupUpdater() {
             // An unrecognized JSON object (an API error body served with 200, an
             // unsupported schema) must fall through like every other path, not
             // come back as "0 nodes": doUpdate would delete the whole group.
-            parseJSON(json, onTypedShadowsocks = onTypedShadowsocks).takeIf { it.isNotEmpty() }?.let { return it }
+            parseJSON(json, onLegacyJson = onLegacyJson).takeIf { it.isNotEmpty() }?.let { return it }
         } catch (ignored: Exception) {
         }
 
@@ -496,7 +483,7 @@ object RawUpdater : GroupUpdater() {
             // 一次原始解析（含 Clash 判定），限一层。递归末尾已对解码文本跑过
             // parseProxies，这里不再重复
             val beans = if (base64Depth == 0) {
-                parseRaw(decoded, fileName, base64Depth = 1, onTypedShadowsocks = onTypedShadowsocks, onClashYaml = onClashYaml)
+                parseRaw(decoded, fileName, base64Depth = 1, onLegacyJson = onLegacyJson, onClashYaml = onClashYaml)
             } else {
                 parseProxies(decoded).takeIf { it.isNotEmpty() }
             }

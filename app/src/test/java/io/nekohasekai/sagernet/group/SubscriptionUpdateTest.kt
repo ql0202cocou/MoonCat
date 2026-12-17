@@ -19,9 +19,11 @@ import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
 import io.nekohasekai.sagernet.fmt.ProfileRecord
 import io.nekohasekai.sagernet.fmt.buildConfig
+import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria2Json
 import io.nekohasekai.sagernet.fmt.selectorMemberUnchanged
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
+import io.nekohasekai.sagernet.fmt.socks.parseSOCKS
 import io.nekohasekai.sagernet.fmt.testConfigSettings
 import io.nekohasekai.sagernet.fmt.toUniversalLink
 import io.nekohasekai.sagernet.group.JsonOutboundFixtures.HOST
@@ -135,6 +137,17 @@ class SubscriptionUpdateTest : UiTestBase() {
         GroupRepository.updateGroup(group)
     }
 
+    private fun SubscriptionUpdateFixture.assertSelectedRow(old: ProxyEntity, row: ProxyEntity, ping: Int) {
+        assertEquals(old.id, row.id)
+        assertEquals(old.id, DataStore.selectedProxy)
+        assertEquals(old.id, GroupRepository.getGroup(groupId)!!.frontProxy)
+        assertEquals(123L, row.tx)
+        assertEquals(456L, row.rx)
+        assertEquals(ping, row.ping)
+        assertEquals(old.requireBean().customOutboundJson, row.requireBean().customOutboundJson)
+        assertEquals(old.requireBean().customConfigJson, row.requireBean().customConfigJson)
+    }
+
     private suspend fun SubscriptionUpdateFixture.builtOutbound(row: ProxyEntity): JSONObject {
         val group = GroupRepository.getGroup(groupId)!!
         val main = ProfileRecord.of(row)
@@ -145,6 +158,90 @@ class SubscriptionUpdateTest : UiTestBase() {
         val outbounds = JSONObject(built.config).getJSONArray("outbounds")
         return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
             .single { it.optString("type") in listOf("hysteria2", "shadowsocks") }
+    }
+
+    @Test
+    fun legacySocksAddressCannotBeClaimedByExplicitTag() = checkSocksTagCollision(true)
+
+    @Test
+    fun addingExplicitTagDuringUpgradeKeepsResolvedSocksAccount() = checkSocksTagCollision(false)
+
+    @Test
+    fun legacySocksSameResolvedConfigKeepsBothAddressAndExplicitTag() =
+        checkSocksTagCollision(alreadyPresent = true, sameAccount = true)
+
+    private fun checkSocksTagCollision(alreadyPresent: Boolean, sameAccount: Boolean = false) = jsonSubscription {
+        forceResolve()
+        val a = "socks5://one:test@localhost:443"
+        val b = if (sameAccount) "socks5://one:test@127.0.0.1:443#127.0.0.1:443"
+            else "socks5://two:test@127.0.0.1:8443#127.0.0.1:443"
+        // 1.9.4 先把 A 解析成 IP，随后按原顺序给 B 的显式标签追加序号。两行都没有来源摘要。
+        val selected = ProfileRepository.createProfile(groupId, parseSOCKS(a).apply { serverAddress = "127.0.0.1" })
+        val second = if (alreadyPresent) ProfileRepository.createProfile(groupId, parseSOCKS(b).apply {
+            name = "127.0.0.1:443 (1)"
+        }) else null
+        selectWithTraffic(selected)
+        file.writeText("$a\n$b")
+        val report = update()
+        assertEquals(0, report.deleted)
+        assertEquals(if (alreadyPresent) 0 else 1, report.added)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, rows.size)
+        assertSelectedRow(selected, rows.first(), 80)
+        assertEquals(selected.requireBean(), rows.first().requireBean())
+        if (second != null) assertEquals(second.id, rows.last().id)
+        assertEquals(parseSOCKS(b).applyDefaultValues(), rows.last().requireBean())
+        assertEquals(0L, rows.last().tx)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyAnonymousSocksKeepsLocalOverridesAndStatus() = jsonSubscription {
+        forceResolve()
+        val link = "socks5://one:test@127.0.0.1:443"
+        val old = ProfileRepository.createProfile(groupId, parseSOCKS(link).apply {
+            customOutboundJson = """{"tcp_fast_open":true}"""
+            customConfigJson = """{"log":{"disabled":true}}"""
+        })
+        selectWithTraffic(old)
+        file.writeText(link)
+        repeat(2) {
+            assertEquals(0, update().changed)
+            val row = ProfileRepository.getProfilesByGroup(groupId).single()
+            assertSelectedRow(old, row, 80)
+            assertEquals(old.requireBean(), row.requireBean())
+            assertNotNull(row.subscriptionSource)
+        }
+    }
+
+    @Test
+    fun legacySocksKeepsPublishedOverridesDistinct() = jsonSubscription {
+        forceResolve()
+        fun profile(resolver: String) = parseSOCKS("socks5://one:test@127.0.0.1:443").applyDefaultValues().apply {
+            customOutboundJson = JSONObject().put("domain_resolver", resolver).toString()
+        }
+        val a = profile("dns-remote")
+        val b = profile("dns-direct")
+        val old = ProfileRepository.createProfile(groupId, a)
+        selectWithTraffic(old)
+        file.writeText("${b.toUniversalLink()}\n${a.toUniversalLink()}")
+        assertEquals(1, update().added)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertSelectedRow(old, rows.last(), 80)
+        assertEquals(b, rows.first().requireBean())
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacySocksDoesNotTransferOverridesToAnotherAccount() = jsonSubscription {
+        forceResolve()
+        val old = ProfileRepository.createProfile(groupId, parseSOCKS("socks5://one:test@127.0.0.1:443").apply {
+            customOutboundJson = """{"tcp_fast_open":true}"""
+        })
+        file.writeText("socks5://two:test@127.0.0.1:443")
+        assertEquals(1, update().deleted)
+        assertNull(ProfileRepository.getProfile(old.id))
+        assertTrue(ProfileRepository.getProfilesByGroup(groupId).single().requireBean().customOutboundJson.isEmpty())
     }
 
     @Test
@@ -635,6 +732,144 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertEquals(old.first().id, DataStore.selectedProxy)
         assertEquals(old.map { it.id }, ProfileRepository.getProfilesByGroup(groupId).take(2).map { it.id })
         assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyStandaloneHysteria2KeepsIdentityAndInstallsPin() = jsonSubscription {
+        val node = pinned().apply { remove("tag") }
+        // 独立 JSON 和数组元素在 1.9.4 都用协议节点保存，公钥固定尚未进入该表示。
+        val old = ProfileRepository.createProfile(groupId, node.parseHysteria2Json().apply {
+            customOutboundJson = """{"connect_timeout":"3s"}"""
+        })
+        selectWithTraffic(old)
+        file.writeText("[$node]")
+        val report = update()
+        assertEquals(0, report.deleted)
+        assertEquals(1, report.updated)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertSelectedRow(old, row, 0)
+        val tls = JSONObject((row.requireBean() as ConfigBean).config).getJSONObject("tls")
+        assertEquals(JsonOutboundFixtures.pin, tls.getString("certificate_public_key_sha256"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyResolvedHysteria2RestoresOriginalSniAndSecondPassNumbering() = jsonSubscription {
+        forceResolve()
+        val a = pinned().put("server", "localhost").apply { remove("tag") }
+        val b = JSONObject(a.toString()).put("server", "127.0.0.1").put("password", "second")
+        val first = ProfileRepository.createProfile(groupId, a.parseHysteria2Json().apply {
+            serverAddress = "127.0.0.1"
+            sni = "localhost"
+        })
+        val second = ProfileRepository.createProfile(groupId, b.parseHysteria2Json().apply {
+            name = "127.0.0.1:443 (1)"
+        })
+        selectWithTraffic(second)
+        file.writeText("[$a,$b]")
+        assertEquals(0, update().deleted)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(first.id, rows.first().id)
+        assertSelectedRow(second, rows.last(), 0)
+        val tls = JSONObject((rows.first().requireBean() as ConfigBean).config).getJSONObject("tls")
+        assertEquals("localhost", tls.getString("server_name"))
+        assertEquals(JsonOutboundFixtures.pin, tls.getString("certificate_public_key_sha256"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun hysteria2UpgradeDoesNotChooseBetweenDifferentPinsOrPasswords() = jsonSubscription {
+        val a = pinned().apply { remove("tag") }
+        val b = JSONObject(a.toString()).apply {
+            getJSONObject("tls").put("certificate_public_key_sha256", java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 1 }))
+        }
+        val c = JSONObject(a.toString()).put("server_port", 8443)
+        val old = listOf(a, c).map { ProfileRepository.createProfile(groupId, it.parseHysteria2Json()) }
+        c.put("password", "changed")
+        file.writeText("[$a,$b,$c]")
+        assertEquals(2, update().deleted)
+        old.forEach { assertNull(ProfileRepository.getProfile(it.id)) }
+        assertEquals(3, ProfileRepository.getProfilesByGroup(groupId).size)
+    }
+
+    @Test
+    fun legacyAdvancedShadowsocksKeepsNumberedAddressWithNewTags() = checkNumberedShadowsocks(tags = true)
+
+    @Test
+    fun legacyAdvancedShadowsocksKeepsNumberedAddressWithoutTags() = checkNumberedShadowsocks(tags = false)
+
+    @Test
+    fun legacyAdvancedShadowsocksKeepsNumberedRemarksOnDifferentPorts() =
+        checkNumberedShadowsocks(tags = true, remarks = "shared")
+
+    @Test
+    fun legacyAdvancedShadowsocksKeepsNumbersAfterReordering() =
+        checkNumberedShadowsocks(tags = true, reverse = true)
+
+    @Test
+    fun legacyAdvancedShadowsocksTagCannotTakeAnotherAccountsNumber() =
+        checkNumberedShadowsocks(tags = true, firstTag = "$HOST:443 (1)")
+
+    private fun checkNumberedShadowsocks(
+        tags: Boolean, remarks: String? = null, reverse: Boolean = false, firstTag: String = "one",
+    ) = jsonSubscription {
+        val a = ss(firstTag).put("udp_over_tcp", true)
+        val b = ss("two").put("udp_over_tcp", true).put("password", "test2")
+        if (remarks != null) b.put("server_port", 8443)
+        val old = listOf(a, b).mapIndexed { index, node ->
+            if (!tags) node.remove("tag")
+            if (remarks != null) node.put("remarks", remarks)
+            ProfileRepository.createProfile(groupId, node.parseShadowsocks().apply {
+                if (index == 1) {
+                    name = "${displayName()} (1)"
+                    customOutboundJson = """{"connect_timeout":"3s"}"""
+                }
+            })
+        }
+        selectWithTraffic(old.last())
+        file.writeText(if (reverse) "[$b,$a]" else "[$a,$b]")
+        val report = update()
+        assertEquals(0, report.deleted)
+        assertEquals(2, report.updated)
+        val ordered = ProfileRepository.getProfilesByGroup(groupId)
+        val rows = if (reverse) ordered.reversed() else ordered
+        assertEquals(old.map { it.id }, rows.map { it.id })
+        assertSelectedRow(old.last(), rows.last(), 0)
+        for ((row, node) in rows.zip(listOf(a, b))) {
+            val out = JSONObject((row.requireBean() as ConfigBean).config)
+            assertTrue(out.getBoolean("udp_over_tcp"))
+            assertTrue(out.getString("password") == node.getString("password"))
+        }
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyShadowsocksNumberingIncludesOrdinarySip008Entries() = jsonSubscription {
+        val plain = ss().apply {
+            remove("type")
+            remove("tag")
+        }
+        val advanced = ss("advanced").put("udp_over_tcp", true).put("password", "second")
+        val first = ProfileRepository.createProfile(groupId, plain.parseShadowsocks())
+        val second = ProfileRepository.createProfile(groupId, advanced.parseShadowsocks().apply {
+            name = "${displayAddress()} (1)"
+        })
+        selectWithTraffic(second)
+        file.writeText("[$plain,$advanced]")
+        assertEquals(0, update().deleted)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(first.id, rows.first().id)
+        assertSelectedRow(second, rows.last(), 0)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyShadowsocksDoesNotTreatAnExplicitSuffixAsGenerated() = jsonSubscription {
+        val node = ss("new").put("remarks", "shared").put("udp_over_tcp", true)
+        val old = ProfileRepository.createProfile(groupId, node.parseShadowsocks().apply { name = "shared (1)" })
+        file.writeText("[$node]")
+        assertEquals(1, update().deleted)
+        assertNull(ProfileRepository.getProfile(old.id))
     }
 
     @Test

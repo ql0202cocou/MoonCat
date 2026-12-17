@@ -3,6 +3,10 @@ package io.nekohasekai.sagernet.group
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.dialServer
+import io.nekohasekai.sagernet.fmt.fillSniFromServerAddress
+import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
+import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria2Json
+import io.nekohasekai.sagernet.fmt.internal.InternalBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.replaceDialServer
 import io.nekohasekai.sagernet.fmt.serverDomain
@@ -10,6 +14,7 @@ import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.supportsAddressRewrite
 import io.nekohasekai.sagernet.ktx.applyDefaultValues
+import io.nekohasekai.sagernet.ktx.getStr
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.unwrapIPV6Host
 import moe.matsuri.nb4a.proxy.config.ConfigBean
@@ -17,41 +22,73 @@ import java.security.MessageDigest
 import java.util.IdentityHashMap
 import org.json.JSONObject
 
-// 常规订阅不含本地编辑的覆写。只在核实这两类节点的订阅身份时剔除它们，
-// 保留全部凭据、证书和传输字段；去重、判定配置变化和事务复核仍比较整份配置。
+// 同名节点只从上次分配的序号继续试，避免大订阅逐个扫表。显式名称里的序号也当作原文。
+internal class SubscriptionNames {
+    private val taken = HashSet<String>()
+    private val next = HashMap<String, Int>()
+
+    // 未重名时返回 null，保留空备注，地址改写后仍可按新地址生成默认名。
+    fun numberIfTaken(base: String): String? {
+        if (taken.add(base)) return null
+        var index = next[base] ?: 1
+        var name = "$base ($index)"
+        while (!taken.add(name)) name = "$base (${++index})"
+        next[base] = index + 1
+        return name
+    }
+}
+
+// 只剔除旧行的本地 JSON，订阅下发的覆写始终参与比较。去重、配置变化和事务复核仍比较整份配置。
 private fun AbstractBean.subscriptionKey(): Any {
     if (customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
-    if (this !is ShadowsocksBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
+    if (this is InternalBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
     return clone().apply {
         customOutboundJson = ""
         customConfigJson = ""
     }.comparisonKey()
 }
 
-// 带 type 的 Shadowsocks 曾按 SIP008 或原始单出站入库，默认名分别取 remarks / 地址和 tag / 配置哈希。
-// 仅在升级时按原输入复原两种旧表示，对比完整配置。旧行的本地覆写在写入时从事务内重新合并。
-private fun legacyShadowsocksMatches(
+private class LegacyName(val label: String, val beforeResolution: String)
+
+// 旧版独立 Shadowsocks 和 Hysteria2 曾按协议节点入库，完整配置中的 Shadowsocks 则是原始出站。
+// 用旧表示核对身份，写入始终使用当前解析结果，保留证书固定和传输选项。
+private fun legacyJsonMatches(
     exists: List<ProxyEntity>, proxies: List<AbstractBean>, sources: IdentityHashMap<AbstractBean, JSONObject>,
 ): Map<Long, AbstractBean> {
-    val oldRows = exists.filter { it.requireBean().let { bean -> bean is ShadowsocksBean || bean is ConfigBean } }
-    val hadNative = oldRows.any { it.requireBean() is ShadowsocksBean }
+    val oldRows = exists.filter {
+        it.requireBean().let { bean -> bean is ShadowsocksBean || bean is HysteriaBean || bean is ConfigBean }
+    }
+    val hadSs = oldRows.any { it.requireBean() is ShadowsocksBean }
+    val hadHy2 = oldRows.any { it.requireBean() is HysteriaBean }
     val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
     val oldByKey = oldRows.groupBy { it.requireBean().subscriptionKey() }
     val matches = mutableMapOf<Long, AbstractBean>()
     val seen = hashSetOf<Long>()
+    val names = mutableMapOf<Long, LegacyName>()
     for (bean in proxies) {
         val source = sources[bean]
+        val type = source?.getStr("type")
+        val native = when {
+            source == null -> null
+            type == "shadowsocks" && hadSs -> source.parseShadowsocks()
+            type == "hysteria2" && hadHy2 -> source.parseHysteria2Json().applyDefaultValues()
+            else -> null
+        }
+        val original = native?.let { LegacyName(it.name, it.displayName()) }
+        if (native != null) {
+            val address = bean.dialServer()?.unwrapIPV6Host()
+            if (address != null && address != native.serverAddress && address.isIpAddress()) {
+                fillSniFromServerAddress(native)
+                native.serverAddress = address
+            }
+        }
         val variants = if (source == null) {
             // 其他来源也参与判重，不能抢占已有别名的身份。
-            if (bean !is ShadowsocksBean && bean !is ConfigBean) continue
+            if (bean !is ShadowsocksBean && bean !is HysteriaBean && bean !is ConfigBean) continue
             listOf(bean)
         } else buildList {
-            if (hadNative) {
-                val native = source.parseShadowsocks()
-                bean.dialServer()?.let { native.serverAddress = it.unwrapIPV6Host() }
-                add(native)
-            }
-            if (hadRaw) add(source.singBoxOutbound().applyDefaultValues())
+            if (native != null) add(native)
+            if (type == "shadowsocks" && hadRaw) add(source.singBoxOutbound().applyDefaultValues())
         }
         val candidates = variants.mapNotNull { variant ->
             val row = oldByKey[variant.comparisonKey()]?.singleOrNull() ?: return@mapNotNull null
@@ -60,10 +97,33 @@ private fun legacyShadowsocksMatches(
                 matches.remove(row.id)
                 return@mapNotNull null
             }
-            // 原始出站转为普通节点时也允许只改 tag，协议节点升级则须核对旧备注。
-            row.takeIf { variant is ConfigBean && bean is ShadowsocksBean || it.requireBean().name == variant.name }
+            if (variant === native && original != null) {
+                names[row.id] = original
+                row
+            } else {
+                // 原始出站转为普通节点时也允许只改 tag。
+                row.takeIf { variant is ConfigBean && bean is ShadowsocksBean || it.requireBean().name == variant.name }
+            }
         }
         if (source != null && candidates.size == 1) matches[candidates.single().id] = bean
+    }
+    if (names.isEmpty()) return matches
+
+    // 1.9.4 先给重复的备注或域名编号，强制解析后再处理相同 IP。按旧库顺序重放，
+    // 即使本次订阅换序也能核对原账户。其余行仍占用名字，不剥掉用户填写的序号。
+    val originalNames = SubscriptionNames()
+    val resolvedNames = SubscriptionNames()
+    for (row in exists) {
+        val original = names[row.id]?.takeIf { row.id in matches }
+        if (original == null) {
+            originalNames.numberIfTaken(row.displayName())
+            resolvedNames.numberIfTaken(row.displayName())
+            continue
+        }
+        val old = row.requireBean()
+        val label = originalNames.numberIfTaken(original.beforeResolution) ?: original.label
+        val expected = resolvedNames.numberIfTaken(label.ifBlank { old.displayAddress() }) ?: label
+        if (old.name != expected) matches.remove(row.id)
     }
     return matches
 }
@@ -95,7 +155,7 @@ private fun AbstractBean.accountWithoutServer(): Any? {
 internal class SubscriptionMatches(
     private val existing: List<ProxyEntity>,
     private val incoming: List<AbstractBean>,
-    private val ssSources: IdentityHashMap<AbstractBean, JSONObject>,
+    private val legacyJson: IdentityHashMap<AbstractBean, JSONObject>,
     private val anonymous: Set<AbstractBean>,
     private val forceResolve: Boolean,
 ) {
@@ -103,8 +163,8 @@ internal class SubscriptionMatches(
     private val used = HashSet<Long>()
     private val sources = IdentityHashMap<AbstractBean, String>()
     // 旧行的序号可能在改写 IP 之前生成，解析后不能再从 displayAddress() 复原域名。
-    private val originalAddresses = incoming.asSequence().filterIsInstance<ShadowsocksBean>()
-        .filter { it in anonymous }.mapTo(hashSetOf()) { it.displayAddress() }
+    private val originalAddresses = incoming.asSequence().filter { it in anonymous && it.usesAddressName() }
+        .mapTo(hashSetOf()) { it.displayAddress() }
     private val hasPublishedOverrides = incoming.any {
         !it.customOutboundJson.isNullOrEmpty() || !it.customConfigJson.isNullOrEmpty()
     }
@@ -141,8 +201,11 @@ internal class SubscriptionMatches(
     fun match(beforeResolution: Boolean = false) {
         if (complete()) return
         val byName = incoming.associateBy { it.displayName() }
+        val upgrades by lazy(LazyThreadSafetyMode.NONE) {
+            if (legacyJson.isEmpty()) emptyMap() else legacyJsonMatches(existing, incoming, legacyJson)
+        }
         val anonymousAccounts by lazy(LazyThreadSafetyMode.NONE) {
-            incoming.asSequence().filter { it is ShadowsocksBean && it in anonymous }
+            incoming.asSequence().filter { it in anonymous && it.usesAddressName() }
                 .mapTo(hashSetOf()) { it.comparisonKey() }
         }
         for (row in existing) {
@@ -152,11 +215,17 @@ internal class SubscriptionMatches(
             if (beforeResolution && bean in anonymous) continue
             val previous = row.requireBean()
             // 旧版没有来源摘要。显式标签本身也可能形如“地址 (1)”，等解析完成后再核实原账户是否仍在。
-            val numbered = previous is ShadowsocksBean && previous.hasAddressSuffix()
-            if (beforeResolution && numbered) continue
+            val numbered = previous.usesAddressName() && previous.hasAddressSuffix()
+            val addressName = previous.name.isNullOrBlank() && previous.usesAddressName()
+            if (beforeResolution && (numbered || addressName)) continue
+            // 变为原始出站后才开始使用的 tag，可能恰好等于另一个旧账户的自动序号。
+            if (bean is ConfigBean && (previous is ShadowsocksBean || previous is HysteriaBean)) {
+                val verified = upgrades[row.id]
+                if (verified != null && verified !== bean) continue
+            }
             val generated = row.subscriptionSource != null ||
                 bean in anonymous && (forceResolve || bean is ShadowsocksBean) ||
-                previous is ShadowsocksBean && previous.name.isNullOrBlank() ||
+                addressName ||
                 numbered && previous.subscriptionKey() in anonymousAccounts
             if (!generated || bean == previous ||
                 !hasPublishedOverrides && bean.comparisonKey() == previous.subscriptionKey()) bind(bean, row)
@@ -170,7 +239,8 @@ internal class SubscriptionMatches(
             for ((key, entries) in old) {
                 val row = entries.singleOrNull() ?: continue
                 val bean = newByKey[key]?.singleOrNull() ?: continue
-                if (beforeResolution && bean in anonymous && bean.serverDomain() == null) continue
+                // 无需解析的 IP 可能与另一个节点的解析结果相同，此时配置唯一也只是临时的。
+                if (beforeResolution && bean.dialServer()?.isIpAddress() == true) continue
                 bind(bean, row)
             }
         }
@@ -179,11 +249,10 @@ internal class SubscriptionMatches(
         if (complete()) return
 
         if (beforeResolution) matchLegacyResolvedAccounts()
-        if (complete() || ssSources.isEmpty()) return
-        val upgrades = legacyShadowsocksMatches(existing, incoming, ssSources)
+        if (complete() || upgrades.isEmpty()) return
         for (row in existing) {
             val bean = upgrades[row.id] ?: continue
-            if (beforeResolution && bean in anonymous && bean.serverDomain() == null) continue
+            if (beforeResolution && bean.dialServer()?.isIpAddress() == true) continue
             bind(bean, row)
         }
     }
@@ -208,7 +277,10 @@ internal class SubscriptionMatches(
         }
     }
 
-    private fun ShadowsocksBean.hasAddressSuffix(): Boolean {
+    // 强制解析会改变所有地址默认名，旧行没有来源摘要，不能让显式标签仅凭同名抢走它。
+    private fun AbstractBean.usesAddressName() = this is ShadowsocksBean || forceResolve && this !is InternalBean
+
+    private fun AbstractBean.hasAddressSuffix(): Boolean {
         if (originalAddresses.isEmpty()) return false
         val start = name.lastIndexOf(" (")
         if (start < 0 || !name.endsWith(')')) return false
