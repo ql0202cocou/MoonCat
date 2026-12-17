@@ -67,8 +67,9 @@ class TrafficCheckpointTest : UiTestBase() {
         val cleared = rows[3]
         val shared = rows[7]
         val initial = persisted(shared.id)
-        val run = Run(cleared, shared)
+        // 统计开关在建账时取值，先打开再建账
         DataStore.profileTrafficStatistics = true
+        val run = Run(cleared, shared)
         run.stats.route(TAG_PROXY, 10, 100)
         run.tick(1000)
         val beforeClear = run.accounting.claim()
@@ -112,6 +113,28 @@ class TrafficCheckpointTest : UiTestBase() {
         assertEquals(21L, round.rxSession)
         assertEquals(TrafficTotals(13, 5), persisted(cleared.id))
         assertEquals(TrafficTotals(initial.rx + 21, initial.tx + 8), persisted(shared.id))
+    }
+
+    @Test
+    fun `运行中改统计开关要重载才生效，关闭期间的字节不补写`() = ui.bg {
+        val row = UiFixtures.install().profiles[3]
+        DataStore.profileTrafficStatistics = false
+        val off = Run(row)
+        off.stats.route(TAG_PROXY, 15, 45)
+        off.tick(1000)
+        // 运行中打开：这次运行仍不记节点流量，关闭期间的字节不会在下一个检查点或停止时写进库
+        DataStore.profileTrafficStatistics = true
+        off.stats.route(TAG_PROXY, 1, 2)
+        off.tick(60_000)
+        off.looper.persistStats()
+        assertEquals(TrafficTotals(0, 0), persisted(row.id))
+
+        // 反方向：开启时启动的运行中途关掉，这次运行照常记到停止
+        val on = Run(SagerDatabase.proxyDao.getById(row.id)!!)
+        DataStore.profileTrafficStatistics = false
+        on.stats.route(TAG_PROXY, 4, 7)
+        on.tick(60_000)
+        assertEquals(TrafficTotals(7, 4), persisted(row.id))
     }
 
     @Test

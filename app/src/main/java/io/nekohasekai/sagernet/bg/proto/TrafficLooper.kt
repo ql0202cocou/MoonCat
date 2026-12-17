@@ -38,6 +38,11 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
     @Volatile
     private var accounting: TrafficAccounting? = null
 
+    // 节点流量统计开关在建账时取一次，整次运行的记账落库与界面推送都按它：运行中改开关要重载才生效
+    //（设置页会提示），否则关闭期间留在内存里的字节会在重新打开后补写进库
+    @Volatile
+    private var countNodes = false
+
     // 只在 loop 协程里用：前台回调收过哪些推送
     private val posts = TrafficPosts<IBinder>()
 
@@ -56,7 +61,7 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
 
     // 停采样之后、关核心之前，把最后一段字节记给本次运行。没建账（停在启动前或启动时统计关闭）就没有可结算的计数。
     fun collectFinal() {
-        if (!DataStore.profileTrafficStatistics) return
+        if (!countNodes) return
         accounting?.sweep(SystemClock.elapsedRealtime())
     }
 
@@ -71,13 +76,13 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
     // ACTION_SHUTDOWN 不走正常关停，只在有限时间内保存已采样的增量。
     suspend fun persistStats(): Unit = onIoDispatcher {
         val active = accounting ?: return@onIoDispatcher
-        if (DataStore.profileTrafficStatistics) persistIncrements(active)
+        if (countNodes) persistIncrements(active)
     }
 
     // 销毁期间 data.proxy 可能已清空或换代，节点绑定与恢复世代始终取自这次运行。
     private suspend fun flushStats(): List<TrafficData> = onIoDispatcher {
         val accounting = accounting ?: return@onIoDispatcher emptyList()
-        if (!DataStore.profileTrafficStatistics) return@onIoDispatcher emptyList()
+        if (!countNodes) return@onIoDispatcher emptyList()
         persistIncrements(accounting)
         val traffic = owner.config.traffic
         TrafficAccounting.rowsToPersist(traffic.tags, accounting.snapshot(), traffic.members).toTrafficData()
@@ -103,7 +108,7 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
             nextCheckpointAt = now + CHECKPOINT_INTERVAL_MS
             try {
                 onIoDispatcher {
-                    if (DataStore.profileTrafficStatistics) persistIncrements(accounting)
+                    if (countNodes) persistIncrements(accounting)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -167,7 +172,7 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
         val accounting = accounting ?: return
         Logs.d("select traffic count $TAG_PROXY to $id")
         val old = accounting.select(id) ?: return
-        if (old.isNotEmpty() && DataStore.profileTrafficStatistics) {
+        if (old.isNotEmpty() && countNodes) {
             persistIncrements(accounting, old.keys)
         }
     }
@@ -176,6 +181,7 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
         synchronized(startupLock) {
             accounting?.let { return@synchronized it }
             if (Logs.enabled) config.traffic.tags.forEach { (tag, ids) -> Logs.d("traffic count $tag to $ids") }
+            countNodes = DataStore.profileTrafficStatistics
             TrafficAccounting.of(config, query, startedAt).also { active ->
                 pendingClears?.let { if (it.isNotEmpty()) active.clear(it) }
                 pendingClears = null
@@ -195,7 +201,7 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
         }
         val delayMs = DataStore.speedInterval.toLong()
         val showDirectSpeed = DataStore.showDirectSpeed
-        val profileTrafficStatistics = DataStore.profileTrafficStatistics
+        val profileTrafficStatistics = countNodes
         // 关闭测速显示时仍每秒采样，节点累计与周期落库继续运行。
         val countingOnly = delayMs == 0L
         val loopDelay = if (countingOnly) 1000L else delayMs

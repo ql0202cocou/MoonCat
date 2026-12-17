@@ -251,7 +251,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             needReload()
             true
         }
-        reloadOn(Key.SHOW_DIRECT_SPEED)
+        // 一次运行只按启动时的开关记节点流量（见 TrafficLooper.countNodes），改了要重载
+        reloadOn(Key.SHOW_DIRECT_SPEED, Key.PROFILE_TRAFFIC_STATISTICS)
     }
 
     private fun setupRoute() {
