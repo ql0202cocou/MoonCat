@@ -216,7 +216,8 @@ class TrafficScenarioTest {
         run.rounds(2)
         // 旧：选 1 的两轮速度与会话量为 0
         assertEquals(listOf(100L, 1000), run.speed().take(2))
-        assertEquals(setOf(1L, 4L), run.acc.select(3)!!.keys)
+        // 链 4 只含节点 1、与它共用出站；选 1 时只记给 1，不再连带未选中的别名 4
+        assertEquals(setOf(1L), run.acc.select(3)!!.keys)
         run.rounds(2)
         run.acc.select(4)
         run.rounds(2)
@@ -224,7 +225,7 @@ class TrafficScenarioTest {
         assertEquals(d(6000, 600), run.delta(1))
         assertEquals(d(2000, 200), run.delta(2))
         assertEquals(d(2000, 200), run.delta(3))
-        assertEquals(d(4000, 400), run.delta(4))
+        assertEquals(d(2000, 200), run.delta(4))
         assertEquals(listOf(100L, 1000, 3, 30, 600, 6000), run.speed())
     }
 

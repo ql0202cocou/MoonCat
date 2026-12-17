@@ -14,7 +14,8 @@ import io.nekohasekai.sagernet.fmt.TrafficTotals
  * 记账规则：
  * - 每个查询到的节点出站，增量记给它在 [TrafficBindings.tags] 里的节点集合，集合里每个节点加一次（列表里重复的 id
  *   只加一次）；同一节点在几个出站里，就各出站的增量都加给它。
- * - 选择器模式下 proxy 的增量记给当前选中成员所在出站的整个集合（成员、分组的前置 / 落地、链的各跳）。
+ * - 选择器模式下 proxy 的增量记给当前选中成员自己那条链的集合（成员、分组的前置 / 落地、链的各跳，见
+ *   [TrafficBindings.members]）；共用同一出站的别名互不记账。
  * - bypass 只进直连速率，不记给任何节点。
  * - 代理速率与本次会话量按出站汇总：每个查询到的非 bypass 出站计一次；会话量不因清除节点流量而减少。
  * - 速率 = 本轮字节 × 1000 / 距上一轮的毫秒数（第一轮从 startedAt 算起），间隔不大于 0 时为 0（字节照记）。
@@ -64,9 +65,13 @@ class TrafficAccounting(
     private val sets: Map<String, LongArray> =
         bindings.tags.mapValues { (_, ids) -> ids.distinct().toLongArray() }
 
+    // 选择器成员 id → 它自己那条链上的节点 id（去重，保持列表顺序）
+    private val members: Map<Long, LongArray> =
+        bindings.members.mapValues { (_, ids) -> ids.distinct().toLongArray() }
+
     // 节点 id → [rx, tx]
     private val totals = LinkedHashMap<Long, LongArray>().apply {
-        for (ids in sets.values) for (id in ids) {
+        for (ids in sets.values + members.values) for (id in ids) {
             if (id !in this) this[id] = bindings.initial.getValue(id).let { longArrayOf(it.rx, it.tx) }
         }
     }
@@ -201,10 +206,10 @@ class TrafficAccounting(
         totals.entries.associateTo(LinkedHashMap()) { (id, t) -> id to t.toTotals() }
     }
 
-    // 选中成员的集合：它所在出站的集合。成员的出站没有登记统计时（单跳、复用了别的链已建的出站），
+    // 选中成员的集合：构建记下的它自己那条链。没记的（旧的构建结果）退回它所在出站的集合；出站也没有登记统计时
     // 那个出站上只有它自己，记给它一个；它不在任何集合里时（没有初始累计）不记给节点
     private fun memberSet(id: Long, tag: String): LongArray =
-        sets[tag] ?: if (id in totals) longArrayOf(id) else EMPTY
+        members[id] ?: sets[tag] ?: if (id in totals) longArrayOf(id) else EMPTY
 
     private fun credit(ids: LongArray, rx: Long, tx: Long) {
         if (rx == 0L && tx == 0L) return
@@ -238,10 +243,13 @@ class TrafficAccounting(
             )
 
         /**
-         * 停止 / 持久化时写库的行：[bound]（所属运行实例的统计关联，tag → 节点 id）里的每个节点一行，按 id 去重、保持
-         * 列表顺序，值取记账快照 [totals]；快照里没有的节点不写。
+         * 停止 / 持久化时写库的行：[bound]（所属运行实例的统计关联，tag → 节点 id）与 [members]（选择器成员各自的链）
+         * 里的每个节点一行，按 id 去重、保持列表顺序，值取记账快照 [totals]；快照里没有的节点不写。
          */
-        fun rowsToPersist(bound: Map<String, List<Long>>, totals: Map<Long, TrafficTotals>): Map<Long, TrafficTotals> =
-            bound.values.flatten().distinct().mapNotNull { id -> totals[id]?.let { id to it } }.toMap(LinkedHashMap())
+        fun rowsToPersist(
+            bound: Map<String, List<Long>>, totals: Map<Long, TrafficTotals>, members: Map<Long, List<Long>> = emptyMap(),
+        ): Map<Long, TrafficTotals> =
+            (bound.values.flatten() + members.values.flatten()).distinct()
+                .mapNotNull { id -> totals[id]?.let { id to it } }.toMap(LinkedHashMap())
     }
 }

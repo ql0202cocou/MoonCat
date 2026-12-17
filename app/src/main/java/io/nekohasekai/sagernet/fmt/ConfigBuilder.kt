@@ -277,6 +277,9 @@ private fun fullConfigResult(proxy: ProxyEntity) = ConfigBuildResult(
 internal fun ProxyEntity.isFullConfig() =
     type == TYPE_CONFIG && (requireBean() as ConfigBean).type == 0
 
+// 已建全局出站的复用键：节点 id 与这一跳是否带多路复用（见 ConfigBuild.globalKey）
+private data class GlobalHop(val id: Long, val mux: Boolean)
+
 // 一次配置构建。下面的状态由 build() 依次运行的各段共用；填 sing-box 选项的段写成 MyOptions 的扩展。
 // 输入只来自 input（设置、数据快照、包名 UID、平台能力），不读 DataStore、DAO、PackageCache、插件，也不改调用方的
 // 对象；proxy 是从 input.main 新建的主节点，整次构建只此一份。
@@ -295,10 +298,12 @@ private class ConfigBuild(
     val forExport = input.mode == ConfigBuildMode.EXPORT
 
     val trafficMap = HashMap<String, List<ProxyEntity>>()
+    // 选择器成员 id → 它自己那条链上登记流量的节点；共用出站的别名靠它区分（见 TrafficBindings.members）
+    private val memberTraffic = LinkedHashMap<Long, List<ProxyEntity>>()
     private val trafficMappingInbounds = LinkedHashSet<String>()
     val tagMap = LinkedHashMap<Long, String>()
     private var selectorMemberTags: Map<Long, String> = emptyMap()
-    val globalOutbounds = HashMap<Long, String>()
+    val globalOutbounds = HashMap<GlobalHop, String>()
     val selectorNames = HashSet<String>()
     // 配置名若和内置出站标签同名，就会撞名
     val reservedSelectorTags = setOf(TAG_PROXY, TAG_DIRECT, TAG_BYPASS, TAG_BLOCK)
@@ -435,7 +440,7 @@ private class ConfigBuild(
             gson.toJson(configMap),
             externalChains,
             proxy.id,
-            trafficBindingsOf(trafficMap, configMap, trafficMappingInbounds),
+            trafficBindingsOf(trafficMap, configMap, trafficMappingInbounds, memberTraffic),
             tagMap,
             selectorGroup?.id ?: -1L,
             boxIndexNames(configMap),
@@ -587,7 +592,7 @@ private class ConfigBuild(
         val chainTrafficList = plan.trafficList()
 
         // 与 linkHop 里 existing 的判断相同：全局出站只在最后一跳登记，这条链写到最后一跳之前不会改它
-        val reusesLast = globalOutbounds[profileList.last().id] != null
+        val reusesLast = globalOutbounds[plan.hops.last().globalKey()] != null
         val sockets = plan.hops.mapIndexed { index, hop ->
             if (index == plan.hops.lastIndex && reusesLast) null else allocateSockets(hop)
         }
@@ -651,7 +656,7 @@ private class ConfigBuild(
             groupDomain(proxyEntity, bean)?.let { groupNsDomains += it }
         }
 
-        val tagOut = linkHop(chain, index, proxyEntity) ?: return
+        val tagOut = linkHop(chain, index, hop) ?: return
         // 外核跳的端口在 commitChain 开头已分好；没分的只有复用的最后一跳，它在上面 linkHop 处已返回
         val core = hop.core
         val currentOutbound = when (core) {
@@ -782,7 +787,8 @@ private class ConfigBuild(
 
     // 确定这一跳的出站标签，并把上一跳接到它上面；若这一跳是更早已构建的
     // 全局出站则返回 null，没有东西需要再构建。
-    private fun MyOptions.linkHop(chain: ChainState, index: Int, proxyEntity: ProxyEntity): String? {
+    private fun MyOptions.linkHop(chain: ChainState, index: Int, hop: HopPlan): String? {
+        val proxyEntity = hop.entity
         val profileList = chain.profileList
         val chainTag = chain.chainTag
         // tagOut：某个配置对应的 v2ray 出站标签
@@ -802,9 +808,12 @@ private class ConfigBuild(
         var needGlobal = false
 
         // 第一个配置（链的入口）设为全局
+        val globalKey = hop.globalKey()
         if (index == profileList.lastIndex) {
             needGlobal = true
             tagOut = "g-" + proxyEntity.id
+            // 同一节点的另一种多路复用设置已占用这个名字
+            if (globalOutbounds.containsValue(tagOut)) tagOut += if (globalKey.mux) "-mux" else "-plain"
             bypassDNSBeans += proxyEntity.requireBean()
         }
 
@@ -823,7 +832,7 @@ private class ConfigBuild(
         // selector 成员是显示名）：必须在下面的链规则之前先解析出来，
         // 否则上一跳会 detour 到一个永远不会输出的 g-<id>，
         // sing-box 因 "dependency[g-N] not found" 拒绝启动
-        val existing = if (needGlobal) globalOutbounds[proxyEntity.id] else null
+        val existing = if (needGlobal) globalOutbounds[globalKey] else null
         if (existing != null) tagOut = existing
 
         // 链规则
@@ -848,7 +857,7 @@ private class ConfigBuild(
 
         // 到这里 tagOut 已确定；更早构建过的跳不会再输出一次
         if (existing != null) return null
-        if (needGlobal) globalOutbounds[proxyEntity.id] = tagOut
+        if (needGlobal) globalOutbounds[globalKey] = tagOut
         return tagOut
     }
 
@@ -903,12 +912,17 @@ private class ConfigBuild(
     // 拒绝整份配置。有前置 / 落地时裸的 g-<id> 不经过它们，要提交整条链：
     // linkHop 会复用已建的 g-<id>，并在外面接上前置 / 落地。链有几跳取规划的结果
     private fun MyOptions.reuseOrCommitChain(id: Long, plan: ChainPlan): String {
-        val reused = globalOutbounds[id]?.takeIf { plan.hops.size == 1 } ?: return commitChain(id, plan)
+        val reused = plan.hops.singleOrNull()?.takeIf { it.entity.id == id }?.let { globalOutbounds[it.globalKey()] }
+            ?: return commitChain(id, plan)
         // 中间跳成为规则目标或选择器成员时，也需要统计直接路由到它的用户流量。
         // 映射回流由 tracker 按本次生成的入站集合排除，不会因此重复计数。
         trafficMap.putIfAbsent(reused, plan.trafficList())
         return reused
     }
+
+    // 全局出站按节点和它实际带不带多路复用区分：链上更早的内部核心跳带了多路复用时，这一跳就不带（见 planChain），
+    // 同一节点单独使用时却带。生效选项不同的出站不能互相复用，否则复用的一方多出或缺少多路复用
+    private fun HopPlan.globalKey() = GlobalHop(entity.id, (core as? HopCore.Internal)?.multiplex != null)
 
     // 链上登记流量的节点。按 id 去重并保持顺序：HashSet<ProxyEntity> 会把两个完全相同的实体并成一个
     // （被并掉的节点的流量写不回数据库），遍历顺序也不定
@@ -929,6 +943,7 @@ private class ConfigBuild(
                 // 连接中选这个成员会解析成空 tag、什么都不做。中间跳只有链内 tag，
                 // 照常单独建一个全局 outbound，让它仍可选、可被路由规则引用
                 tagMap[it.id] = reuseOrCommitChain(it.id, plan)
+                memberTraffic[it.id] = plan.trafficList()
             }
             selectorMemberTags = tagMap.toMap()
             outbounds.add(0, Outbound_SelectorOptions().apply {

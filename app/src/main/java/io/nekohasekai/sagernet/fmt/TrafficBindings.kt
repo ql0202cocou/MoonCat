@@ -22,6 +22,8 @@ data class TrafficIncrement(val id: Long, val rx: Long, val tx: Long, val epoch:
  * - [initial]：每个节点的初始累计，取自构建用的节点；[tags] 里出现的每个 id 都必须有。
  * - [ruleTags]：用户路由规则直接指向的、以及 route.final 指向的登记了统计的节点出站（不含 proxy、bypass），选择器
  *   模式下每轮额外查询它们；取值见 ruleTrafficTags。
+ * - [members]：选择器模式下每个成员 → 它自己那条链上的节点 id（各跳与成员本身）。单跳链与它指向的节点共用一个出站，
+ *   [tags] 里那个 tag 只记得一份集合；选中谁，proxy 的字节就只记给谁的这一份。非选择器模式为空。
  */
 class TrafficBindings(
     tags: Map<String, List<Long>>,
@@ -29,6 +31,7 @@ class TrafficBindings(
     ruleTags: Set<String>,
     excludedInbounds: Set<String> = emptySet(),
     clearEpochs: Map<Long, Long> = emptyMap(),
+    members: Map<Long, List<Long>> = emptyMap(),
 ) {
     // 与初始累计取自同一个节点快照，只记录清零过的节点。
     val clearEpochs: Map<Long, Long> = Collections.unmodifiableMap(LinkedHashMap(clearEpochs))
@@ -37,12 +40,15 @@ class TrafficBindings(
     )
     val initial: Map<Long, TrafficTotals> = Collections.unmodifiableMap(LinkedHashMap(initial))
     val ruleTags: Set<String> = Collections.unmodifiableSet(LinkedHashSet(ruleTags))
+    val members: Map<Long, List<Long>> = Collections.unmodifiableMap(
+        members.entries.associateTo(LinkedHashMap()) { (id, ids) -> id to Collections.unmodifiableList(ids.toList()) }
+    )
     // 只排除本次构建生成且最终配置仍存在的映射入站；这些是已计过的外核连接回流。
     val excludedInbounds: Set<String> = Collections.unmodifiableSet(LinkedHashSet(excludedInbounds))
 
     init {
         // 缺初始值的节点若从 0 记起，落库会把它的累计清零
-        val missing = this.tags.values.flatten().filterNot { it in this.initial }
+        val missing = (this.tags.values.flatten() + this.members.values.flatten()).filterNot { it in this.initial }
         require(missing.isEmpty()) { "traffic bindings without initial totals: $missing" }
         require(this.ruleTags.all { it in this.tags }) { "rule traffic tags must be bound tags" }
     }
@@ -50,14 +56,15 @@ class TrafficBindings(
 
 // 构建登记的 tag → 节点列表（ConfigBuild.trafficMap）换算成统计关联。列表内容与顺序原样保留；初始累计取每个 id
 // 第一次出现的那份节点（同一 id 的各份取自同一份快照，只有主链里的主节点是外壳交来的那份）。configMap 是最终配置
-// （合并过自定义配置），为 null 时没有规则出站（完整配置节点）
+// （合并过自定义配置），为 null 时没有规则出站（完整配置节点）。members 是选择器成员各自那条链上的节点
 internal fun trafficBindingsOf(
     chains: Map<String, List<ProxyEntity>>, configMap: Map<String, Any?>?,
     mappingInbounds: Set<String> = emptySet(),
+    members: Map<Long, List<ProxyEntity>> = emptyMap(),
 ): TrafficBindings {
     val initial = LinkedHashMap<Long, TrafficTotals>()
     val epochs = LinkedHashMap<Long, Long>()
-    for (list in chains.values) for (ent in list) if (ent.id !in initial) {
+    for (list in chains.values + members.values) for (ent in list) if (ent.id !in initial) {
         if (ent.trafficEpoch != 0L) epochs[ent.id] = ent.trafficEpoch
         initial[ent.id] = TrafficTotals(rx = ent.rx, tx = ent.tx)
     }
@@ -69,6 +76,7 @@ internal fun trafficBindingsOf(
         initial,
         configMap?.let { ruleTrafficTags(it, chains.keys, excluded) } ?: emptySet(),
         excluded, epochs,
+        members.mapValues { (_, list) -> list.map { it.id } },
     )
 }
 

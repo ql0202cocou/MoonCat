@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.RuleEntity
 import io.nekohasekai.sagernet.fmt.EntityFixtures.socks
 import io.nekohasekai.sagernet.fmt.internal.ChainBean
+import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -112,6 +113,48 @@ class SelectorGroupTest {
             assertEquals(mode.name, expected, outboundFor("selected.example.org"))
             // 规则选「代理」时仍跟着选择器走
             assertEquals(mode.name, TAG_PROXY, outboundFor("proxy.example.org"))
+        }
+    }
+
+    private fun vmessMux(id: Long, userOrder: Long) = ProxyEntity(id = id, groupId = 1, userOrder = userOrder)
+        .putBean(VMessBean().apply {
+            name = "vmess-$id"
+            serverAddress = "v$id.example.com"
+            serverPort = 443
+            uuid = "00000000-0000-0000-0000-0000000000%02x".format(id)
+            alterId = 0
+            initializeDefaultValues()
+            enableMux = true
+        })
+
+    @Test
+    fun `链与单独使用的入口按各自的多路复用建出站，与成员顺序无关`() {
+        // A（1）是链 C（3）的入口、B（2）是出口，三者都在同一选择器组里；两种顺序先建链或先建 A
+        for (chainFirst in listOf(true, false)) {
+            val group = ProxyGroup(id = 1, isSelector = true)
+            val entry = vmessMux(1, userOrder = if (chainFirst) 3 else 1)
+            val exit = vmessMux(2, userOrder = 2)
+            val chain = ProxyEntity(id = 3, groupId = 1, userOrder = if (chainFirst) 1 else 3).putBean(ChainBean().apply {
+                initializeDefaultValues()
+                proxies = listOf(entry.id, exit.id)
+            })
+            val source = MemoryConfigDataSource(listOf(group), listOf(entry, exit, chain), emptyList())
+            val main = ProfileRecord.of(entry)
+            val result = buildConfig(ConfigInput(ConfigBuildMode.RUN, main, testConfigSettings(),
+                ConfigSnapshot.collect(source, main, ConfigBuildMode.RUN), emptyMap(), FakeConfigPlatform()))
+            val outbounds = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("outbounds")
+                .map { it.asJsonObject }.associateBy { it["tag"].asString }
+            fun mux(tag: String) = outbounds.getValue(tag).getAsJsonObject("multiplex")?.get("protocol")?.asString
+            val at = "chainFirst=$chainFirst"
+            // 单独使用的 A 带多路复用
+            assertEquals(at, "h2mux", mux(result.selectorMemberTags.getValue(entry.id)))
+            // 链上只有出口带多路复用，入口不带
+            val chainExit = outbounds.getValue(result.selectorMemberTags.getValue(chain.id))
+            assertEquals(at, "h2mux", mux(chainExit["tag"].asString))
+            val chainEntry = chainExit["detour"].asString
+            assertNull(at, mux(chainEntry))
+            assertEquals(at, "v1.example.com", outbounds.getValue(chainEntry)["server"].asString)
+            assertEquals(at, outbounds.size, outbounds.values.map { it["tag"].asString }.distinct().size)
         }
     }
 

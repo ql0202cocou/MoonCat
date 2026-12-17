@@ -1,6 +1,16 @@
 package io.nekohasekai.sagernet.bg.proto
 
+import io.nekohasekai.sagernet.database.ProxyGroup
+import io.nekohasekai.sagernet.fmt.ConfigBuildMode
+import io.nekohasekai.sagernet.fmt.ConfigInput
+import io.nekohasekai.sagernet.fmt.ConfigSnapshot
+import io.nekohasekai.sagernet.fmt.EntityFixtures
+import io.nekohasekai.sagernet.fmt.FakeConfigPlatform
+import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
+import io.nekohasekai.sagernet.fmt.ProfileRecord
 import io.nekohasekai.sagernet.fmt.TAG_BYPASS
+import io.nekohasekai.sagernet.fmt.buildConfig
+import io.nekohasekai.sagernet.fmt.testConfigSettings
 import io.nekohasekai.sagernet.fmt.TAG_PROXY
 import io.nekohasekai.sagernet.fmt.TrafficBindings
 import io.nekohasekai.sagernet.fmt.TrafficTotals
@@ -59,6 +69,36 @@ class TrafficAccountingTest {
     private fun stats(b: TrafficBindings) = FakeStats(b.tags.keys + TAG_PROXY + TAG_BYPASS)
 
     private fun queries(vararg tags: String) = tags.flatMap { listOf("$it/uplink", "$it/downlink") }
+
+    @Test
+    fun `共用出站的单跳链别名只给选中的成员记账`() {
+        // 节点 1 与都只含它的链 2、3 在同一选择器组：三者共用一个出站
+        val group = ProxyGroup(id = 1, isSelector = true)
+        val profiles = listOf(EntityFixtures.socks(1, 1), EntityFixtures.chain(2, 1), EntityFixtures.chain(3, 1))
+        val main = ProfileRecord.of(profiles[1])
+        val source = MemoryConfigDataSource(listOf(group), profiles, emptyList())
+        val result = buildConfig(ConfigInput(ConfigBuildMode.RUN, main, testConfigSettings(),
+            ConfigSnapshot.collect(source, main, ConfigBuildMode.RUN), emptyMap(), FakeConfigPlatform()))
+        assertEquals(1, result.selectorMemberTags.values.distinct().size)
+        assertEquals(mapOf(1L to listOf(1L), 2L to listOf(1L, 2L), 3L to listOf(1L, 3L)), result.traffic.members)
+        val s = FakeStats(result.traffic.tags.keys + TAG_PROXY + TAG_BYPASS)
+        val acc = TrafficAccounting.of(result, s::query, 0)
+        var now = 0L
+        // 初始选中构建的主节点（链 2），再依次切到 1、3
+        for ((selected, credited) in listOf(2L to setOf(1L, 2L), 1L to setOf(1L), 3L to setOf(1L, 3L))) {
+            if (selected != result.mainEntId) acc.select(selected)
+            val before = acc.snapshot()
+            s.route(TAG_PROXY, 100, 0)
+            acc.sweep(++now)
+            val after = acc.snapshot()
+            val got = after.keys.filter { after.getValue(it).tx - before.getValue(it).tx == 100L }.toSet()
+            assertEquals("selected=$selected", credited, got)
+            assertEquals("selected=$selected", setOf(1L, 2L, 3L), after.keys)
+        }
+        // 停止落库包括只出现在成员集合里的链
+        assertEquals(setOf(1L, 2L, 3L), TrafficAccounting.rowsToPersist(
+            result.traffic.tags, acc.snapshot(), result.traffic.members).keys)
+    }
 
     @Test
     fun `单出站多节点：每个节点都加同一份增量，基数带上`() {

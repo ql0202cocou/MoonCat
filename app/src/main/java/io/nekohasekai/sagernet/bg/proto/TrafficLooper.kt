@@ -79,7 +79,8 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
         val accounting = accounting ?: return@onIoDispatcher emptyList()
         if (!DataStore.profileTrafficStatistics) return@onIoDispatcher emptyList()
         persistIncrements(accounting)
-        TrafficAccounting.rowsToPersist(owner.config.traffic.tags, accounting.snapshot()).toTrafficData()
+        val traffic = owner.config.traffic
+        TrafficAccounting.rowsToPersist(traffic.tags, accounting.snapshot(), traffic.members).toTrafficData()
     }
 
     // 取走这些节点的增量并加到库里；库写失败把基线退回去再抛出，下次落库补上
