@@ -40,9 +40,12 @@ internal class SubscriptionNames {
 
 // 只剔除旧行的本地 JSON，订阅下发的覆写始终参与比较。去重、配置变化和事务复核仍比较整份配置。
 private fun AbstractBean.subscriptionKey(): Any {
-    if (customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
+    // 旧库里的跳端口仍可能是连字符写法。只在订阅匹配时换算，写库时仍应识别格式变化并清除旧测速。
+    val normalized = (this as? ConfigBean)?.normalizedHysteriaConfig()
+    if (normalized == null && customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
     if (this is InternalBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
     return clone().apply {
+        if (this is ConfigBean && normalized != null) config = normalized
         customOutboundJson = ""
         customConfigJson = ""
     }.comparisonKey()
@@ -151,6 +154,13 @@ private fun AbstractBean.accountWithoutServer(): Any? {
     }.comparisonKey()
 }
 
+// 未开启强制解析时，已知的 IP 字面量也要记下来源，否则首次开启时会把它误认成旧版解析结果。
+private fun AbstractBean.isLiteralShadowsocks(): Boolean {
+    if (this is ShadowsocksBean) return serverAddress.isIpAddress()
+    if (this !is ConfigBean || nodeOutbound()?.get("type")?.asString != "shadowsocks") return false
+    return dialServer()?.isIpAddress() == true
+}
+
 // 地址与显示名会在解析过程中改变，用对象身份保存解析前的摘要和已核实的绑定。
 internal class SubscriptionMatches(
     private val existing: List<ProxyEntity>,
@@ -162,32 +172,38 @@ internal class SubscriptionMatches(
     private val rows = IdentityHashMap<AbstractBean, ProxyEntity>()
     private val used = HashSet<Long>()
     private val sources = IdentityHashMap<AbstractBean, String>()
-    // 旧行的序号可能在改写 IP 之前生成，解析后不能再从 displayAddress() 复原域名。
-    private val originalAddresses = incoming.asSequence().filter { it in anonymous && it.usesAddressName() }
-        .mapTo(hashSetOf()) { it.displayAddress() }
+    private val resolutionOverrides = IdentityHashMap<AbstractBean, String>()
+    private val originalAddresses: Set<String>
     private val hasPublishedOverrides = incoming.any {
         !it.customOutboundJson.isNullOrEmpty() || !it.customConfigJson.isNullOrEmpty()
     }
 
     init {
-        // 只为需要区分原始地址与解析结果的无标签节点留摘要。关闭强制解析的首轮也可据此认回旧行。
-        if (forceResolve || existing.any { it.subscriptionSource != null }) {
+        if (anonymous.isNotEmpty()) {
+            // 关闭强制解析的首轮也要按原始配置认回旧行。写库时域名恢复原文后即可清除摘要。
+            val old = existing.filter { it.subscriptionSource != null }.groupBy { it.subscriptionSource }
             val digest = MessageDigest.getInstance("SHA-256")
-            for (bean in incoming) if (bean in anonymous) {
+            for (bean in incoming) {
+                if (bean !in anonymous || !forceResolve && old.isEmpty() && !bean.isLiteralShadowsocks()) continue
                 val type = ProxyEntity().putBean(bean).type
                 sources[bean] = "$type:" + bean.comparisonDigest(digest).toHexString()
             }
-            val old = existing.filter { it.subscriptionSource != null }.groupBy { it.subscriptionSource }
             val candidates = incoming.filter { it in sources }.groupBy { sources[it] }
             for ((key, entries) in old) {
                 val row = entries.singleOrNull() ?: continue
                 bind(candidates[key]?.singleOrNull() ?: continue, row)
             }
         }
+        // 已按来源唯一绑定的无标签节点不会再争用其他行。只记录仍有冲突可能的地址，
+        // 解析后无法再从已写入 IP 的 displayAddress() 复原域名。
+        originalAddresses = incoming.asSequence().filter { it in anonymous && it !in rows && it.usesAddressName() }
+            .mapTo(hashSetOf()) { it.displayAddress() }
     }
 
     operator fun get(bean: AbstractBean): ProxyEntity? = rows[bean]
-    fun sourceFor(bean: AbstractBean): String? = if (forceResolve) sources[bean] else null
+    fun sourceFor(bean: AbstractBean): String? = sources[bean]?.takeIf { forceResolve || bean.isLiteralShadowsocks() }
+    fun resolutionOverride(bean: AbstractBean): String? =
+        rows[bean]?.requireBean()?.customOutboundJson ?: resolutionOverrides[bean] ?: bean.customOutboundJson
     fun deletions() = existing.filterNot { it.id in used }
 
     private fun bind(bean: AbstractBean, row: ProxyEntity) {
@@ -270,10 +286,15 @@ internal class SubscriptionMatches(
             if (row.subscriptionSource != null || previous.dialServer()?.isIpAddress() != true) continue
             if (!previous.name.isNullOrBlank() && !(previous is ShadowsocksBean && previous.hasAddressSuffix())) continue
             val bean = candidates[key]?.singleOrNull() ?: continue
-            if (bean !in anonymous || bean.serverDomain() == null || supportsAddressRewrite(bean, previous.customOutboundJson)) continue
+            if (bean.serverDomain() == null || supportsAddressRewrite(bean, previous.customOutboundJson)) continue
             if (!bean.customOutboundJson.isNullOrEmpty() && bean.customOutboundJson != previous.customOutboundJson) continue
             if (!bean.customConfigJson.isNullOrEmpty() && bean.customConfigJson != previous.customConfigJson) continue
-            bind(bean, row)
+            if (bean in anonymous) {
+                bind(bean, row)
+            } else if (previous.name.isNotBlank() && previous.name == bean.name && !previous.customOutboundJson.isNullOrBlank()) {
+                // 同名且新旧账户均唯一，显式标签只是形似自动序号。先取解析策略，最终归属仍在解析后核对。
+                resolutionOverrides[bean] = previous.customOutboundJson
+            }
         }
     }
 

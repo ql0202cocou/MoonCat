@@ -51,6 +51,7 @@ import io.nekohasekai.sagernet.ktx.onIoDispatcher
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.widget.MainContentHost
 import io.nekohasekai.sagernet.widget.MainContentHostOwner
+import io.nekohasekai.sagernet.widget.StreetFooter
 import io.nekohasekai.sagernet.widget.safeDrawingTypes
 import io.nekohasekai.sagernet.widget.systemBarMargins
 import io.nekohasekai.sagernet.bg.ServiceRegistry
@@ -97,7 +98,7 @@ class MainActivity : ThemedActivity(),
 
     // 建界面时固定布局版本，后台设置监听只读这个值，不在写入线程访问主题或视图。
     private val streetLayout by lazy { isStreet }
-    private val streetFooter by lazy { binding.root.findViewById<View>(R.id.street_footer) }
+    private val streetFooter by lazy { binding.root.findViewById<StreetFooter>(R.id.street_footer) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,7 +125,7 @@ class MainActivity : ThemedActivity(),
             val safeDrawing = insets.getInsets(safeDrawingTypes)
             for (apply in floatingMargins) apply(safeDrawing)
             if (footer != null) {
-                footer.setPadding(safeDrawing.left, 0, safeDrawing.right, safeDrawing.bottom)
+                footer.applySystemBars(safeDrawing)
                 footer.isVisible = !insets.isVisible(WindowInsetsCompat.Type.ime())
             }
             insets

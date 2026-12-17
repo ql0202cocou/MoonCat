@@ -4,6 +4,8 @@ import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.filterValidEndpoint
 import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria1Json
 import io.nekohasekai.sagernet.fmt.hysteria.parseHysteria2Json
+import io.nekohasekai.sagernet.fmt.hysteria.parseHysteriaPorts
+import io.nekohasekai.sagernet.fmt.hysteria.toSingBoxPorts
 import io.nekohasekai.sagernet.fmt.requireValidEndpoint
 import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.trojan_go.parseTrojanGo
@@ -21,17 +23,57 @@ internal fun JSONObject.singBoxOutbound(label: String? = getStr("tag")) = Config
 // sing-quic 用冒号分隔跳端口范围，右端省略时取 65535。只接受十进制数字，不展开端口列表。
 private val hoppingRange = Regex("([0-9]+):([0-9]*)")
 
+private fun validHysteriaRange(value: Any?): Boolean {
+    val range = hoppingRange.matchEntire(value as? String ?: return false) ?: return false
+    val first = range.groupValues[1].toIntOrNull() ?: return false
+    val last = range.groupValues[2].ifEmpty { "65535" }.toIntOrNull() ?: return false
+    return first in 1..65535 && last in first..65535
+}
+
 private fun JSONObject.hasHysteriaPortRanges(): Boolean {
-    fun valid(value: Any?): Boolean {
-        val range = hoppingRange.matchEntire(value as? String ?: return false) ?: return false
-        val first = range.groupValues[1].toIntOrNull() ?: return false
-        val last = range.groupValues[2].ifEmpty { "65535" }.toIntOrNull() ?: return false
-        return first in 1..65535 && last in first..65535
-    }
     return when (val ports = opt("server_ports")) {
-        is JSONArray -> ports.length() > 0 && (0 until ports.length()).all { valid(ports.opt(it)) }
-        else -> valid(ports)
+        is JSONArray -> ports.length() > 0 && (0 until ports.length()).all { validHysteriaRange(ports.opt(it)) }
+        else -> validHysteriaRange(ports)
     }
+}
+
+// 原始出站也接受旧协议节点的单端口、连字符区间和逗号列表。保留合法的开放区间和原有的单值形式，
+// 任意一项损坏时拒绝整个节点，不能让协议解析器兜底到 443 或只留下部分端口。
+private fun JSONObject.normalizeHysteriaRanges(): Boolean {
+    val ports = opt("server_ports") ?: return false
+    val ranges = ArrayList<String>()
+    var changed = false
+    fun add(value: Any?) {
+        require(value is String) { "Invalid Hysteria port range" }
+        for (item in value.split(',')) {
+            val part = item.trim()
+            if (validHysteriaRange(part)) {
+                ranges += part
+                if (part != value) changed = true
+            } else {
+                ranges += parseHysteriaPorts(part).toSingBoxPorts()
+                changed = true
+            }
+        }
+    }
+    if (ports is JSONArray) {
+        require(ports.length() > 0 || has("server_port")) { "Missing Hysteria port" }
+        for (index in 0 until ports.length()) add(ports.opt(index))
+    } else add(ports)
+    if (changed) put("server_ports", if (ports is String && ranges.size == 1) ranges.single() else JSONArray(ranges))
+    return changed
+}
+
+// 历史行或手写出站可能并非合法 JSON，无法确认时维持原文比较。
+internal fun ConfigBean.normalizedHysteriaConfig(): String? {
+    val raw = config ?: return null
+    if (type != 1 || !raw.contains("\"server_ports\"")) return null
+    return runCatching {
+        val node = JSONObject(raw)
+        if (node.getStr("type") == "hysteria2" && node.isNull("realm") && node.normalizeHysteriaRanges()) {
+            node.toString()
+        } else null
+    }.getOrNull()
 }
 
 // 只在副本上归一化旧订阅写法。JSONObject.getInt 会截断小数和溢出的 Long，不能用于这一步。
@@ -90,9 +132,10 @@ private fun JSONObject.rawHysteria2(): ConfigBean {
         return node.singBoxOutbound(getStr("tag") ?: getStr("remarks"))
     }
     val node = normalizedOutbound()
-    // 丢弃旧版的零占位时仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
+    val portsChanged = node.normalizeHysteriaRanges()
+    // 规范化端口后仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
     val label = getStr("tag") ?: getStr("remarks") ?:
-        if (has("server_port") && !node.has("server_port")) singBoxOutbound().displayName() else null
+        if (portsChanged || has("server_port") && !node.has("server_port")) singBoxOutbound().displayName() else null
     val bean = node.parseHysteria2Json()
     bean.requireValidEndpoint()
     if (!node.has("server_ports") && !node.has("server_port")) {

@@ -120,6 +120,53 @@ class RawUpdaterJsonTest {
     }
 
     @Test
+    fun rawHysteria2NormalizesLegacyHoppingWithoutChangingTlsOrInput() {
+        for (field in listOf("certificate_sha256", "certificate_public_key_sha256", "certificate")) {
+            val tls = JSONObject().put("enabled", true).put("server_name", "front.example.org")
+                .put(field, if (field == "certificate") JSONArray().put("first").put("second") else pin)
+            val node = pinned().put("tls", tls).put("hop_interval", "15s")
+                .put("server_ports", JSONArray().put("443-445").put("8443").put("9000:").put("80:81")).apply {
+                    remove("server_port")
+                }
+            val before = node.toString()
+            val expected = JSONObject(before)
+                .put("server_ports", JSONArray().put("443:445").put("8443:8443").put("9000:").put("80:81"))
+            for (input in listOf(node, JSONArray().put(node), JSONObject().put("outbounds", JSONArray().put(node)))) {
+                val bean = parseJSON(input).single() as ConfigBean
+                val out = JSONObject(buildSingBoxOutbound(bean, false).asMap())
+                assertEquals(JsonParser.parseString(expected.toString()), JsonParser.parseString(out.toString()))
+                assertEquals(before, node.toString())
+            }
+        }
+    }
+
+    @Test
+    fun rawHysteria2HandlesScalarAndCommaSeparatedHopping() {
+        val node = pinned().apply { remove("server_port") }
+        for ((input, expected) in listOf("443" to "443:443", "443-445" to "443:445", "443:" to "443:")) {
+            val bean = parseJSON(node.put("server_ports", input)).single() as ConfigBean
+            assertEquals(expected, JSONObject(bean.config).getString("server_ports"))
+        }
+        val combined = parseJSON(node.put("server_ports", JSONArray().put("443, 8443-8445"))).single() as ConfigBean
+        val ranges = JSONObject(combined.config).getJSONArray("server_ports")
+        assertEquals(2, ranges.length())
+        assertEquals("443:443", ranges.getString(0))
+        assertEquals("8443:8445", ranges.getString(1))
+    }
+
+    @Test
+    fun invalidRawHoppingIsRejectedWithoutLosingValidNeighbors() {
+        val nodes = JSONArray().put(ss("keep"))
+        for (bad in listOf("0", "65536", "90-80", "443-abc", "443::445", "443:65536", " ", "80,", true)) {
+            nodes.put(pinned().put("server_ports", JSONArray().put("80:81").put(bad)).apply {
+                remove("server_port")
+            })
+        }
+        assertEquals(listOf("keep"), parseJSON(nodes).map { it.name })
+        assertEquals(listOf("keep"), parseJSON(JSONObject().put("outbounds", nodes)).map { it.name })
+    }
+
+    @Test
     fun invalidTypedPortsNeverGetTruncatedOrDefaulted() {
         for (port in listOf(0, 65536, 443.5, "443.5", "bad", 4294967739L)) {
             val nodes = JSONArray().put(ss().put("server_port", port)).put(pinned().put("server_port", port))

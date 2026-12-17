@@ -26,6 +26,8 @@ internal fun Context.streetDp(dp: Int) = (dp * resources.displayMetrics.density)
 // 双行顶栏和底栏合计至少 262dp，再留出系统栏和一张节点卡片的高度。
 internal fun Context.shortStreetWindow(height: Int) = height in 1 until streetDp(400)
 
+internal fun Context.streetToolbarHeight(short: Boolean) = streetDp(if (short) 48 else 52)
+
 /** 四个一级页面共用标题和操作行。状态栏插入区仍由 InsetAppBarLayout 接管。 */
 internal fun Toolbar.streetHeader(art: Int, controls: View) {
     val bar = parent as InsetAppBarLayout
@@ -70,7 +72,7 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
         compact = short
         val focus = controls.findFocus()
         (controls.parent as? ViewGroup)?.removeView(controls)
-        updateLayoutParams { height = ctx.streetDp(if (short) 48 else 52) }
+        updateLayoutParams { height = ctx.streetToolbarHeight(short) }
         if (short) {
             bar.removeView(row)
             title = null

@@ -8,9 +8,10 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.Insets
 import androidx.core.view.descendants
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
+import androidx.core.view.updatePaddingRelative
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import io.nekohasekai.sagernet.R
 
@@ -22,7 +23,20 @@ class StreetFooter @JvmOverloads constructor(
     private val stats by lazy { findViewById<StatsBar>(R.id.stats) }
     private val dock by lazy { findViewById<NavDock>(R.id.dock) }
     private var compact = false
+    private var singleRow = false
     private var dockWidth = 0
+    private var topInset = 0
+    private var tightWidth = -1
+    private var tightHeight = -1
+
+    internal fun applySystemBars(insets: Insets) {
+        if (topInset != insets.top || paddingBottom != insets.bottom) {
+            topInset = insets.top
+            tightHeight = -1
+            requestLayout()
+        }
+        setPadding(insets.left, 0, insets.right, insets.bottom)
+    }
 
     // 先让卡片、电源和导航正常分发，空白处的手势也停在这里，避免落到被遮住的节点。
     // 底栏本身没有点击动作，无需给键盘或读屏添加一个空焦点。
@@ -42,19 +56,40 @@ class StreetFooter @JvmOverloads constructor(
         val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val short = context.shortStreetWindow(height)
-        val side = if (short && available >= context.streetDp(600)) {
-            minOf(available * 2 / 5, context.streetDp(280))
-        } else 0
-        if (compact != short || dockWidth != side) {
-            compact = short
-            dockWidth = side
-            arrange()
+        // 除去状态栏和顶栏，至少留出 48dp 可操作的列表。底栏的测量高度已含底部系统栏。
+        val header = context.streetToolbarHeight(short) + if (short) 0 else context.streetDp(48)
+        val limit = height - topInset - header - context.streetDp(48)
+        val side = minOf(available * 2 / 5, context.streetDp(280))
+        // 同一窗口已确认放不下时直接用紧凑布局，避免每次速率刷新都来回移动控件。
+        if (tightWidth != available || tightHeight != height) {
+            tightHeight = -1
+            val beside = short && available >= context.streetDp(600)
+            arrange(available, height, short, if (beside) side else 0)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (measuredHeight <= limit) return
+            tightWidth = available
+            tightHeight = height
         }
-        stats.arrangeStreet(available - side, height)
+        // 仍放不下时把卡片和导航压到一行。导航每项 48dp，卡片至少给电源和测速各留一个触摸区。
+        val maxDock = available - context.streetDp(320)
+        val minDock = 4 * context.streetDp(48) + 2 * resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
+        val beside = short && available >= minDock + context.streetDp(120)
+        val slim = beside && (maxDock < minDock || limit - paddingBottom < context.streetDp(72))
+        val width = when {
+            !beside -> 0
+            slim -> maxOf(side, minDock)
+            else -> minOf(side, maxDock)
+        }
+        arrange(available, height, true, width, slim)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    private fun arrange() {
+    private fun arrange(available: Int, windowHeight: Int, small: Boolean, side: Int, slim: Boolean = false) {
+        stats.arrangeStreet(available - side, windowHeight, small, slim)
+        if (compact == small && dockWidth == side && singleRow == slim) return
+        compact = small
+        singleRow = slim
+        dockWidth = side
         val beside = dockWidth > 0
         val narrow = compact && !beside
         orientation = if (beside) HORIZONTAL else VERTICAL
@@ -63,26 +98,29 @@ class StreetFooter @JvmOverloads constructor(
             width = if (beside) 0 else MATCH_PARENT
             weight = if (beside) 1f else 0f
         }
-        val x = context.streetDp(if (beside) 4 else 12)
-        val y = context.streetDp(if (beside) 4 else if (narrow) 0 else 8)
+        val x = context.streetDp(if (slim) 0 else if (beside) 4 else 12)
+        val y = context.streetDp(if (slim || narrow) 0 else if (beside) 4 else 8)
         panel.setPadding(x, y, x, y)
         val pad = context.streetDp(if (compact) 0 else 8)
         findViewById<View>(R.id.stats_content).apply {
-            updatePadding(top = pad, bottom = pad)
-            minimumHeight = context.streetDp(if (beside) 64 else if (narrow) 56 else 82)
+            updatePaddingRelative(start = context.streetDp(if (slim) 4 else 16), top = pad, bottom = pad)
+            minimumHeight = context.streetDp(if (slim) 48 else if (beside) 64 else if (narrow) 56 else 82)
         }
-        val ring = context.streetDp(if (narrow) 56 else 62)
+        val ring = context.streetDp(if (slim) 48 else if (narrow) 56 else 62)
         val power = findViewById<ServiceButton>(R.id.fab)
-        power.customSize = context.streetDp(if (narrow) 48 else 52)
-        (power.parent as View).updateLayoutParams { height = ring }
+        power.customSize = context.streetDp(if (slim || narrow) 48 else 52)
+        (power.parent as View).updateLayoutParams {
+            height = ring
+            width = context.streetDp(if (slim) 48 else 78)
+        }
         findViewById<CircularProgressIndicator>(R.id.fabProgress).indicatorSize = ring
         dock.updateLayoutParams {
             width = if (beside) dockWidth else MATCH_PARENT
-            height = if (narrow) context.streetDp(48) else resources.getDimensionPixelSize(R.dimen.nav_dock_height)
+            height = if (slim || narrow) context.streetDp(48) else resources.getDimensionPixelSize(R.dimen.nav_dock_height)
         }
         // 窄分屏放不下大字号标签时保留图标和无障碍名称，窗口放大后恢复标签。
         dock.descendants.filterIsInstance<TextView>().forEach {
-            it.visibility = if (narrow && it.lineHeight > context.streetDp(17)) GONE else VISIBLE
+            it.visibility = if ((slim || narrow) && it.lineHeight > context.streetDp(17)) GONE else VISIBLE
         }
     }
 }

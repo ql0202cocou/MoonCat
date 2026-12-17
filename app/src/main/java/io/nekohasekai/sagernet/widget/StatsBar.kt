@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePaddingRelative
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -90,19 +92,28 @@ class StatsBar @JvmOverloads constructor(
     }
 
     // 宽度已经减去两侧系统栏和并排的导航。跨断点时复用控件，保留测速和连接状态。
-    internal fun arrangeStreet(width: Int, height: Int) {
-        val limit = if (context.shortStreetWindow(height)) 1 else Int.MAX_VALUE
+    internal fun arrangeStreet(width: Int, height: Int, compact: Boolean, singleRow: Boolean) {
+        val limit = if (compact) 1 else Int.MAX_VALUE
         if (txText.maxLines != limit) txText.maxLines = limit
         if (rxText.maxLines != limit) rxText.maxLines = limit
         val next = when {
+            singleRow -> StreetLines.SINGLE
             width >= context.streetDp(350) * resources.configuration.fontScale -> StreetLines.NORMAL
             height < context.streetDp(320) -> StreetLines.SINGLE
             else -> StreetLines.SEPARATE_PROFILE
         }
-        if (next == lines) return
+        // 同样是单行，底栏并排时文字列可能只剩 70dp。先收缩间距，保留节点名和测速文字。
+        val margin = context.streetDp(if (singleRow) 2 else 7)
+        if (next == lines && inlineProfileParams.marginStart == margin) return
         val row = statusText.parent as LinearLayout
         val column = row.parent as LinearLayout
         val speeds = txText.parent as LinearLayout
+        column.updatePaddingRelative(end = context.streetDp(if (singleRow) 2 else 10))
+        findViewById<View>(R.id.street_dot).updateLayoutParams<LinearLayout.LayoutParams> {
+            marginEnd = context.streetDp(if (singleRow) 2 else 8)
+        }
+        inlineProfileParams.marginStart = margin
+        inlineProfileParams.marginEnd = margin
         if (next == StreetLines.SEPARATE_PROFILE) {
             val profileRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             val params = LinearLayout.LayoutParams(inlineProfileParams)

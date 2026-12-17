@@ -348,6 +348,74 @@ class SubscriptionUpdateTest : UiTestBase() {
     }
 
     @Test
+    fun enablingResolutionDoesNotTransferLiteralShadowsocksToAnotherHost() = checkLiteralSource(false)
+
+    @Test
+    fun enablingResolutionDoesNotTransferLiteralRawOutboundToAnotherHost() = checkLiteralSource(true)
+
+    private fun checkLiteralSource(raw: Boolean) = jsonSubscription {
+        val node = ss().put("server", "192.0.2.70").apply {
+            remove("tag")
+            if (raw) put("udp_over_tcp", true)
+        }
+        file.writeText("[$node]")
+        update()
+        val previous = ProfileRepository.getProfilesByGroup(groupId).single()
+        previous.requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(previous))
+        selectWithTraffic(previous)
+        assertEquals(0, update().changed)
+
+        forceResolve()
+        file.writeText("[${node.put("server", "localhost")}]")
+        val report = update()
+        assertEquals(1, report.deleted)
+        assertEquals(1, report.added)
+        assertNull(ProfileRepository.getProfile(previous.id))
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals(0L, row.tx)
+        assertEquals(0L, DataStore.selectedProxy)
+        assertEquals(-1L, GroupRepository.getGroup(groupId)!!.frontProxy)
+        assertTrue(row.requireBean().customOutboundJson.isEmpty())
+        assertEquals(1, GroupUpdater.progress[groupId]!!.max)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun enablingResolutionDoesNotMergeLiteralWithDomainResolvingToSameIp() = jsonSubscription {
+        val node = ss().put("server", "127.0.0.1").apply { remove("tag") }
+        file.writeText("[$node]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        selectWithTraffic(old)
+        forceResolve()
+        file.writeText("[${node.put("server", "localhost")}]")
+        assertEquals(1, update().deleted)
+        assertNull(ProfileRepository.getProfile(old.id))
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals("127.0.0.1", row.requireBean().serverAddress)
+        assertEquals(0L, row.tx)
+    }
+
+    @Test
+    fun literalKeepsOwnOverridesWhenResolutionIsToggled() = jsonSubscription {
+        val node = ss().put("server", "192.0.2.70").apply { remove("tag") }
+        file.writeText("[$node]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        old.requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        selectWithTraffic(old)
+        for (enabled in listOf(true, false, true)) {
+            val group = GroupRepository.getGroup(groupId)!!
+            group.subscription!!.forceResolve = enabled
+            GroupRepository.updateGroup(group)
+            assertEquals(0, update().changed)
+            assertSelectedRow(old, ProfileRepository.getProfilesByGroup(groupId).single(), 80)
+        }
+    }
+
+    @Test
     fun sourceSurvivesDisablingResolutionAndDoesNotFollowAnUnrelatedHost() = jsonSubscription {
         forceResolve()
         val node = ss().put("server", "localhost").apply { remove("tag") }
@@ -498,6 +566,68 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertEquals(old.map { it.id }, ProfileRepository.getProfilesByGroup(groupId).map { it.id })
         assertEquals(old.first().id, DataStore.selectedProxy)
         assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun explicitNumberedTagHonorsResolverAfterItsAddressWasRewritten() = checkNumberedResolver(8443)
+
+    @Test
+    fun explicitNumberedTagWithSamePortAndDifferentAccountHonorsResolver() = checkNumberedResolver(443)
+
+    @Test
+    fun explicitNumberedAliasHonorsResolverWhenAnonymousAccountHasKnownSource() =
+        checkNumberedResolver(443, sameAccount = true)
+
+    @Test
+    fun legacyNumberedTagHonorsResolverWithUnconfirmedNeighbor() =
+        checkNumberedResolver(8443, legacy = true)
+
+    private fun checkNumberedResolver(port: Int, sameAccount: Boolean = false, legacy: Boolean = false) = jsonSubscription {
+        forceResolve()
+        val a = ss().put("server", "localhost").apply { remove("tag") }
+        val b = ss("localhost:443 (1)").put("server", "localhost").put("server_port", port)
+        if (port == 443 && !sameAccount) b.put("password", "second")
+        file.writeText("[$a,$b]")
+        update()
+        val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+        if (legacy) SagerDatabase.proxyDao.updateSubscriptionSource(first.id, null)
+        assertEquals("127.0.0.1", second.requireBean().serverAddress)
+        second.requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(second))
+        // 普通节点仍进解析队列，显式标签节点在首次刷新时就应保留域名。
+        repeat(2) {
+            assertEquals(0, update().deleted)
+            assertEquals(1, GroupUpdater.progress[groupId]!!.max)
+            val rows = ProfileRepository.getProfilesByGroup(groupId)
+            assertEquals(listOf(first.id, second.id), rows.map { it.id })
+            assertEquals("127.0.0.1", rows.first().requireBean().serverAddress)
+            assertTrue(rows.first().requireBean().customOutboundJson.isEmpty())
+            val outbound = builtOutbound(rows.last())
+            assertEquals("localhost", outbound.getString("server"))
+            assertEquals("dns-remote", outbound.getString("domain_resolver"))
+        }
+    }
+
+    @Test
+    fun legacyNumberedOverrideCannotBeBorrowedByAnExplicitTagOnAnotherAccount() = jsonSubscription {
+        forceResolve()
+        val a = ss().put("server", "localhost").apply { remove("tag") }
+        val b = JSONObject(a.toString()).put("password", "second")
+        val c = ss("localhost:443 (1)").put("server", "localhost").put("server_port", 8443)
+        file.writeText("[$a,$b]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId)
+        old.forEach { SagerDatabase.proxyDao.updateSubscriptionSource(it.id, null) }
+        old.last().requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(old.last()))
+        file.writeText("[$a,$b,$c]")
+        assertEquals(1, update().added)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(old.last().id, rows[1].id)
+        assertEquals("localhost", rows[1].requireBean().serverAddress)
+        assertEquals("127.0.0.1", rows[2].requireBean().serverAddress)
+        assertTrue(rows[2].requireBean().customOutboundJson.isEmpty())
+        assertEquals(2, GroupUpdater.progress[groupId]!!.max)
     }
 
     @Test
@@ -704,6 +834,50 @@ class SubscriptionUpdateTest : UiTestBase() {
             if (node === implicit || node === complex) assertEquals("localhost", out.getString("server"))
             else assertNotEquals("localhost", out.getString("server"))
         }
+    }
+
+    @Test
+    fun pinnedHoppingNormalizationKeepsThePreviouslyResolvedSource() = jsonSubscription {
+        forceResolve()
+        val node = pinned().put("server", "localhost").put("server_ports", JSONArray().put("443-445")).apply {
+            remove("server_port")
+            remove("tag")
+        }
+        // 复原上一个版本已做过强制解析的原始出站，摘要来自改写前的配置。
+        val original = node.singBoxOutbound().applyDefaultValues()
+        val source = "${ProxyEntity.TYPE_CONFIG}:" +
+            original.comparisonDigest(java.security.MessageDigest.getInstance("SHA-256")).toHexString()
+        val resolved = JSONObject(node.toString()).put("server", "127.0.0.1").apply {
+            getJSONObject("tls").put("server_name", "localhost")
+        }
+        val old = ProfileRepository.createProfile(groupId, resolved.singBoxOutbound(original.displayName()))
+        SagerDatabase.proxyDao.updateSubscriptionSource(old.id, source)
+        selectWithTraffic(old)
+        file.writeText("[$node]")
+        assertEquals(0, update().deleted)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertSelectedRow(old, row, 0)
+        val config = JSONObject((row.requireBean() as ConfigBean).config)
+        assertEquals("443:445", config.getJSONArray("server_ports").getString(0))
+        assertEquals("localhost", config.getJSONObject("tls").getString("server_name"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun untaggedPinnedHoppingKeepsTheOriginalRowAfterNormalization() = jsonSubscription {
+        val node = pinned().put("server_ports", JSONArray().put("443-445")).apply {
+            remove("server_port")
+            remove("tag")
+        }
+        val old = ProfileRepository.createProfile(groupId, node.singBoxOutbound().applyDefaultValues())
+        selectWithTraffic(old)
+        file.writeText("[$node]")
+        assertEquals(0, update().deleted)
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertSelectedRow(old, row, 0)
+        val config = JSONObject((row.requireBean() as ConfigBean).config)
+        assertEquals("443:445", config.getJSONArray("server_ports").getString(0))
+        assertEquals(0, update().changed)
     }
 
     @Test

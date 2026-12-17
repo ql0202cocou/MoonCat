@@ -224,9 +224,7 @@ object RawUpdater : GroupUpdater() {
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
             matches.match(beforeResolution = true)
-            forceResolve(proxies, proxyGroup.id, proxyGroup.proxyServerNameserver) { bean ->
-                matches[bean]?.requireBean()?.customOutboundJson ?: bean.customOutboundJson
-            }
+            forceResolve(proxies, proxyGroup.id, proxyGroup.proxyServerNameserver, matches::resolutionOverride)
             uniquifyNames(proxies)
         }
         // 旧行也可能只保存了解析后的地址，再补匹配这些行。

@@ -373,12 +373,14 @@ class StreetUiTest : UiTestBase() {
         UiSettle.settle()
     }
 
-    private fun checkShortWindow(widthDp: Int, heightDp: Int, fontScale: Float = 1f) {
+    private fun checkShortWindow(
+        widthDp: Int, heightDp: Int, fontScale: Float = 1f, left: Int = 20, bottom: Int = 24,
+    ) {
         RuntimeEnvironment.setQualifiers("en-rUS-w${widthDp}dp-h${heightDp}dp-land-notnight-xhdpi")
         RuntimeEnvironment.setFontScale(fontScale)
         DataStore.streetUi = true
         val main = ui.launchMain(extraProfiles = 12).get()
-        main.applySystemBars()
+        main.applySystemBars(left = left, bottom = bottom)
         val config = main.hostedFragment<ConfigurationFragment>()
         val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
         val footer = main.findViewById<View>(R.id.street_footer)
@@ -388,8 +390,11 @@ class StreetUiTest : UiTestBase() {
         assertTrue(main.binding.fab.isShown && main.binding.fab.isClickable)
         assertTrue(main.binding.dock.isShown && main.binding.dock.width > 0)
         main.connect()
-        assertTrue(main.findViewById<TextView>(R.id.street_profile).width > 0)
-        assertTrue(main.findViewById<TextView>(R.id.street_action).width > 0)
+        for (id in listOf(R.id.street_profile, R.id.street_action)) {
+            val text = main.findViewById<TextView>(id)
+            assertTrue(text.isShown && text.width > 0 && text.layout.getEllipsisCount(0) < text.length())
+        }
+        assertTrue(main.binding.dock.width >= 4 * 48 * main.resources.displayMetrics.density)
         assertTrue(top(footer) - top(list) >= 48 * main.resources.displayMetrics.density)
         gapAboveControls(main, list)
         val last = list.getChildAt(list.childCount - 1)
@@ -405,6 +410,58 @@ class StreetUiTest : UiTestBase() {
     @Test fun narrowSplitScreenKeepsProfileAndActionsVisible() = checkShortWindow(360, 250)
 
     @Test fun largeTextInSplitScreenStillLeavesTouchSpace() = checkShortWindow(360, 250, 2f)
+
+    @Test fun bottomNavigationInShortNarrowWindowLeavesRoomForProfiles() =
+        checkShortWindow(500, 220, left = 0, bottom = 48)
+
+    @Test fun bottomNavigationBelowOldSideBySideLimitLeavesRoomForProfiles() =
+        checkShortWindow(512, 250, left = 0, bottom = 48)
+
+    @Test fun bottomNavigationAndLargeTextInNarrowWindowKeepControlsUsable() =
+        checkShortWindow(480, 220, 2f, left = 24, bottom = 48)
+
+    @Test fun bottomNavigationInPhoneWidthSplitScreenKeepsControlsUsable() =
+        checkShortWindow(360, 220, left = 0, bottom = 48)
+
+    @Test fun minimumSingleRowWidthKeepsProfileAndTestReadable() =
+        checkShortWindow(360, 220, left = 40, bottom = 48)
+
+    @Test fun resizingFromSingleRowRestoresSpeedsAndKeepsIndependentActions() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w500dp-h414dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 12).get()
+        main.applySystemBars(left = 0, bottom = 48)
+        var power = 0
+        var tests = 0
+        main.binding.fab.setOnClickListener { power++ }
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                tests++
+                return 86
+            }
+        }
+        main.connect()
+        val footer = main.findViewById<View>(R.id.street_footer)
+        val list = main.hostedFragment<ConfigurationFragment>().getCurrentGroupFragment()!!.listViewOrNull!!
+        val original = footer.height
+        repeat(2) { turn ->
+            main.resizeHeight(220)
+            assertTrue(top(footer) - top(list) >= 96)
+            assertFalse(main.findViewById<View>(R.id.tx).isShown)
+            assertTrue(main.binding.fab.height >= 96 && main.binding.fab.width >= 96)
+            main.tap(main.binding.fab)
+            assertEquals(turn + 1, power)
+            assertEquals(turn, tests)
+            main.tap(main.binding.stats)
+            assertEquals(turn + 1, tests)
+            assertEquals(turn + 1, power)
+            main.resizeHeight(414)
+            assertEquals(original, footer.height)
+            assertTrue(main.findViewById<View>(R.id.tx).isShown)
+            assertEquals("86 ms", main.findViewById<TextView>(R.id.street_action).text.toString())
+        }
+        main.connection.service = null
+    }
 
     @Test fun sideNavigationBarLeavesReadableProfileName() {
         RuntimeEnvironment.setQualifiers("en-rUS-w600dp-h320dp-land-notnight-xhdpi")
