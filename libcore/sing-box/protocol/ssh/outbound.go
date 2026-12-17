@@ -56,6 +56,11 @@ type Outbound struct {
 	client            *ssh.Client
 	streams           int
 	closeIdle         bool
+	// neko: clientConn 另由 connAccess 保护，只经 setClientConn / takeClientConn 读写。
+	// 切网（InterfaceUpdated）与关闭回调原本不加锁读它，与空闲清理加锁清空它构成数据竞争；
+	// 它们又不能等 clientAccess：connect 拨号与握手期间一直持有它，切网会被拖住最长 C.TCPTimeout。
+	// connAccess 从不跨 I/O 持有；两把锁都要时先 clientAccess 后 connAccess
+	connAccess sync.Mutex
 }
 
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSHOutboundOptions) (adapter.Outbound, error) {
@@ -153,7 +158,7 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 	defer func() {
 		if !stopContext() {
 			s.client = nil
-			s.clientConn = nil
+			s.setClientConn(nil)
 			client = nil
 			err = E.Cause(ctx.Err(), "connect to ssh server")
 		}
@@ -193,7 +198,7 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 
 	client = ssh.NewClient(clientConn, chans, reqs)
 
-	s.clientConn = conn
+	s.setClientConn(conn)
 	s.client = client
 	s.streams = 1
 
@@ -201,9 +206,10 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 		client.Wait()
 		conn.Close()
 		s.clientAccess.Lock()
+		// neko: 只清自己这一个会话；已被切网摘下、换成新会话时什么也不动
 		if s.client == client {
 			s.client = nil
-			s.clientConn = nil
+			s.setClientConn(nil)
 		}
 		s.clientAccess.Unlock()
 	}()
@@ -211,8 +217,25 @@ func (s *Outbound) connect(ctx context.Context) (client *ssh.Client, err error) 
 	return client, nil
 }
 
+// neko: 见 connAccess
+func (s *Outbound) setClientConn(conn net.Conn) {
+	s.connAccess.Lock()
+	s.clientConn = conn
+	s.connAccess.Unlock()
+}
+
+// neko: 摘下当前连接，由调用方在锁外关闭
+func (s *Outbound) takeClientConn() net.Conn {
+	s.connAccess.Lock()
+	defer s.connAccess.Unlock()
+	conn := s.clientConn
+	s.clientConn = nil
+	return conn
+}
+
 func (s *Outbound) InterfaceUpdated(ctx context.Context) {
-	common.Close(s.clientConn)
+	// neko: 摘下再关；会话随之结束，上面的 Wait 协程在 clientAccess 下清掉 client
+	common.Close(s.takeClientConn())
 }
 
 func (s *Outbound) MultiplexEnabled() bool {
@@ -234,9 +257,8 @@ func (s *Outbound) CloseIdleConnections() {
 		s.clientAccess.Unlock()
 		return
 	}
-	clientConn := s.clientConn
+	clientConn := s.takeClientConn()
 	s.client = nil
-	s.clientConn = nil
 	s.clientAccess.Unlock()
 	common.Close(clientConn)
 }
@@ -252,9 +274,8 @@ func (s *Outbound) releaseStream(client *ssh.Client, keepSession bool) {
 		s.clientAccess.Unlock()
 		return
 	}
-	clientConn := s.clientConn
+	clientConn := s.takeClientConn()
 	s.client = nil
-	s.clientConn = nil
 	s.clientAccess.Unlock()
 	common.Close(clientConn)
 }
@@ -264,7 +285,7 @@ func (s *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		return nil
 	}
 	scope.Add(func() error {
-		return common.Close(s.clientConn)
+		return common.Close(s.takeClientConn())
 	})
 	return nil
 }

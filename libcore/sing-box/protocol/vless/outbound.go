@@ -192,12 +192,16 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 
 type vlessDialer Outbound
 
-func (h *vlessDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+func (h *vlessDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (_ net.Conn, err error) {
+	// neko: packetaddr 不支持域名目标，拨号前就拒绝。上游拨通后才检查、直接返回，
+	// 已拨通的连接留在连接管理器里，直到 CloseAll
+	if N.NetworkName(network) == N.NetworkUDP && !h.xudp && h.packetAddr && destination.IsDomain() {
+		return nil, E.New("packetaddr: domain destination is not supported")
+	}
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
 	var conn net.Conn
-	var err error
 	if h.transport != nil {
 		conn, err = h.transport.DialContext(ctx)
 	} else if h.tlsDialer != nil {
@@ -208,6 +212,12 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 	if err != nil {
 		return nil, err
 	}
+	// neko: 之后的协议层出错（flow 准备失败、XUDP 首包写失败等）同样关掉已拨通的连接
+	defer func() {
+		if err != nil {
+			conn.Close()
+		}
+	}()
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
@@ -217,9 +227,6 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 		if h.xudp {
 			return h.client.DialEarlyXUDPPacketConn(conn, destination)
 		} else if h.packetAddr {
-			if destination.IsDomain() {
-				return nil, E.New("packetaddr: domain destination is not supported")
-			}
 			packetConn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})
 			if err != nil {
 				return nil, err
@@ -233,13 +240,16 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 	}
 }
 
-func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (_ net.PacketConn, err error) {
 	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
+	// neko: 同 DialContext，packetaddr 拒绝域名目标在拨号之前
+	if !h.xudp && h.packetAddr && destination.IsDomain() {
+		return nil, E.New("packetaddr: domain destination is not supported")
+	}
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
 	var conn net.Conn
-	var err error
 	if h.transport != nil {
 		conn, err = h.transport.DialContext(ctx)
 	} else if h.tlsDialer != nil {
@@ -251,12 +261,15 @@ func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 		common.Close(conn)
 		return nil, err
 	}
+	// neko: 同 DialContext，协议层出错时关掉已拨通的连接
+	defer func() {
+		if err != nil {
+			conn.Close()
+		}
+	}()
 	if h.xudp {
 		return h.client.DialEarlyXUDPPacketConn(conn, destination)
 	} else if h.packetAddr {
-		if destination.IsDomain() {
-			return nil, E.New("packetaddr: domain destination is not supported")
-		}
 		conn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})
 		if err != nil {
 			return nil, err

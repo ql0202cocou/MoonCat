@@ -1,6 +1,6 @@
 diff -ruN --exclude=.git --exclude=NEKO.md a/box.go b/box.go
---- a/box.go	2026-12-16 12:03:33
-+++ b/box.go	2026-12-16 12:03:34
+--- a/box.go	2026-12-18 02:01:27
++++ b/box.go	2026-12-18 02:01:27
 @@ -151,7 +151,7 @@
  	var needCacheFile bool
  	var needClashAPI bool
@@ -23,7 +23,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/box.go b/box.go
  		router.AppendTracker(trafficManager)
 diff -ruN --exclude=.git --exclude=NEKO.md a/common/tls/utls_randomized_neko_test.go b/common/tls/utls_randomized_neko_test.go
 --- a/common/tls/utls_randomized_neko_test.go	1970-01-01 07:30:00
-+++ b/common/tls/utls_randomized_neko_test.go	2026-12-16 12:03:34
++++ b/common/tls/utls_randomized_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,36 @@
 +//go:build with_utls
 +
@@ -62,16 +62,16 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/common/tls/utls_randomized_neko_tes
 +	}
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/constant/version.go b/constant/version.go
---- a/constant/version.go	2026-12-16 12:03:34
-+++ b/constant/version.go	2026-12-16 12:03:34
+--- a/constant/version.go	2026-12-18 02:01:27
++++ b/constant/version.go	2026-12-18 02:01:27
 @@ -1,3 +1,3 @@
  package constant
  
 -var Version = "unknown"
-+var Version = "1.15.0-beta.1-neko-2"
++var Version = "1.15.0-beta.1-neko-3"
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
---- a/dns/router.go	2026-12-16 12:03:34
-+++ b/dns/router.go	2026-12-16 12:03:34
+--- a/dns/router.go	2026-12-18 02:01:27
++++ b/dns/router.go	2026-12-18 02:01:27
 @@ -500,6 +500,8 @@
  	transport adapter.DNSTransport
  	options   adapter.DNSQueryOptions
@@ -194,7 +194,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  func addressLimitResponseCheck(rule adapter.DNSRule, metadata *adapter.InboundContext) func(response *mDNS.Msg) bool {
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fakeip_neko_test.go b/dns/router_fakeip_neko_test.go
 --- a/dns/router_fakeip_neko_test.go	1970-01-01 07:30:00
-+++ b/dns/router_fakeip_neko_test.go	2026-12-16 12:03:34
++++ b/dns/router_fakeip_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,110 @@
 +package dns
 +
@@ -308,7 +308,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fakeip_neko_test.go b/dn
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fallback_test.go b/dns/router_fallback_test.go
 --- a/dns/router_fallback_test.go	1970-01-01 07:30:00
-+++ b/dns/router_fallback_test.go	2026-12-16 12:03:34
++++ b/dns/router_fallback_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,302 @@
 +package dns
 +
@@ -613,8 +613,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fallback_test.go b/dns/r
 +	require.Equal(t, int32(0), final.queryCount.Load())
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/go.mod b/go.mod
---- a/go.mod	2026-12-16 12:03:33
-+++ b/go.mod	2026-12-16 12:03:34
+--- a/go.mod	2026-12-18 02:01:27
++++ b/go.mod	2026-12-18 02:01:27
 @@ -1,37 +1,37 @@
  module github.com/sagernet/sing-box
  
@@ -814,8 +814,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/go.mod b/go.mod
  	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
  )
 diff -ruN --exclude=.git --exclude=NEKO.md a/go.sum b/go.sum
---- a/go.sum	2026-12-16 12:03:33
-+++ b/go.sum	2026-12-16 12:03:34
+--- a/go.sum	2026-12-18 02:01:27
++++ b/go.sum	2026-12-18 02:01:27
 @@ -1,56 +1,61 @@
 -c2sp.org/CCTV/age v0.0.0-20251208015420-e9274a7bdbfd h1:ZLsPO6WdZ5zatV4UfVpr7oAwLGRZ+sebTUruuM4Ra3M=
 -c2sp.org/CCTV/age v0.0.0-20251208015420-e9274a7bdbfd/go.mod h1:SrHC2C7r5GkDk8R+NFVzYy/sdj0Ypg9htaPXQq5Cqeo=
@@ -1347,14 +1347,14 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/go.sum b/go.sum
  zombiezen.com/go/capnproto2 v2.18.2+incompatible h1:v3BD1zbruvffn7zjJUU5Pn8nZAB11bhZSQC4W+YnnKo=
 diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/callback.go b/nekoutils/callback.go
 --- a/nekoutils/callback.go	1970-01-01 07:30:00
-+++ b/nekoutils/callback.go	2026-12-16 12:03:34
++++ b/nekoutils/callback.go	2026-12-18 02:01:27
 @@ -0,0 +1,3 @@
 +package nekoutils
 +
 +var Selector_OnProxySelected func(selectorTag string, tag string)
 diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/srs.go b/nekoutils/srs.go
 --- a/nekoutils/srs.go	1970-01-01 07:30:00
-+++ b/nekoutils/srs.go	2026-12-16 12:03:34
++++ b/nekoutils/srs.go	2026-12-18 02:01:27
 @@ -0,0 +1,7 @@
 +package nekoutils
 +
@@ -1364,8 +1364,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/srs.go b/nekoutils/srs.go
 +
 +var GetGeoSiteHeadlessRules func(name string) ([]option.HeadlessRule, error)
 diff -ruN --exclude=.git --exclude=NEKO.md a/option/rule_action.go b/option/rule_action.go
---- a/option/rule_action.go	2026-12-16 12:03:33
-+++ b/option/rule_action.go	2026-12-16 12:03:34
+--- a/option/rule_action.go	2026-12-18 02:01:27
++++ b/option/rule_action.go	2026-12-18 02:01:27
 @@ -227,6 +227,8 @@
  type DNSRouteActionOptions struct {
  	Server      string `json:"server,omitempty" reference:"dns_server"`
@@ -1376,8 +1376,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/option/rule_action.go b/option/rule
  }
  
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector.go b/protocol/group/selector.go
---- a/protocol/group/selector.go	2026-12-16 12:03:33
-+++ b/protocol/group/selector.go	2026-12-16 12:03:34
+--- a/protocol/group/selector.go	2026-12-18 02:01:27
++++ b/protocol/group/selector.go	2026-12-18 02:01:27
 @@ -4,6 +4,7 @@
  	"context"
  	"io"
@@ -1426,7 +1426,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector.go b/protoc
  	}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector_neko_test.go b/protocol/group/selector_neko_test.go
 --- a/protocol/group/selector_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/group/selector_neko_test.go	2026-12-16 12:03:34
++++ b/protocol/group/selector_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,164 @@
 +// 本仓库新增的测试（1.14.7-neko-3 补丁「Selector.SelectOutbound 串行化」，见 libcore/sing-box/NEKO.md）。
 +// 应用按 nekoutils.Selector_OnProxySelected 回调的先后结算标题与流量，最后一次回调的 tag 必须是实际选中的出站。
@@ -1593,8 +1593,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector_neko_test.g
 +	}
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound.go b/protocol/http/outbound.go
---- a/protocol/http/outbound.go	2026-12-16 12:03:33
-+++ b/protocol/http/outbound.go	2026-12-16 12:03:34
+--- a/protocol/http/outbound.go	2026-12-18 02:01:27
++++ b/protocol/http/outbound.go	2026-12-18 02:01:27
 @@ -84,10 +84,17 @@
  	return nil
  }
@@ -1625,7 +1625,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound.go b/protoco
  }
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound_neko_test.go b/protocol/http/outbound_neko_test.go
 --- a/protocol/http/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/http/outbound_neko_test.go	2026-12-16 12:03:34
++++ b/protocol/http/outbound_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,204 @@
 +// 本仓库新增的测试（neko 补丁「SOCKS / HTTP 出站恢复握手超时」，见 libcore/sing-box/NEKO.md）。
 +// 服务端接了 TCP 却不回 CONNECT 的响应时，DialContext 要在期限到时返回 context.DeadlineExceeded；
@@ -1832,8 +1832,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound_neko_test.go
 +	}
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound.go b/protocol/socks/outbound.go
---- a/protocol/socks/outbound.go	2026-12-16 12:03:34
-+++ b/protocol/socks/outbound.go	2026-12-16 12:03:34
+--- a/protocol/socks/outbound.go	2026-12-18 02:01:27
++++ b/protocol/socks/outbound.go	2026-12-18 02:01:27
 @@ -3,6 +3,7 @@
  import (
  	"context"
@@ -1972,7 +1972,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound.go b/protoc
  }
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound_neko_test.go b/protocol/socks/outbound_neko_test.go
 --- a/protocol/socks/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/socks/outbound_neko_test.go	2026-12-16 12:03:34
++++ b/protocol/socks/outbound_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,464 @@
 +// 本仓库新增的测试（neko-2 补丁「SOCKS5 出站在 UDP ASSOCIATE 里声明未指定来源」，见 libcore/sing-box/NEKO.md）。
 +// 用假 SOCKS5 服务端抓 UDP ASSOCIATE 请求的原始字节，断言声明的 DST 一律是 [::]:0，且数据报头仍是原目标；
@@ -2438,9 +2438,286 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound_neko_test.g
 +	}
 +	return outbound.(*Outbound)
 +}
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound.go b/protocol/ssh/outbound.go
+--- a/protocol/ssh/outbound.go	2026-12-18 02:01:27
++++ b/protocol/ssh/outbound.go	2026-12-18 02:01:27
+@@ -56,6 +56,11 @@
+ 	client            *ssh.Client
+ 	streams           int
+ 	closeIdle         bool
++	// neko: clientConn 另由 connAccess 保护，只经 setClientConn / takeClientConn 读写。
++	// 切网（InterfaceUpdated）与关闭回调原本不加锁读它，与空闲清理加锁清空它构成数据竞争；
++	// 它们又不能等 clientAccess：connect 拨号与握手期间一直持有它，切网会被拖住最长 C.TCPTimeout。
++	// connAccess 从不跨 I/O 持有；两把锁都要时先 clientAccess 后 connAccess
++	connAccess sync.Mutex
+ }
+ 
+ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSHOutboundOptions) (adapter.Outbound, error) {
+@@ -153,7 +158,7 @@
+ 	defer func() {
+ 		if !stopContext() {
+ 			s.client = nil
+-			s.clientConn = nil
++			s.setClientConn(nil)
+ 			client = nil
+ 			err = E.Cause(ctx.Err(), "connect to ssh server")
+ 		}
+@@ -193,7 +198,7 @@
+ 
+ 	client = ssh.NewClient(clientConn, chans, reqs)
+ 
+-	s.clientConn = conn
++	s.setClientConn(conn)
+ 	s.client = client
+ 	s.streams = 1
+ 
+@@ -201,9 +206,10 @@
+ 		client.Wait()
+ 		conn.Close()
+ 		s.clientAccess.Lock()
++		// neko: 只清自己这一个会话；已被切网摘下、换成新会话时什么也不动
+ 		if s.client == client {
+ 			s.client = nil
+-			s.clientConn = nil
++			s.setClientConn(nil)
+ 		}
+ 		s.clientAccess.Unlock()
+ 	}()
+@@ -211,8 +217,25 @@
+ 	return client, nil
+ }
+ 
++// neko: 见 connAccess
++func (s *Outbound) setClientConn(conn net.Conn) {
++	s.connAccess.Lock()
++	s.clientConn = conn
++	s.connAccess.Unlock()
++}
++
++// neko: 摘下当前连接，由调用方在锁外关闭
++func (s *Outbound) takeClientConn() net.Conn {
++	s.connAccess.Lock()
++	defer s.connAccess.Unlock()
++	conn := s.clientConn
++	s.clientConn = nil
++	return conn
++}
++
+ func (s *Outbound) InterfaceUpdated(ctx context.Context) {
+-	common.Close(s.clientConn)
++	// neko: 摘下再关；会话随之结束，上面的 Wait 协程在 clientAccess 下清掉 client
++	common.Close(s.takeClientConn())
+ }
+ 
+ func (s *Outbound) MultiplexEnabled() bool {
+@@ -234,9 +257,8 @@
+ 		s.clientAccess.Unlock()
+ 		return
+ 	}
+-	clientConn := s.clientConn
++	clientConn := s.takeClientConn()
+ 	s.client = nil
+-	s.clientConn = nil
+ 	s.clientAccess.Unlock()
+ 	common.Close(clientConn)
+ }
+@@ -252,9 +274,8 @@
+ 		s.clientAccess.Unlock()
+ 		return
+ 	}
+-	clientConn := s.clientConn
++	clientConn := s.takeClientConn()
+ 	s.client = nil
+-	s.clientConn = nil
+ 	s.clientAccess.Unlock()
+ 	common.Close(clientConn)
+ }
+@@ -264,7 +285,7 @@
+ 		return nil
+ 	}
+ 	scope.Add(func() error {
+-		return common.Close(s.clientConn)
++		return common.Close(s.takeClientConn())
+ 	})
+ 	return nil
+ }
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound_neko_test.go b/protocol/ssh/outbound_neko_test.go
+--- a/protocol/ssh/outbound_neko_test.go	1970-01-01 07:30:00
++++ b/protocol/ssh/outbound_neko_test.go	2026-12-18 02:01:27
+@@ -0,0 +1,170 @@
++// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「SSH 出站的 clientConn 加锁」，见 libcore/sing-box/NEKO.md）。
++// 切网（InterfaceUpdated）原本不加锁读 clientConn，空闲清理加锁清空它，-race 报数据竞争；
++// 去掉 connAccess、恢复直接读写时 TestNekoInterfaceUpdateRacesIdleCleanup 在 -race 下失败。
++// 切网也不能等 connect 持有的 clientAccess：TestNekoInterfaceUpdateDoesNotWaitForConnect
++package ssh
++
++import (
++	"context"
++	"crypto/ed25519"
++	"crypto/rand"
++	"net"
++	"os"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++
++	"golang.org/x/crypto/ssh"
++)
++
++// nekoLoopbackDialer 每次拨号连到本机回环上的测试 SSH 服务端（net.Pipe 无缓冲，两端同时先写版本号会互相等）
++type nekoLoopbackDialer struct {
++	config   *ssh.ServerConfig
++	listener net.Listener
++	block    chan struct{}
++}
++
++func (d *nekoLoopbackDialer) serve() {
++	for {
++		server, err := d.listener.Accept()
++		if err != nil {
++			return
++		}
++		go func() {
++			serverConn, chans, reqs, err := ssh.NewServerConn(server, d.config)
++			if err != nil {
++				server.Close()
++				return
++			}
++			go ssh.DiscardRequests(reqs)
++			go func() {
++				for newChannel := range chans {
++					newChannel.Reject(ssh.Prohibited, "test")
++				}
++			}()
++			serverConn.Wait()
++		}()
++	}
++}
++
++func (d *nekoLoopbackDialer) DialContext(ctx context.Context, _ string, _ M.Socksaddr) (net.Conn, error) {
++	if d.block != nil {
++		select {
++		case <-d.block:
++		case <-ctx.Done():
++			return nil, ctx.Err()
++		}
++	}
++	var netDialer net.Dialer
++	return netDialer.DialContext(ctx, N.NetworkTCP, d.listener.Addr().String())
++}
++
++func (d *nekoLoopbackDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, os.ErrInvalid
++}
++
++func newNekoTestOutbound(t *testing.T, dialer *nekoLoopbackDialer) *Outbound {
++	t.Helper()
++	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	signer, err := ssh.NewSignerFromKey(hostKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dialer.config = &ssh.ServerConfig{NoClientAuth: true}
++	dialer.config.AddHostKey(signer)
++	dialer.listener, err = net.Listen(N.NetworkTCP, "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { dialer.listener.Close() })
++	go dialer.serve()
++	return &Outbound{
++		Adapter:       outbound.NewAdapter(C.TypeSSH, "test", []string{N.NetworkTCP}, nil),
++		logger:        log.NewNOPFactory().NewLogger("test"),
++		dialer:        dialer,
++		serverAddr:    M.ParseSocksaddr("127.0.0.1:22"),
++		user:          "test",
++		clientVersion: "SSH-2.0-neko-test",
++		closeIdle:     true,
++	}
++}
++
++// 空闲会话上同时切网与清理空闲连接：-race 下不能有数据竞争，会话结束后 client 要被清掉
++func TestNekoInterfaceUpdateRacesIdleCleanup(t *testing.T) {
++	s := newNekoTestOutbound(t, &nekoLoopbackDialer{})
++	for range 20 {
++		client, err := s.connect(context.Background())
++		if err != nil {
++			t.Fatal(err)
++		}
++		// 保留会话、计数归零，模拟空闲的 SSH 会话
++		s.releaseStream(client, true)
++
++		var wg sync.WaitGroup
++		wg.Add(2)
++		go func() {
++			defer wg.Done()
++			s.InterfaceUpdated(context.Background())
++		}()
++		go func() {
++			defer wg.Done()
++			s.CloseIdleConnections()
++		}()
++		wg.Wait()
++
++		deadline := time.Now().Add(2 * time.Second)
++		for {
++			s.clientAccess.Lock()
++			cleared := s.client == nil
++			s.clientAccess.Unlock()
++			if cleared {
++				break
++			}
++			if time.Now().After(deadline) {
++				t.Fatal("the closed session was not cleared")
++			}
++			time.Sleep(5 * time.Millisecond)
++		}
++	}
++}
++
++// connect 拨号期间持有 clientAccess：切网不能被它拖住
++func TestNekoInterfaceUpdateDoesNotWaitForConnect(t *testing.T) {
++	dialer := &nekoLoopbackDialer{block: make(chan struct{})}
++	s := newNekoTestOutbound(t, dialer)
++	connectDone := make(chan struct{})
++	go func() {
++		defer close(connectDone)
++		client, err := s.connect(context.Background())
++		if err == nil {
++			s.releaseStream(client, false)
++		}
++	}()
++	// 等 connect 拿到锁、卡在拨号里
++	for s.clientAccess.TryLock() {
++		s.clientAccess.Unlock()
++		time.Sleep(time.Millisecond)
++	}
++
++	updated := make(chan struct{})
++	go func() {
++		s.InterfaceUpdated(context.Background())
++		close(updated)
++	}()
++	select {
++	case <-updated:
++	case <-time.After(time.Second):
++		t.Fatal("InterfaceUpdated waited for an in-flight connect")
++	}
++	close(dialer.block)
++	<-connectDone
++}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound.go b/protocol/vless/outbound.go
---- a/protocol/vless/outbound.go	2026-12-16 12:03:34
-+++ b/protocol/vless/outbound.go	2026-12-16 12:03:34
+--- a/protocol/vless/outbound.go	2026-12-18 02:01:27
++++ b/protocol/vless/outbound.go	2026-12-18 02:01:27
 @@ -95,11 +95,15 @@
  			return nil, E.New("unknown packet encoding: ", *options.PacketEncoding)
  		}
@@ -2458,9 +2735,344 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound.go b/protoc
  	if err != nil {
  		return nil, err
  	}
+@@ -188,12 +192,16 @@
+ 
+ type vlessDialer Outbound
+ 
+-func (h *vlessDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
++func (h *vlessDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (_ net.Conn, err error) {
++	// neko: packetaddr 不支持域名目标，拨号前就拒绝。上游拨通后才检查、直接返回，
++	// 已拨通的连接留在连接管理器里，直到 CloseAll
++	if N.NetworkName(network) == N.NetworkUDP && !h.xudp && h.packetAddr && destination.IsDomain() {
++		return nil, E.New("packetaddr: domain destination is not supported")
++	}
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Outbound = h.Tag()
+ 	metadata.Destination = destination
+ 	var conn net.Conn
+-	var err error
+ 	if h.transport != nil {
+ 		conn, err = h.transport.DialContext(ctx)
+ 	} else if h.tlsDialer != nil {
+@@ -204,6 +212,12 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	// neko: 之后的协议层出错（flow 准备失败、XUDP 首包写失败等）同样关掉已拨通的连接
++	defer func() {
++		if err != nil {
++			conn.Close()
++		}
++	}()
+ 	switch N.NetworkName(network) {
+ 	case N.NetworkTCP:
+ 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
+@@ -213,9 +227,6 @@
+ 		if h.xudp {
+ 			return h.client.DialEarlyXUDPPacketConn(conn, destination)
+ 		} else if h.packetAddr {
+-			if destination.IsDomain() {
+-				return nil, E.New("packetaddr: domain destination is not supported")
+-			}
+ 			packetConn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})
+ 			if err != nil {
+ 				return nil, err
+@@ -229,13 +240,16 @@
+ 	}
+ }
+ 
+-func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
++func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (_ net.PacketConn, err error) {
+ 	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
++	// neko: 同 DialContext，packetaddr 拒绝域名目标在拨号之前
++	if !h.xudp && h.packetAddr && destination.IsDomain() {
++		return nil, E.New("packetaddr: domain destination is not supported")
++	}
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Outbound = h.Tag()
+ 	metadata.Destination = destination
+ 	var conn net.Conn
+-	var err error
+ 	if h.transport != nil {
+ 		conn, err = h.transport.DialContext(ctx)
+ 	} else if h.tlsDialer != nil {
+@@ -247,12 +261,15 @@
+ 		common.Close(conn)
+ 		return nil, err
+ 	}
++	// neko: 同 DialContext，协议层出错时关掉已拨通的连接
++	defer func() {
++		if err != nil {
++			conn.Close()
++		}
++	}()
+ 	if h.xudp {
+ 		return h.client.DialEarlyXUDPPacketConn(conn, destination)
+ 	} else if h.packetAddr {
+-		if destination.IsDomain() {
+-			return nil, E.New("packetaddr: domain destination is not supported")
+-		}
+ 		conn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})
+ 		if err != nil {
+ 			return nil, err
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound_neko_test.go b/protocol/vless/outbound_neko_test.go
+--- a/protocol/vless/outbound_neko_test.go	1970-01-01 07:30:00
++++ b/protocol/vless/outbound_neko_test.go	2026-12-18 02:01:27
+@@ -0,0 +1,117 @@
++// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「VMess / VLESS packetaddr 拒绝域名在拨号之前」，见 libcore/sing-box/NEKO.md）。
++// 上游拨通服务器后才拒绝域名目标、直接返回，已拨通的连接留在连接管理器里直到 CloseAll；
++// flow 准备失败等协议层错误同样不关连接。这里用计数拨号器断言：要么没拨号，要么拨了就关
++package vless
++
++import (
++	"context"
++	"io"
++	"net"
++	"os"
++	"sync"
++	"sync/atomic"
++	"testing"
++
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-vmess/vless"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++const nekoTestUUID = "b831381d-6324-4d53-ad4f-8cda48b30811"
++
++type nekoCountingDialer struct {
++	opened atomic.Int32
++	closed atomic.Int32
++}
++
++type nekoCountedConn struct {
++	net.Conn
++	once   sync.Once
++	closed *atomic.Int32
++}
++
++func (c *nekoCountedConn) Close() error {
++	c.once.Do(func() { c.closed.Add(1) })
++	return c.Conn.Close()
++}
++
++func (d *nekoCountingDialer) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
++	client, server := net.Pipe()
++	go func() {
++		io.Copy(io.Discard, server)
++		server.Close()
++	}()
++	d.opened.Add(1)
++	return &nekoCountedConn{Conn: client, closed: &d.closed}, nil
++}
++
++func (d *nekoCountingDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, os.ErrInvalid
++}
++
++func (d *nekoCountingDialer) assertNoLeak(t *testing.T, wantOpened int32) {
++	t.Helper()
++	if opened := d.opened.Load(); opened != wantOpened {
++		t.Fatalf("dialed %d connections, want %d", opened, wantOpened)
++	}
++	if opened, closed := d.opened.Load(), d.closed.Load(); opened != closed {
++		t.Fatalf("%d of %d dialed connections left open", opened-closed, opened)
++	}
++}
++
++func newNekoTestDialer(t *testing.T, flow string, packetAddr bool) (*vlessDialer, *nekoCountingDialer) {
++	t.Helper()
++	logger := log.NewNOPFactory().NewLogger("test")
++	client, err := vless.NewClient(nekoTestUUID, flow, logger)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dialer := &nekoCountingDialer{}
++	return &vlessDialer{
++		Adapter:    outbound.NewAdapter(C.TypeVLESS, "test", []string{N.NetworkTCP, N.NetworkUDP}, nil),
++		logger:     logger,
++		dialer:     dialer,
++		client:     client,
++		serverAddr: M.ParseSocksaddr("127.0.0.1:443"),
++		packetAddr: packetAddr,
++	}, dialer
++}
++
++func TestNekoPacketAddrDomainRejectedBeforeDial(t *testing.T) {
++	destination := M.ParseSocksaddr("example.com:53")
++
++	h, dialer := newNekoTestDialer(t, "", true)
++	if _, err := h.DialContext(context.Background(), N.NetworkUDP, destination); err == nil {
++		t.Fatal("packetaddr must reject a domain destination")
++	}
++	dialer.assertNoLeak(t, 0)
++
++	h, dialer = newNekoTestDialer(t, "", true)
++	if _, err := h.ListenPacket(context.Background(), destination); err == nil {
++		t.Fatal("packetaddr must reject a domain destination")
++	}
++	dialer.assertNoLeak(t, 0)
++
++	// 对照：IP 目标照常拨通并交出连接
++	h, dialer = newNekoTestDialer(t, "", true)
++	conn, err := h.ListenPacket(context.Background(), M.ParseSocksaddr("1.1.1.1:53"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if dialer.opened.Load() != 1 || dialer.closed.Load() != 0 {
++		t.Fatal("an IP destination must be dialed and handed over")
++	}
++	conn.Close()
++}
++
++// vision 要求底层是 TLS 连接：明文连接上准备 flow 失败，已拨通的连接要关掉
++func TestNekoProtocolFailureClosesDialedConn(t *testing.T) {
++	h, dialer := newNekoTestDialer(t, vless.FlowVision, false)
++	if _, err := h.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("1.1.1.1:443")); err == nil {
++		t.Fatal("vision over a plain connection must fail")
++	}
++	dialer.assertNoLeak(t, 1)
++}
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound.go b/protocol/vmess/outbound.go
+--- a/protocol/vmess/outbound.go	2026-12-18 02:01:27
++++ b/protocol/vmess/outbound.go	2026-12-18 02:01:27
+@@ -222,11 +222,18 @@
+ 	case N.NetworkUDP:
+ 		return h.client.DialEarlyPacketConn(conn, destination), nil
+ 	default:
++		// neko: 已拨通的连接要关掉，否则留在连接管理器里
++		conn.Close()
+ 		return nil, E.Extend(N.ErrUnknownNetwork, network)
+ 	}
+ }
+ 
+ func (h *vmessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
++	// neko: packetaddr 不支持域名目标，拨号前就拒绝。上游拨通后才检查、直接返回，
++	// 已拨通的连接留在连接管理器里，直到 CloseAll
++	if h.packetAddr && destination.IsDomain() {
++		return nil, E.New("packetaddr: domain destination is not supported")
++	}
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Outbound = h.Tag()
+ 	metadata.Destination = destination
+@@ -243,9 +250,6 @@
+ 		return nil, err
+ 	}
+ 	if h.packetAddr {
+-		if destination.IsDomain() {
+-			return nil, E.New("packetaddr: domain destination is not supported")
+-		}
+ 		return packetaddr.NewConn(h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress}), destination), nil
+ 	} else if h.xudp {
+ 		return h.client.DialEarlyXUDPPacketConn(conn, destination), nil
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound_neko_test.go b/protocol/vmess/outbound_neko_test.go
+--- a/protocol/vmess/outbound_neko_test.go	1970-01-01 07:30:00
++++ b/protocol/vmess/outbound_neko_test.go	2026-12-18 02:01:27
+@@ -0,0 +1,98 @@
++// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「VMess / VLESS packetaddr 拒绝域名在拨号之前」，见 libcore/sing-box/NEKO.md）。
++// 上游拨通服务器后才拒绝域名目标、直接返回，已拨通的连接留在连接管理器里直到 CloseAll。
++// 这里用计数拨号器断言：要么没拨号，要么拨了就关
++package vmess
++
++import (
++	"context"
++	"io"
++	"net"
++	"os"
++	"sync"
++	"sync/atomic"
++	"testing"
++
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-vmess"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++type nekoCountingDialer struct {
++	opened atomic.Int32
++	closed atomic.Int32
++}
++
++type nekoCountedConn struct {
++	net.Conn
++	once   sync.Once
++	closed *atomic.Int32
++}
++
++func (c *nekoCountedConn) Close() error {
++	c.once.Do(func() { c.closed.Add(1) })
++	return c.Conn.Close()
++}
++
++func (d *nekoCountingDialer) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
++	client, server := net.Pipe()
++	go func() {
++		io.Copy(io.Discard, server)
++		server.Close()
++	}()
++	d.opened.Add(1)
++	return &nekoCountedConn{Conn: client, closed: &d.closed}, nil
++}
++
++func (d *nekoCountingDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, os.ErrInvalid
++}
++
++func newNekoTestDialer(t *testing.T, packetAddr bool) (*vmessDialer, *nekoCountingDialer) {
++	t.Helper()
++	client, err := vmess.NewClient("b831381d-6324-4d53-ad4f-8cda48b30811", "auto", 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dialer := &nekoCountingDialer{}
++	return &vmessDialer{
++		Adapter:    outbound.NewAdapter(C.TypeVMess, "test", []string{N.NetworkTCP, N.NetworkUDP}, nil),
++		logger:     log.NewNOPFactory().NewLogger("test"),
++		dialer:     dialer,
++		client:     client,
++		serverAddr: M.ParseSocksaddr("127.0.0.1:443"),
++		packetAddr: packetAddr,
++	}, dialer
++}
++
++func TestNekoPacketAddrDomainRejectedBeforeDial(t *testing.T) {
++	h, dialer := newNekoTestDialer(t, true)
++	if _, err := h.ListenPacket(context.Background(), M.ParseSocksaddr("example.com:53")); err == nil {
++		t.Fatal("packetaddr must reject a domain destination")
++	}
++	if opened := dialer.opened.Load(); opened != 0 {
++		t.Fatalf("dialed %d connections before rejecting the destination", opened)
++	}
++
++	// 对照：IP 目标照常拨通并交出连接
++	conn, err := h.ListenPacket(context.Background(), M.ParseSocksaddr("1.1.1.1:53"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if dialer.opened.Load() != 1 || dialer.closed.Load() != 0 {
++		t.Fatal("an IP destination must be dialed and handed over")
++	}
++	conn.Close()
++}
++
++func TestNekoUnknownNetworkClosesDialedConn(t *testing.T) {
++	h, dialer := newNekoTestDialer(t, false)
++	if _, err := h.DialContext(context.Background(), "icmp", M.ParseSocksaddr("1.1.1.1:0")); err == nil {
++		t.Fatal("an unknown network must fail")
++	}
++	if opened, closed := dialer.opened.Load(), dialer.closed.Load(); opened != 1 || closed != 1 {
++		t.Fatalf("opened %d, closed %d; the dialed connection must be closed", opened, closed)
++	}
++}
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/network.go b/route/network.go
---- a/route/network.go	2026-12-16 12:03:33
-+++ b/route/network.go	2026-12-16 12:03:34
+--- a/route/network.go	2026-12-18 02:01:27
++++ b/route/network.go	2026-12-18 02:01:27
 @@ -587,6 +587,14 @@
  		defaultInterface = r.bindInterface.Load()
  	} else {
@@ -2477,8 +3089,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/network.go b/route/network.go
  	if defaultInterface == nil {
  		r.pauseManager.NetworkPause()
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_action.go b/route/rule/rule_action.go
---- a/route/rule/rule_action.go	2026-12-16 12:03:33
-+++ b/route/rule/rule_action.go	2026-12-16 12:03:34
+--- a/route/rule/rule_action.go	2026-12-18 02:01:27
++++ b/route/rule/rule_action.go	2026-12-18 02:01:27
 @@ -108,6 +108,8 @@
  		return &RuleActionDNSRoute{
  			Server:      action.RouteOptions.Server,
@@ -2498,8 +3110,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_action.go b/route/r
  }
  
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local.go b/route/rule/rule_set_local.go
---- a/route/rule/rule_set_local.go	2026-12-16 12:03:33
-+++ b/route/rule/rule_set_local.go	2026-12-16 12:03:34
+--- a/route/rule/rule_set_local.go	2026-12-18 02:01:27
++++ b/route/rule/rule_set_local.go	2026-12-18 02:01:27
 @@ -10,6 +10,7 @@
  	"github.com/sagernet/sing-box/adapter"
  	"github.com/sagernet/sing-box/common/srs"
@@ -2539,7 +3151,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local.go b/rout
  		ruleSet.path = filePath
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local_neko_test.go b/route/rule/rule_set_local_neko_test.go
 --- a/route/rule/rule_set_local_neko_test.go	1970-01-01 07:30:00
-+++ b/route/rule/rule_set_local_neko_test.go	2026-12-16 12:03:34
++++ b/route/rule/rule_set_local_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,68 @@
 +// 本仓库新增的测试（「nekoutils: add geoip geosite」补丁，见 libcore/sing-box/NEKO.md）。
 +// geoip: / geosite: 路径的本地 rule-set 由 nekoutils 从 libcore 的 geo 数据库生成规则，没有文件可监视。
@@ -2611,7 +3223,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local_neko_test
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/bind_neko_test.go b/transport/wireguard/bind_neko_test.go
 --- a/transport/wireguard/bind_neko_test.go	1970-01-01 07:30:00
-+++ b/transport/wireguard/bind_neko_test.go	2026-12-16 12:03:34
++++ b/transport/wireguard/bind_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,167 @@
 +// 本仓库新增的测试（1.14.3-neko-3 补丁「ClientBind 的退避与竞争」，见 libcore/sing-box/NEKO.md）。
 +//   - 连不上时 Send 立即报错；接收协程的退避在 bind 关闭后立即返回（暂停期间也是）。把 Send 的 time.Sleep(time.Second)
@@ -2782,7 +3394,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/bind_neko_test.
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/bind_reopen_neko_test.go b/transport/wireguard/bind_reopen_neko_test.go
 --- a/transport/wireguard/bind_reopen_neko_test.go	1970-01-01 07:30:00
-+++ b/transport/wireguard/bind_reopen_neko_test.go	2026-12-16 12:03:34
++++ b/transport/wireguard/bind_reopen_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,259 @@
 +package wireguard
 +
@@ -3044,8 +3656,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/bind_reopen_nek
 +	return err
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/client_bind.go b/transport/wireguard/client_bind.go
---- a/transport/wireguard/client_bind.go	2026-12-16 12:03:33
-+++ b/transport/wireguard/client_bind.go	2026-12-16 12:03:34
+--- a/transport/wireguard/client_bind.go	2026-12-18 02:01:27
++++ b/transport/wireguard/client_bind.go	2026-12-18 02:01:27
 @@ -83,6 +83,10 @@
  }
  
@@ -3068,8 +3680,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/client_bind.go 
  	}
  	destination := netip.AddrPort(ep.(remoteEndpoint))
 diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
---- a/transport/wireguard/endpoint.go	2026-12-16 12:03:33
-+++ b/transport/wireguard/endpoint.go	2026-12-16 12:03:34
+--- a/transport/wireguard/endpoint.go	2026-12-18 02:01:27
++++ b/transport/wireguard/endpoint.go	2026-12-18 02:01:27
 @@ -255,7 +255,9 @@
  	err = wgDevice.IpcSet(ipcConf.String())
  	if err != nil {
@@ -3083,7 +3695,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/endpoint.go b/t
  	for _, peer := range e.peers {
 diff -ruN --exclude=.git --exclude=NEKO.md a/transport/wireguard/endpoint_neko_test.go b/transport/wireguard/endpoint_neko_test.go
 --- a/transport/wireguard/endpoint_neko_test.go	1970-01-01 07:30:00
-+++ b/transport/wireguard/endpoint_neko_test.go	2026-12-16 12:03:34
++++ b/transport/wireguard/endpoint_neko_test.go	2026-12-18 02:01:27
 @@ -0,0 +1,190 @@
 +// 本仓库新增的测试（1.14.3-neko-2 补丁「WireGuard 启动报错不带密钥」，见 libcore/sing-box/NEKO.md）。
 +// 端点 Start 时 IpcSet 失败，上游把整段 ipcConf（私钥、公钥、预共享密钥的十六进制）拼进报错；这条报错会经

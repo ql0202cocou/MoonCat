@@ -222,11 +222,18 @@ func (h *vmessDialer) DialContext(ctx context.Context, network string, destinati
 	case N.NetworkUDP:
 		return h.client.DialEarlyPacketConn(conn, destination), nil
 	default:
+		// neko: 已拨通的连接要关掉，否则留在连接管理器里
+		conn.Close()
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
 }
 
 func (h *vmessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	// neko: packetaddr 不支持域名目标，拨号前就拒绝。上游拨通后才检查、直接返回，
+	// 已拨通的连接留在连接管理器里，直到 CloseAll
+	if h.packetAddr && destination.IsDomain() {
+		return nil, E.New("packetaddr: domain destination is not supported")
+	}
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
@@ -243,9 +250,6 @@ func (h *vmessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 		return nil, err
 	}
 	if h.packetAddr {
-		if destination.IsDomain() {
-			return nil, E.New("packetaddr: domain destination is not supported")
-		}
 		return packetaddr.NewConn(h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress}), destination), nil
 	} else if h.xudp {
 		return h.client.DialEarlyXUDPPacketConn(conn, destination), nil
