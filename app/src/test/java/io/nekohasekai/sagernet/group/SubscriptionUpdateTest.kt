@@ -485,16 +485,16 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertNull(restored.subscriptionSource)
         assertNull(restored.outboundJsonLocal)
         assertNull(restored.configJsonLocal)
-        val other = SubscriptionUpdateFixture("json", "unique", 1)
-        other.prepare()
+        // 只能移进普通分组
+        val other = GroupRepository.createGroup(ProxyGroup(name = "move target"))
         try {
-            assertNotNull(ProfileRepository.moveProfile(row.id, other.groupId))
+            assertEquals(other.id, ProfileRepository.moveProfile(row.id, other.id)?.groupId)
             val moved = ProfileRepository.getProfile(row.id)!!
             assertNull(moved.subscriptionSource)
             assertNull(moved.outboundJsonLocal)
             assertNull(moved.configJsonLocal)
         } finally {
-            other.cleanup()
+            GroupRepository.deleteGroup(other.id)
         }
     }
 

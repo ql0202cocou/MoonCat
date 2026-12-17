@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.database
 
 import android.database.sqlite.SQLiteCantOpenDatabaseException
+import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.aidl.TrafficData
@@ -135,13 +136,16 @@ object ProfileManager {
         val current = SagerDatabase.instance.runInTransaction(Callable {
             val old = SagerDatabase.proxyDao.getById(profileId) ?: return@Callable null
             if (old.groupId == groupId) return@Callable old
+            // 对话框列出分组后，目标组可能已被删除或改成订阅。原样返回，节点留在原组，不写出孤儿行。
+            if (SagerDatabase.groupDao.getById(groupId)?.type != GroupType.BASIC) return@Callable old
             // 分配末尾序号与移动在同一事务内，避免和其它移动或新增取到相同序号。
             // 只写归属与排序列，不覆盖编辑、流量或测速结果。
             val order = SagerDatabase.proxyDao.nextOrder(groupId) ?: 1
             if (SagerDatabase.proxyDao.updateGroupAndOrder(profileId, groupId, order) == 0) return@Callable null
             SagerDatabase.proxyDao.getById(profileId)
         }) ?: return null
-        iterator { onUpdated(current) }
+        // 目标组失效时没有写入，不发更新通知
+        if (current.groupId == groupId) iterator { onUpdated(current) }
         return current
     }
 

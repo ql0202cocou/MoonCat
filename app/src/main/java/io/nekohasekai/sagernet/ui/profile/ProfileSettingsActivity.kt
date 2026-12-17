@@ -394,6 +394,15 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                                                 val newGroupId = group.id
                                                 val moved = ProfileRepository.moveProfile(ent.id, newGroupId)
                                                     ?: return@runOnDefaultDispatcher
+                                                // 列表打开期间目标组被删除或改成订阅：节点留在原组，编辑器不关闭
+                                                if (moved.groupId != newGroupId) {
+                                                    onMainDispatcher {
+                                                        Toast.makeText(
+                                                            activity, R.string.move_target_unavailable, Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                    return@runOnDefaultDispatcher
+                                                }
                                                 activity.proxyEntity?.groupId = moved.groupId
                                                 GroupRepository.postUpdate(oldGroupId) // reload
                                                 GroupRepository.postUpdate(newGroupId)

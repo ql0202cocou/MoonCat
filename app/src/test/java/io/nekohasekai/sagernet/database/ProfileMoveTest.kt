@@ -1,10 +1,14 @@
 package io.nekohasekai.sagernet.database
 
 import android.database.Cursor
+import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.uitest.UiTestBase
+import io.nekohasekai.sagernet.uitest.encodedParcelable
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CyclicBarrier
@@ -99,6 +103,41 @@ class ProfileMoveTest : UiTestBase() {
             assertNull(ProfileRepository.moveProfile(first.id, target.id))
             assertEquals(2, updates.rows.size)
             assertEquals(listOf(second.id), dao.getByGroup(target.id).map { it.id })
+        } finally {
+            ProfileRepository.removeListener(updates)
+        }
+    }
+
+    @Test
+    fun `目标组已删除或改成订阅时节点留在原组且备份可恢复`() = ui.bg {
+        val source = group("Source")
+        val deleted = group("Deleted")
+        val converted = group("Converted")
+        val moved = profile(source, "Moved")
+        val stayed = profile(source, "Stayed")
+        // 对话框列出分组之后，目标组被删除，另一个被改成订阅
+        GroupRepository.deleteGroup(deleted.id)
+        SagerDatabase.groupDao.updateGroup(converted.apply { type = GroupType.SUBSCRIPTION })
+        val before = snapshot(moved.id)
+        val updates = Updates()
+        ProfileRepository.addListener(updates)
+        try {
+            for (target in listOf(deleted, converted)) {
+                val result = ProfileRepository.moveProfile(moved.id, target.id)!!
+                assertEquals(source.id, result.groupId)
+                assertEquals(before, snapshot(moved.id))
+            }
+            assertTrue(updates.rows.isEmpty())
+            assertEquals(listOf(moved.id, stayed.id), dao.getByGroup(source.id).map { it.id })
+            assertTrue(dao.getByGroup(converted.id).isEmpty())
+            // 完整备份往返：没有孤儿节点，解码不因断链拒绝
+            val decoded = BackupRestore.decode(
+                JSONObject()
+                    .put("profiles", JSONArray(dao.getAll().map(::encodedParcelable)))
+                    .put("groups", JSONArray(SagerDatabase.groupDao.allGroups().map(::encodedParcelable))),
+                profile = true, rule = false, setting = false,
+            )
+            assertEquals(dao.getAll().map { it.id }.toSet(), decoded.profiles!!.map { it.id }.toSet())
         } finally {
             ProfileRepository.removeListener(updates)
         }

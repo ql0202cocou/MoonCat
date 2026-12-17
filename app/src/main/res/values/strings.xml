@@ -270,6 +270,7 @@
     <string name="circular_reference">Circular reference</string>
     <string name="circular_reference_sum">The route cannot contain itself.</string>
     <string name="deleted_profile">Deleted profile</string>
+    <string name="move_target_unavailable">The target group no longer exists or is not a regular group; the profile was not moved</string>
     <string name="editor_session_lost">This editing session was taken over by another editor; closing without saving.</string>
     <string name="clear_profiles">Clear</string>
     <string name="action_export_file">Export to file</string>

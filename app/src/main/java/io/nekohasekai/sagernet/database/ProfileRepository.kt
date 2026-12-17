@@ -95,7 +95,8 @@ object ProfileRepository {
     suspend fun updateProfile(profile: ProxyEntity): Boolean = ProfileManager.updateProfile(profile)
 
     // 跨组时在事务内追加到目标组末尾；同组保留顺序，节点已不存在时返回 null。
-    // 返回移动后的行，沿用 onUpdated 通知；调用方仍负责两组的 postUpdate。
+    // 目标组已不存在或不是普通分组时不移动，原样返回当前行：调用方比较 groupId 判断是否移成。
+    // 移动成功时返回移动后的行，沿用 onUpdated 通知；调用方仍负责两组的 postUpdate。
     suspend fun moveProfile(profileId: Long, groupId: Long): ProxyEntity? =
         ProfileManager.moveProfile(profileId, groupId)
 

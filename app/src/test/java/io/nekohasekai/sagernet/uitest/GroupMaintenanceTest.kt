@@ -3,7 +3,9 @@ package io.nekohasekai.sagernet.uitest
 import androidx.appcompat.app.AlertDialog
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ui.ConfigurationFragment
 import io.nekohasekai.sagernet.ui.MainActivity
@@ -80,10 +82,11 @@ class GroupMaintenanceTest : UiTestBase() {
     fun deletionSkipsProfileMovedWhileDialogIsOpen() {
         val f = UiFixtures.install()
         val failed = f.profiles[2]
+        val other = ui.bg { GroupRepository.createGroup(ProxyGroup(name = "move target")) }
         val dialog = prompt(R.id.action_connection_test_delete_unavailable)
-        ui.viaWorker { runBlocking { ProfileRepository.moveProfile(failed.id, f.subscriptionGroup.id) } }
+        ui.viaWorker { runBlocking { ProfileRepository.moveProfile(failed.id, other.id) } }
         dialog.accept()
-        assertEquals(f.subscriptionGroup.id, ui.bg { ProfileRepository.getProfile(failed.id)?.groupId })
+        assertEquals(other.id, ui.bg { ProfileRepository.getProfile(failed.id)?.groupId })
     }
 
     @Test
