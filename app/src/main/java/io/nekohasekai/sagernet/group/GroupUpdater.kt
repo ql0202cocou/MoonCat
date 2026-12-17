@@ -252,6 +252,8 @@ abstract class GroupUpdater {
             // 更新失败、被放弃或用户取消时分组行没有变化，列表差量不会重绑卡片，
             // 进度条要单独通知才会收回
             GroupManager.postProgress(proxyGroup.id)
+            // 定时更新跑在 :bg，上面的通知只到 :bg 自己；告诉主进程重读这个分组
+            SagerNet.notifyGroupUpdated(proxyGroup.id)
         }
 
     }

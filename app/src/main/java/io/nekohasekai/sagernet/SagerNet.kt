@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -29,6 +30,7 @@ import io.nekohasekai.sagernet.database.InstallMarker
 import io.nekohasekai.sagernet.database.RestoreJournal
 import io.nekohasekai.sagernet.bg.proto.prepareExternalConfigDirectory
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.ktx.broadcastReceiver
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.deleteSharedBackups
 import io.nekohasekai.sagernet.ui.MainActivity
@@ -153,6 +155,14 @@ class SagerNet : Application(),
         if (isMainProcess) {
             Theme.apply(this)
             Theme.applyNightTheme()
+            // :bg 更新了订阅：按 id 通知本进程的监听，已打开的分组页与节点列表重读这个分组
+            ContextCompat.registerReceiver(this, broadcastReceiver { _, intent ->
+                val groupId = intent.getLongExtra(Action.EXTRA_GROUP_ID, -1L)
+                if (groupId > 0) runOnDefaultDispatcher {
+                    GroupManager.postReload(groupId)
+                    GroupManager.postUpdate(groupId)
+                }
+            }, IntentFilter(Action.GROUP_UPDATED), ContextCompat.RECEIVER_NOT_EXPORTED)
             runOnDefaultDispatcher {
                 DefaultNetworkListener.start(this) {
                     underlyingNetwork = it
@@ -351,6 +361,14 @@ class SagerNet : Application(),
 
         fun stopService() =
             application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))
+
+        // 订阅更新结束。只在 :bg 里发：主进程里的更新已经直接通知了本进程的监听
+        fun notifyGroupUpdated(groupId: Long) {
+            if (!application.isBgProcess) return
+            application.sendBroadcast(
+                Intent(Action.GROUP_UPDATED).setPackage(application.packageName).putExtra(Action.EXTRA_GROUP_ID, groupId)
+            )
+        }
 
         fun notifyTrafficCleared(profileIds: List<Long>) {
             // 每个广播最多携带 32 KiB 的 id，避免大订阅超过 Binder 事务限制。

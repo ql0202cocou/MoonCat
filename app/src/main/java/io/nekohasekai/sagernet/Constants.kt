@@ -217,4 +217,9 @@ object Action {
     // carries EXTRA_PROFILE_IDS; see TrafficLooper.clearStats
     const val CLEAR_TRAFFIC_STATISTICS = "moe.nb4a.CLEAR_TRAFFIC_STATISTICS"
     const val EXTRA_PROFILE_IDS = "moe.nb4a.PROFILE_IDS"
+
+    // :bg 里的订阅更新（定时 Worker）结束后发给主进程，带 EXTRA_GROUP_ID：节点增删的进程内通知到不了界面，
+    // 见 SagerNet.notifyGroupUpdated
+    const val GROUP_UPDATED = "moe.nb4a.GROUP_UPDATED"
+    const val EXTRA_GROUP_ID = "moe.nb4a.GROUP_ID"
 }
