@@ -129,13 +129,13 @@ private fun JSONObject.typedShadowsocks(): AbstractBean {
 }
 
 private fun JSONObject.rawHysteria2(onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)?): ConfigBean {
-    // 与核心按端点值判互斥。旧版完整配置常显式写出零值，保留这些字段也能保住无标签节点的默认名。
+    // 与核心按端点值判互斥。旧版完整配置常显式写出零值或 null（核心视同未设置），保留这些字段也能保住无标签节点的默认名。
     if (!isNull("realm")) {
         val realm = getJSONObject("realm")
         require(realm.getStr("server_url") != null && realm.getStr("realm_id") != null &&
-            (!has("server") || opt("server") == "") &&
-            (!has("server_port") || opt("server_port") == 0 || opt("server_port") == 0L) &&
-            (!has("server_ports") || optJSONArray("server_ports")?.length() == 0)) {
+            (isNull("server") || opt("server") == "") &&
+            (isNull("server_port") || opt("server_port") == 0 || opt("server_port") == 0L) &&
+            (isNull("server_ports") || optJSONArray("server_ports")?.length() == 0)) {
             "Invalid Hysteria2 realm endpoint"
         }
         return copyWithoutRemarks().singBoxOutbound(outboundLabel())

@@ -92,6 +92,8 @@ class RawUpdaterJsonTest {
             assertEquals("example", out.getJSONObject("realm").getString("realm_id"))
         }
         assertEquals(before, node.toString())
+        val nulls = realm().put("server", JSONObject.NULL).put("server_port", JSONObject.NULL).put("server_ports", JSONObject.NULL)
+        assertEquals("example", JSONObject((parseJSON(nulls).single() as ConfigBean).config).getJSONObject("realm").getString("realm_id"))
         for ((key, value) in listOf("server" to false, "server" to " ", "server_port" to 0.5,
             "server_port" to false, "server_ports" to "", "server_ports" to JSONArray().put("443:445"))) {
             assertTrue(parseJSON(JSONArray().put(realm().put(key, value))).isEmpty())
