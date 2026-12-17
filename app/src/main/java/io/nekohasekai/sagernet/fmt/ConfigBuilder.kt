@@ -1063,7 +1063,11 @@ private class ConfigBuild(
                 }
 
                 -2L -> {
-                    userDNSRuleList += makeDnsRuleObj().apply {
+                    // DNS 规则只带应用与域名条件。带端口、网络、来源或协议条件的阻断只拦部分连接，
+                    // 下推到 DNS 就成了整个域名都解析不出，同一域名的其它连接也被连带阻断；只留连接层的阻断
+                    val dnsExpressible = rule.port.isBlank() && rule.sourcePort.isBlank() && rule.network.isBlank() &&
+                        rule.source.isBlank() && rule.protocol.isBlank()
+                    if (dnsExpressible) userDNSRuleList += makeDnsRuleObj().apply {
                         action = "predefined"
                         rcode = "NOERROR"
                     }

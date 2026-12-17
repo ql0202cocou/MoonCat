@@ -563,17 +563,26 @@ fun fillSniFromServerAddress(bean: AbstractBean) {
 // 改写后就成了 IP（sing-box v1.14.7 transport/v2raywebsocket/client.go 有 TLS 也取服务器地址并带端口，
 // v2rayhttpupgrade/client.go 没有 TLS 时取服务器地址；Xray v26.11.9 的 ws / httpupgrade / xhttp 没有 TLS 时取拨号地址；
 // trojan-go v0.10.6 的 websocket 取 remote_addr），前面有 CDN、按 Host 分流的反代或服务端设了 host 校验时请求会被拒。
-// 只补这几种传输：http（tcp 伪 HTTP 头 / h2）没写 Host 时两个核心都不取服务器地址，补了反而改变行为
+// 只补这几种传输：http（tcp 伪 HTTP 头 / h2）没写 Host 时两个核心都不取服务器地址，补了反而改变行为。
+// httpupgrade 与 xhttp 有 TLS / REALITY 时核心先取 SNI（sing-box v1.15.0-beta.1 transport/v2rayhttpupgrade/client.go，
+// Xray v26.11.9 transport/internet/httpupgrade/dialer.go 与 splithttp/dialer.go），补的是 SNI 而不是服务器地址。
+// 调用前 fillSniFromServerAddress 已把空着的 SNI 补成原域名。ws 两个核心不一致（sing-box 始终取服务器地址），仍补服务器地址
 fun fillHostFromServerAddress(bean: AbstractBean) {
     when (bean) {
-        is StandardV2RayBean -> if (v2rayTransportOrNull(bean.type) in HOST_FROM_SERVER_TRANSPORTS && bean.host.isNullOrBlank()) {
-            bean.host = bean.serverAddress
+        is StandardV2RayBean -> {
+            val transport = v2rayTransportOrNull(bean.type)
+            if (transport in HOST_FROM_SERVER_TRANSPORTS && bean.host.isNullOrBlank()) {
+                val sniFirst = transport in HOST_FROM_SNI_TRANSPORTS && bean.security in SNI_SECURITIES
+                bean.host = if (sniFirst && !bean.sni.isNullOrBlank()) bean.sni else bean.serverAddress
+            }
         }
         is TrojanGoBean -> if (bean.type == "ws" && bean.host.isNullOrBlank()) bean.host = bean.serverAddress
     }
 }
 
 private val HOST_FROM_SERVER_TRANSPORTS = setOf("ws", "httpupgrade", "xhttp")
+private val HOST_FROM_SNI_TRANSPORTS = setOf("httpupgrade", "xhttp")
+private val SNI_SECURITIES = setOf("tls", "reality")
 
 // bean class -> TLS settings for buildSingBoxOutboundTLS, null when the
 // protocol (or this profile's security setting) has no TLS

@@ -39,6 +39,31 @@ class ForceResolveHostTest {
     }
 
     @Test
+    fun `httpupgrade 与 xhttp 有 TLS 且 SNI 不同时保留 SNI 作 Host，ws 仍取原域名`() {
+        fun withSni(type: String, security: String) = vmess(type, security).apply { sni = "cdn.example.org" }
+        for (type in listOf("httpupgrade", "xhttp")) {
+            for (security in listOf("tls", "reality")) {
+                val bean = withSni(type, security)
+                rewrite(bean)
+                assertEquals("$type / $security", "cdn.example.org", bean.host)
+                assertEquals("$type / $security", "cdn.example.org", bean.sni)
+            }
+            // 没有 TLS 时核心取服务器地址，SNI 不参与
+            val plain = withSni(type, "none")
+            rewrite(plain)
+            assertEquals("$type / none", "node.example.com", plain.host)
+        }
+        // sing-box 的 ws 有 TLS 也取服务器地址，不套 httpupgrade 的默认值
+        val ws = withSni("ws", "tls")
+        rewrite(ws)
+        assertEquals("node.example.com", ws.host)
+        // 显式 Host 不变
+        val explicit = withSni("httpupgrade", "tls").apply { host = "h.example.net" }
+        rewrite(explicit)
+        assertEquals("h.example.net", explicit.host)
+    }
+
+    @Test
     fun `用户写了 Host 不改`() {
         val bean = vmess("ws", host = "cdn.example.net")
         rewrite(bean)
