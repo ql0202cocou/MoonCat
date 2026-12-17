@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.widget
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -13,6 +14,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withTranslation
 import androidx.core.view.children
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.updateLayoutParams
 import com.google.android.material.tabs.TabLayout
 import io.nekohasekai.sagernet.R
@@ -69,6 +71,15 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
     var compact: Boolean? = null
     fun arrange(short: Boolean) {
         if (compact == short) return
+        if (compact != null && controls is TabLayout) {
+            // 页签换行后可用宽度会变。只跟随原本可见的选中项，不干扰手动横滑或再次触发选择。
+            val position = controls.selectedTabPosition
+            if (controls.getTabAt(position)?.view?.getLocalVisibleRect(Rect()) == true) {
+                controls.doOnNextLayout {
+                    if (controls.selectedTabPosition == position) controls.setScrollPosition(position, 0f, false)
+                }
+            }
+        }
         compact = short
         val focus = controls.findFocus()
         (controls.parent as? ViewGroup)?.removeView(controls)

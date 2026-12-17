@@ -1,7 +1,9 @@
 package io.nekohasekai.sagernet.uitest
 
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +27,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.InstallMarker
 import io.nekohasekai.sagernet.database.ProfileRepository
+import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.ui.ConfigurationFragment
 import io.nekohasekai.sagernet.ui.GroupFragment
 import io.nekohasekai.sagernet.ui.MainActivity
@@ -41,11 +44,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 
 class StreetUiTest : UiTestBase() {
     // 只操作 Robolectric 为本用例创建的安装标记，配置库由 UiTestRule 清空。
@@ -283,6 +288,51 @@ class StreetUiTest : UiTestBase() {
 
     @Test fun returningBeforeNameRefreshDiscardsIntermediateProfileTest() = testWhileProfileRefreshIsPending(true)
 
+    // 选择 B 触发的名称查询仍在排队。分别在后台切换前后完成测速，再让名称先于选择器通知到达。
+    private fun finishTestDuringSelection(testNewProfile: Boolean) {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val (a, b) = UiFixtures.profileIds(DataStore.selectedGroup)
+        main.connect()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        val action = main.findViewById<TextView>(R.id.street_action)
+        val cat = main.findViewById<View>(R.id.street_cat)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest() = if (DataStore.currentProfile == a) 77 else 138
+        }
+        val result = if (testNewProfile) "138 ms" else "77 ms"
+        IoGate().use {
+            DataStore.selectedProxy = b
+            if (testNewProfile) DataStore.currentProfile = b
+            main.binding.stats.performClick()
+            // IO 被占用，不能等所有工作线程空闲，只推进主线程直到测速结果已经显示。
+            val mainLooper = shadowOf(Looper.getMainLooper())
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (action.text.toString() != result && System.nanoTime() < deadline) {
+                mainLooper.idle()
+                LockSupport.parkNanos(1_000_000)
+            }
+            assertEquals(result, action.text.toString())
+            assertTrue(cat.isShown)
+            assertEquals("Tokyo 01 VMess", name.text.toString())
+            if (!testNewProfile) DataStore.currentProfile = b
+        }
+        main.connection.service = null
+        fun checkSelection() {
+            UiSettle.settle()
+            assertEquals("Singapore 02 SS", name.text.toString())
+            assertEquals(if (testNewProfile) result else main.getString(R.string.street_tap), action.text.toString())
+            assertEquals(testNewProfile, cat.isShown)
+        }
+        checkSelection()
+        main.cbSelectorUpdate(a, b)
+        checkSelection()
+    }
+
+    @Test fun nameChangeClearsOldTestCompletedAfterSelection() = finishTestDuringSelection(false)
+
+    @Test fun nameChangeKeepsNewTestCompletedAfterSelection() = finishTestDuringSelection(true)
+
     @Test fun testFinishingBeforeSelectorNotificationChecksRunningProfile() {
         DataStore.streetUi = true
         val main = ui.launchMain().get()
@@ -429,11 +479,11 @@ class StreetUiTest : UiTestBase() {
         main.connection.service = null
     }
 
-    private fun MainActivity.applySystemBars(left: Int = 20, right: Int = 0, bottom: Int = 24) {
+    private fun MainActivity.applySystemBars(left: Int = 20, right: Int = 0, bottom: Int = 24, top: Int = 24) {
         val content = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
             WindowInsetsCompat.Builder(insets)
-                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(left * 2, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(left * 2, top * 2, 0, 0))
                 .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, right * 2, bottom * 2))
                 .build()
         }
@@ -478,6 +528,14 @@ class StreetUiTest : UiTestBase() {
     @Test fun narrowSplitScreenKeepsProfileAndActionsVisible() = checkShortWindow(360, 250)
 
     @Test fun largeTextInSplitScreenStillLeavesTouchSpace() = checkShortWindow(360, 250, 2f)
+
+    @Test fun cutoutInVeryShortWindowLeavesRoomForProfiles() = checkShortWindow(600, 220, left = 32)
+
+    @Test fun cutoutAndLargeTextInVeryShortWindowLeaveRoomForProfiles() = checkShortWindow(600, 220, 1.5f, 32)
+
+    @Test fun cutoutAndLargeTextInSplitScreenLeaveRoomForProfiles() = checkShortWindow(600, 250, 1.5f, 32)
+
+    @Test fun bottomNavigationInSplitScreenLeavesRoomForProfiles() = checkShortWindow(620, 250, left = 28, bottom = 48)
 
     @Test fun bottomNavigationInShortNarrowWindowLeavesRoomForProfiles() =
         checkShortWindow(500, 220, left = 0, bottom = 48)
@@ -531,6 +589,27 @@ class StreetUiTest : UiTestBase() {
         main.connection.service = null
     }
 
+    @Test fun extraProfileLineAtFullHeaderHeightLeavesRoomForProfiles() = checkShortWindow(710, 400, 2f, 34)
+
+    @Test fun changingSystemBarsRechecksFooterSpaceWithoutResizingWindow() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w600dp-h250dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 12).get()
+        main.connect()
+        val list = main.hostedFragment<ConfigurationFragment>().getCurrentGroupFragment()!!.listViewOrNull!!
+        val footer = main.findViewById<View>(R.id.street_footer)
+        fun checkBars(topInset: Int, bottomInset: Int, beside: Boolean) {
+            main.applySystemBars(left = 32, top = topInset, bottom = bottomInset)
+            assertTrue(top(footer) - top(list) >= 48 * main.resources.displayMetrics.density)
+            assertEquals(beside, top(main.binding.dock) < top(main.binding.stats) + main.binding.stats.height)
+        }
+        checkBars(24, 24, false)
+        checkBars(32, 24, true)
+        checkBars(24, 24, false)
+        checkBars(24, 48, true)
+        checkBars(24, 24, false)
+    }
+
     @Test fun sideNavigationBarLeavesReadableProfileName() {
         RuntimeEnvironment.setQualifiers("en-rUS-w600dp-h320dp-land-notnight-xhdpi")
         DataStore.streetUi = true
@@ -577,6 +656,37 @@ class StreetUiTest : UiTestBase() {
         binding.root.updateLayoutParams { height = pixels }
         UiSettle.settle()
         assertEquals(pixels, binding.root.height)
+    }
+
+    @Test fun shrinkingToolbarKeepsLastSelectedTabInView() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h414dp-port-notnight-xhdpi")
+        RuntimeEnvironment.setFontScale(1.3f)
+        DataStore.streetUi = true
+        UiFixtures.install()
+        ui.bg {
+            GroupRepository.createGroup(ProxyGroup(name = "G3"))
+            GroupRepository.createGroup(ProxyGroup(name = "G4"))
+        }
+        DataStore.selectedGroup = UiFixtures.groupIds().last()
+        val main = ui.launch<MainActivity>().get()
+        val config = main.hostedFragment<ConfigurationFragment>()
+        val tabs = config.tabLayout
+        fun checkLastTab() {
+            assertEquals(3, config.groupPager.currentItem)
+            assertEquals(3, tabs.selectedTabPosition)
+            val view = tabs.getTabAt(3)!!.view
+            val visible = Rect()
+            assertTrue("选中页签已滚出视野", view.getGlobalVisibleRect(visible))
+            assertEquals(view.width, visible.width())
+        }
+        UiSettle.settle(500)
+        checkLastTab()
+        val wide = tabs.width
+        for (height in listOf(365, 414, 365)) {
+            main.resizeHeight(height)
+            assertEquals(height < 400, tabs.width < wide)
+            checkLastTab()
+        }
     }
 
     @Test fun resizingWithoutRecreationReflowsBothBarsInEitherDirection() {

@@ -299,7 +299,7 @@ class StatsBar @JvmOverloads constructor(
             return
         }
         observedId.value = null
-        val test = testProfile
+        val test = testProfile?.takeIf { it.get() != null }
         if (serviceName != null) profile.text = serviceName
         profileJob = activity.lifecycleScope.launch {
             val (id, name) = onIoDispatcher {
@@ -311,9 +311,17 @@ class StatsBar @JvmOverloads constructor(
                 }
                 id to name.orEmpty()
             }
-            // 读库期间可能已经开始新测速，快速往返也可能根本没显示过中间的节点。
-            val testedId = test?.get()
-            if (test === testProfile && testedId != null && testedId != id) resetTest()
+            // 测速可能在查询期间才确定归属。若与查到的节点冲突，重新读取运行节点，
+            // 避免旧查询清掉新测速，也不能把切换前刚测完的结果挂到新名字上。
+            val latest = testProfile
+            val testedId = latest?.get()
+            if (testedId != null && testedId != id) {
+                if (latest !== test) {
+                    refreshProfile()
+                    return@launch
+                }
+                resetTest()
+            }
             profile.text = name
         }
     }
