@@ -78,7 +78,7 @@ class SubscriptionCoreResetTest {
         }
         val incoming = CoreTestNodes.anytls()
         assertNotEquals(previous, incoming)
-        incoming.preserveSubscriptionOverridesFrom(previous)
+        incoming.preserveSubscriptionOverridesFrom(existing(previous, CORE_AUTO))
         assertEquals(previous, incoming)
     }
 
@@ -87,7 +87,7 @@ class SubscriptionCoreResetTest {
         val previous = CoreTestNodes.anytls { certificatePolicy = 1 }
         val entity = existing(previous, CORE_SING_BOX)
         val incoming = CoreTestNodes.anytls { certificates = "new-ca"; serverPort = 9443 }
-        incoming.preserveSubscriptionOverridesFrom(previous)
+        incoming.preserveSubscriptionOverridesFrom(entity)
         previous.certificatePolicySource = AnyTLSBean.POLICY_LOCAL
         previous.certificatePolicy = 0
         previous.customOutboundJson = "{\"tag\":\"edited\"}"
@@ -115,7 +115,7 @@ class SubscriptionCoreResetTest {
             val update = incoming(1)
             entity.replaceSubscriptionBean(update)
             assertEquals(if (source == AnyTLSBean.POLICY_LOCAL) 0 else 1, entity.anyTLSBean!!.certificatePolicy)
-            val again = incoming(1).apply { preserveSubscriptionOverridesFrom(entity.requireBean()) }
+            val again = incoming(1).apply { preserveSubscriptionOverridesFrom(entity) }
             assertEquals(update, again)
             entity.replaceSubscriptionBean(incoming(0))
             assertEquals(0, entity.anyTLSBean!!.certificatePolicy)

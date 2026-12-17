@@ -449,6 +449,19 @@ class SagerDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `15 到 16 旧行覆写来源未知，保留订阅摘要和原配置及状态`() {
+        val row = Schema.load(15).row("proxy_entities", "id" to 17, "groupId" to 3, "type" to TYPE_SOCKS,
+            "subscriptionSource" to "0:sample", "socksBean" to blobOf(1, 2, 3), "status" to 1, "ping" to 80,
+            "tx" to 123, "rx" to 456, "trafficEpoch" to 5)
+        open(15).use { db ->
+            db.insert("proxy_entities", row)
+            db.migrate(migrationFrom(15))
+            db.assertSchema(16)
+            assertEquals(listOf(row + ("outboundJsonLocal" to null) + ("configJsonLocal" to null)), db.table("proxy_entities"))
+        }
+    }
+
     // ---- 从每个旧版本一路升到最新版：每一级之后都比对 schema，旧数据不丢，新增列取默认值，新增的表为空。
     // 3 → 8 是 Room 生成的 AutoMigration（实现类只在 SQLiteConnection 入口上执行 ALTER TABLE）；这里种的行都是
     // SOCKS 类型、core = 自动，不受 8 → 9 的规范化影响；可读 bean 的逐级升级见 SagerDatabaseReadableMigrationTest。

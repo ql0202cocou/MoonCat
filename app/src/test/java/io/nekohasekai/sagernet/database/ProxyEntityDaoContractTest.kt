@@ -11,7 +11,7 @@ import java.lang.reflect.Modifier
  * proxy_entities 的列归属契约：每一列只属于一类写入口，各类只经自己的 DAO 方法写，谁也不整行写回。
  *
  * - 配置类：type、core 与全部 bean 列，只经 `@Update(entity = ProxyEditableFields::class)` 写（编辑器保存、订阅更新）。
- * - 排序与归属类：userOrder、groupId、subscriptionSource（排序、订阅来源与移动分组）。
+ * - 排序与归属类包括排序、分组、订阅来源和两处 JSON 的来源。
  * - 流量类：tx、rx、trafficEpoch（:bg 落库的增量、界面清除流量的归零）。
  * - 测试状态类：status、ping、error（延迟测试、配置变了之后的清零）。
  * - 插入后不再改的列：id、uuid。
@@ -24,7 +24,7 @@ class ProxyEntityDaoContractTest {
     private val configColumnsOfEditor: Set<String> =
         ProxyEditableFields::class.java.declaredFields.filter(::isColumn).map { it.name }.toSet() - "id"
 
-    private val orderColumns = setOf("userOrder", "groupId", "subscriptionSource")
+    private val orderColumns = setOf("userOrder", "groupId", "subscriptionSource", "outboundJsonLocal", "configJsonLocal")
     private val trafficColumns = setOf("tx", "rx", "trafficEpoch")
     private val statusColumns = setOf("status", "ping", "error")
     private val immutableColumns = setOf("id", "uuid")

@@ -39,17 +39,23 @@ func ResetAllConnections() {
 		// 不会与 Close 的 b.access -> mainInstanceAccess 加锁顺序死锁（同
 		// UrlTest）。ResetNetwork 期间持锁：对已关闭的 box 调用会在已关闭的
 		// 端点上执行 InterfaceUpdated，行为无保证
-		if main.lockIfOpen() {
-			main.Network().ResetNetwork(context.Background())
-			main.access.Unlock()
+		if !main.lockIfOpen() {
+			return
 		}
+		defer main.access.Unlock()
+		// 外核启动前就要登记主实例并提供 protect。只有内核成功启动后，路由和出站才可接收网络回调。
+		if main.state != boxStarted {
+			return
+		}
+		main.Network().ResetNetwork(context.Background())
 	}
 	log.Println("Reset system connections done")
 }
 
-// BoxInstance lifecycle states, in the order they are reached.
+// 启动失败的实例仍需由 Close 释放上下文、主实例登记和 protect 服务。
 const (
 	boxNew = iota
+	boxStartFailed
 	boxStarted
 	boxClosed
 )
@@ -148,14 +154,15 @@ func (b *BoxInstance) Start() (err error) {
 	defer device.DeferPanicToError("box.Start", func(err_ error) { err = err_ })
 
 	if b.state == boxNew {
-		b.state = boxStarted
-		// Box.Start closes the box itself when it fails, so a retry on this
-		// instance is pointless; the state stays boxStarted on purpose so that
-		// Close()
-		// still cancels the context and drops the main-instance reference.
+		// 整段启动持锁。返回错误或 panic 时都不能重试，也不能对已拆除的核心重置连接。
+		b.state = boxStartFailed
 		// PostStart 那次因 interfaceMonitorStub 而起的 NetworkPause 已被
 		// noNetworkPauseManager 吞掉（见 pause.go），不需要再补发 NetworkWake
-		return b.Box.Start()
+		if err := b.Box.Start(); err != nil {
+			return err
+		}
+		b.state = boxStarted
+		return nil
 	}
 	return errors.New("already started")
 }

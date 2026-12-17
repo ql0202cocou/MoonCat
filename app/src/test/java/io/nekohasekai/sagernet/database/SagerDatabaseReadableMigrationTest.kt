@@ -162,7 +162,10 @@ class SagerDatabaseReadableMigrationTest : UiTestBase() {
                 db.migrateFrom(version)
                 val expected = if (version >= 12) migrated.map { it + ("trafficEpoch" to 0L) } else migrated
                 val rowsAfterCleanup = if (version >= 13) expected.map { it + ("error" to null) } else expected
-                val migratedRows = if (version >= 14) rowsAfterCleanup.map { it + ("subscriptionSource" to null) } else rowsAfterCleanup
+                val withSource = if (version >= 14) rowsAfterCleanup.map { it + ("subscriptionSource" to null) } else rowsAfterCleanup
+                val migratedRows = if (version >= 15) withSource.map {
+                    it + ("outboundJsonLocal" to null) + ("configJsonLocal" to null)
+                } else withSource
                 assertEquals("$version → ${version + 1}", migratedRows, db.table("proxy_entities"))
                 assertEquals(listOf(group), db.table("proxy_groups"))
                 assertEquals(listOf(rule), db.table("rules"))

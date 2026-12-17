@@ -38,17 +38,26 @@ internal class SubscriptionNames {
     }
 }
 
-// 只剔除旧行的本地 JSON，订阅下发的覆写始终参与比较。去重、配置变化和事务复核仍比较整份配置。
-private fun AbstractBean.subscriptionKey(): Any {
+// 已确认由订阅下发的字段始终参与比较。旧行无法区分来源，跨名使用兼容键时还需核对原身份。
+private fun ProxyEntity.subscriptionKey(): Any {
+    val bean = requireBean()
     // 旧库里的跳端口仍可能是连字符写法。只在订阅匹配时换算，写库时仍应识别格式变化并清除旧测速。
-    val normalized = (this as? ConfigBean)?.normalizedHysteriaConfig()
-    if (normalized == null && customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
-    if (this is InternalBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
-    return clone().apply {
+    val normalized = (bean as? ConfigBean)?.normalizedHysteriaConfig()
+    val stripOutbound = keepOutboundJson() && !bean.customOutboundJson.isNullOrEmpty()
+    val stripConfig = keepConfigJson() && !bean.customConfigJson.isNullOrEmpty()
+    if (normalized == null && !stripOutbound && !stripConfig) return bean.comparisonKey()
+    if (bean is InternalBean && (bean !is ConfigBean || bean.nodeOutbound() == null)) return bean.comparisonKey()
+    return bean.clone().apply {
         if (this is ConfigBean && normalized != null) config = normalized
-        customOutboundJson = ""
-        customConfigJson = ""
+        if (stripOutbound) customOutboundJson = ""
+        if (stripConfig) customConfigJson = ""
     }.comparisonKey()
+}
+
+private fun ProxyEntity.hasUnverifiedOverrides(): Boolean {
+    val bean = requireBean()
+    return outboundJsonLocal == null && !bean.customOutboundJson.isNullOrEmpty() ||
+        configJsonLocal == null && !bean.customConfigJson.isNullOrEmpty()
 }
 
 private class LegacyName(val label: String, val beforeResolution: String)
@@ -64,7 +73,7 @@ private fun legacyJsonMatches(
     val hadSs = oldRows.any { it.requireBean() is ShadowsocksBean }
     val hadHy2 = oldRows.any { it.requireBean() is HysteriaBean }
     val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
-    val oldByKey = oldRows.groupBy { it.requireBean().subscriptionKey() }
+    val oldByKey = oldRows.groupBy { it.subscriptionKey() }
     val matches = mutableMapOf<Long, AbstractBean>()
     val seen = hashSetOf<Long>()
     val names = mutableMapOf<Long, LegacyName>()
@@ -174,6 +183,7 @@ internal class SubscriptionMatches(
     private val sources = IdentityHashMap<AbstractBean, String>()
     private val resolutionOverrides = IdentityHashMap<AbstractBean, String>()
     private val originalAddresses: Set<String>
+    private val legacySsDuplicates = hashSetOf<String>()
     private val hasPublishedOverrides = incoming.any {
         !it.customOutboundJson.isNullOrEmpty() || !it.customConfigJson.isNullOrEmpty()
     }
@@ -198,12 +208,32 @@ internal class SubscriptionMatches(
         // 解析后无法再从已写入 IP 的 displayAddress() 复原域名。
         originalAddresses = incoming.asSequence().filter { it in anonymous && it !in rows && it.usesAddressName() }
             .mapTo(hashSetOf()) { it.displayAddress() }
+        // 1.9.4 的独立 Shadowsocks 忽略 tag。分别找出解析前的重名和解析后的同一 IP，
+        // 排除已确认归属的行，单个显式标签不会和自己冲突。
+        if (forceResolve && legacyJson.isNotEmpty() &&
+            existing.any { it.type == ProxyEntity.TYPE_SS && it.requireBean().name.endsWith(')') }) {
+            val seen = hashSetOf<String>()
+            for (bean in incoming) {
+                if (bean in rows) continue
+                val source = legacyJson[bean] ?: continue
+                if (source.getStr("type") != "shadowsocks") continue
+                val label = source.parseShadowsocks().displayName()
+                if (!seen.add(label)) legacySsDuplicates.add(label)
+            }
+            seen.clear()
+            for (row in existing) {
+                if (row.id in used || row.type != ProxyEntity.TYPE_SS) continue
+                val address = row.displayAddress()
+                if (!seen.add(address)) legacySsDuplicates.add(address)
+            }
+        }
     }
 
     operator fun get(bean: AbstractBean): ProxyEntity? = rows[bean]
     fun sourceFor(bean: AbstractBean): String? = sources[bean]?.takeIf { forceResolve || bean.isLiteralShadowsocks() }
     fun resolutionOverride(bean: AbstractBean): String? =
-        rows[bean]?.requireBean()?.customOutboundJson ?: resolutionOverrides[bean] ?: bean.customOutboundJson
+        rows[bean]?.takeIf { it.keepOutboundJson() }?.requireBean()?.customOutboundJson
+            ?: resolutionOverrides[bean] ?: bean.customOutboundJson
     fun deletions() = existing.filterNot { it.id in used }
 
     private fun bind(bean: AbstractBean, row: ProxyEntity) {
@@ -234,34 +264,38 @@ internal class SubscriptionMatches(
             val numbered = previous.usesAddressName() && previous.hasAddressSuffix()
             val addressName = previous.name.isNullOrBlank() && previous.usesAddressName()
             if (beforeResolution && (numbered || addressName)) continue
-            // 变为原始出站后才开始使用的 tag，可能恰好等于另一个旧账户的自动序号。
-            if (bean is ConfigBean && (previous is ShadowsocksBean || previous is HysteriaBean)) {
+            // 普通节点和高级出站都可能开始使用 tag，不能让标签占用已核实属于另一账户的旧行。
+            if (previous is ShadowsocksBean || previous is HysteriaBean) {
                 val verified = upgrades[row.id]
                 if (verified != null && verified !== bean) continue
             }
             val generated = row.subscriptionSource != null ||
                 bean in anonymous && (forceResolve || bean is ShadowsocksBean) ||
                 addressName ||
-                numbered && previous.subscriptionKey() in anonymousAccounts
+                numbered && row.subscriptionKey() in anonymousAccounts
             if (!generated || bean == previous ||
-                !hasPublishedOverrides && bean.comparisonKey() == previous.subscriptionKey()) bind(bean, row)
+                !hasPublishedOverrides && bean.comparisonKey() == row.subscriptionKey()) bind(bean, row)
         }
         if (complete()) return
 
         // 通用链接可携带覆写，优先核对完整配置，再尝试剔除旧行本地设置的兼容比较。
         val newByKey = incoming.groupBy { it.comparisonKey() }
-        fun matchUnique(keyOf: (AbstractBean) -> Any) {
-            val old = existing.groupBy { keyOf(it.requireBean()) }
+        fun matchUnique(exact: Boolean) {
+            val old = existing.groupBy { if (exact) it.requireBean().comparisonKey() else it.subscriptionKey() }
             for ((key, entries) in old) {
                 val row = entries.singleOrNull() ?: continue
                 val bean = newByKey[key]?.singleOrNull() ?: continue
+                // 旧库的通用链接可能自带 JSON，普通链接改名时不能仅凭删掉这些字段就沿用旧覆写。
+                // 保留旧版独立 JSON 转换和无名节点在地址改写前后的兼容匹配。
+                if (!exact && row.hasUnverifiedOverrides() && row.displayName() != bean.displayName() &&
+                    bean !in legacyJson && !(bean in anonymous && row.requireBean().name.isNullOrBlank())) continue
                 // 无需解析的 IP 可能与另一个节点的解析结果相同，此时配置唯一也只是临时的。
                 if (beforeResolution && bean.dialServer()?.isIpAddress() == true) continue
                 bind(bean, row)
             }
         }
-        if (hasPublishedOverrides) matchUnique { it.comparisonKey() }
-        if (!complete()) matchUnique { it.subscriptionKey() }
+        matchUnique(exact = true)
+        if (!complete()) matchUnique(exact = false)
         if (complete()) return
 
         if (beforeResolution) matchLegacyResolvedAccounts()
@@ -274,7 +308,7 @@ internal class SubscriptionMatches(
     }
 
     private fun matchLegacyResolvedAccounts() {
-        if (originalAddresses.isEmpty() && incoming.none { it is ConfigBean && it in anonymous }) return
+        if (originalAddresses.isEmpty() && legacySsDuplicates.isEmpty() && incoming.none { it is ConfigBean && it in anonymous }) return
         if (existing.none { it.id !in used && it.subscriptionSource == null }) return
         // 判重必须覆盖全部新旧行，包括已经按标签绑定的别名。
         val old = existing.groupBy { it.requireBean().accountWithoutServer() }
@@ -286,14 +320,15 @@ internal class SubscriptionMatches(
             if (row.subscriptionSource != null || previous.dialServer()?.isIpAddress() != true) continue
             if (!previous.name.isNullOrBlank() && !(previous is ShadowsocksBean && previous.hasAddressSuffix())) continue
             val bean = candidates[key]?.singleOrNull() ?: continue
-            if (bean.serverDomain() == null || supportsAddressRewrite(bean, previous.customOutboundJson)) continue
+            val outbound = if (row.keepOutboundJson()) previous.customOutboundJson else bean.customOutboundJson
+            if (bean.serverDomain() == null || supportsAddressRewrite(bean, outbound)) continue
             if (!bean.customOutboundJson.isNullOrEmpty() && bean.customOutboundJson != previous.customOutboundJson) continue
             if (!bean.customConfigJson.isNullOrEmpty() && bean.customConfigJson != previous.customConfigJson) continue
             if (bean in anonymous) {
                 bind(bean, row)
-            } else if (previous.name.isNotBlank() && previous.name == bean.name && !previous.customOutboundJson.isNullOrBlank()) {
+            } else if (previous.name.isNotBlank() && previous.name == bean.name && !outbound.isNullOrBlank()) {
                 // 同名且新旧账户均唯一，显式标签只是形似自动序号。先取解析策略，最终归属仍在解析后核对。
-                resolutionOverrides[bean] = previous.customOutboundJson
+                resolutionOverrides[bean] = outbound
             }
         }
     }
@@ -302,11 +337,12 @@ internal class SubscriptionMatches(
     private fun AbstractBean.usesAddressName() = this is ShadowsocksBean || forceResolve && this !is InternalBean
 
     private fun AbstractBean.hasAddressSuffix(): Boolean {
-        if (originalAddresses.isEmpty()) return false
         val start = name.lastIndexOf(" (")
         if (start < 0 || !name.endsWith(')')) return false
         val base = name.substring(0, start)
-        return (base == displayAddress() || base in originalAddresses) &&
+        val possible = originalAddresses.isNotEmpty() && (base == displayAddress() || base in originalAddresses) ||
+            this is ShadowsocksBean && base in legacySsDuplicates
+        return possible &&
             (name.substring(start + 2, name.lastIndex).toIntOrNull() ?: 0) > 0
     }
 }

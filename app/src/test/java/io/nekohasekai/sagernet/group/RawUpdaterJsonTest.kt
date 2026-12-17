@@ -120,6 +120,30 @@ class RawUpdaterJsonTest {
     }
 
     @Test
+    fun nullHoppingKeepsValidSinglePortAndPin() {
+        val node = pinned().put("server_ports", JSONObject.NULL)
+        val before = node.toString()
+        for (input in listOf(node, JSONArray().put(node), JSONObject().put("outbounds", JSONArray().put(node)))) {
+            val bean = parseJSON(input).single() as ConfigBean
+            val out = JSONObject(buildSingBoxOutbound(bean, false).asMap())
+            assertEquals(443, out.getInt("server_port"))
+            assertTrue(out.isNull("server_ports"))
+            assertEquals(pin, out.getJSONObject("tls").getString("certificate_public_key_sha256"))
+            assertEquals(before, node.toString())
+        }
+    }
+
+    @Test
+    fun nullHoppingCannotSupplyMissingPortOrHideInvalidElements() {
+        val invalid = JSONArray()
+        for (port in listOf(null, 0, -1, 65536)) {
+            invalid.put(pinned().put("server_port", port).put("server_ports", JSONObject.NULL))
+        }
+        invalid.put(pinned().put("server_ports", JSONArray().put("80:81").put(JSONObject.NULL)))
+        assertTrue(parseJSON(invalid).isEmpty())
+    }
+
+    @Test
     fun rawHysteria2NormalizesLegacyHoppingWithoutChangingTlsOrInput() {
         for (field in listOf("certificate_sha256", "certificate_public_key_sha256", "certificate")) {
             val tls = JSONObject().put("enabled", true).put("server_name", "front.example.org")

@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class, DataGeneration::class],
-    version = 15,
+    version = 16,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -31,7 +31,8 @@ import java.util.concurrent.Executors
         // 只新建 data_generation 表，不插行（读不到行按 0，见 DataGeneration）
         AutoMigration(from = 9, to = 10),
         AutoMigration(from = 12, to = 13),
-        AutoMigration(from = 14, to = 15)
+        AutoMigration(from = 14, to = 15),
+        AutoMigration(from = 15, to = 16)
     ]
 )
 @TypeConverters(value = [KryoConverters::class, GsonConverters::class])

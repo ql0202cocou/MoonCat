@@ -41,6 +41,8 @@ private fun JSONObject.hasHysteriaPortRanges(): Boolean {
 // 任意一项损坏时拒绝整个节点，不能让协议解析器兜底到 443 或只留下部分端口。
 private fun JSONObject.normalizeHysteriaRanges(): Boolean {
     val ports = opt("server_ports") ?: return false
+    // 有效单端口已经过 normalizedOutbound 校验。保留旧行的 JSON 空值，避免改变默认名与匹配键。
+    if (ports === JSONObject.NULL && has("server_port")) return false
     val ranges = ArrayList<String>()
     var changed = false
     fun add(value: Any?) {

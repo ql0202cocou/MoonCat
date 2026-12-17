@@ -119,6 +119,9 @@ data class ProxyEntity(
     @ColumnInfo(defaultValue = "0") var trafficEpoch: Long = 0,
     // 无标签订阅节点强制解析前的配置摘要，只在本库内匹配，不随分享、备份或 Parcel 传递。
     var subscriptionSource: String? = null,
+    // 两处 JSON 独立记录来源。true 为本地编辑，false 跟随订阅，旧库和恢复的行没有来源信息。
+    var outboundJsonLocal: Boolean? = null,
+    var configJsonLocal: Boolean? = null,
 ) : ParcelableSerializable() {
 
     companion object {
@@ -367,7 +370,14 @@ data class ProxyEntity(
         @Query("UPDATE proxy_entities SET subscriptionSource = :source WHERE id = :id")
         fun updateSubscriptionSource(id: Long, source: String?)
 
-        @Query("UPDATE proxy_entities SET groupId = :groupId, userOrder = :order, subscriptionSource = NULL WHERE id = :id")
+        // 订阅只能补充来源未知的字段，不能覆盖解析期间的本地编辑。
+        @Query("UPDATE proxy_entities SET outboundJsonLocal = :local WHERE id = :id AND (:local OR outboundJsonLocal IS NULL)")
+        fun setOutboundJsonSource(id: Long, local: Boolean)
+
+        @Query("UPDATE proxy_entities SET configJsonLocal = :local WHERE id = :id AND (:local OR configJsonLocal IS NULL)")
+        fun setConfigJsonSource(id: Long, local: Boolean)
+
+        @Query("UPDATE proxy_entities SET groupId = :groupId, userOrder = :order, subscriptionSource = NULL, outboundJsonLocal = NULL, configJsonLocal = NULL WHERE id = :id")
         fun updateGroupAndOrder(id: Long, groupId: Long, order: Long): Int
 
         @Insert

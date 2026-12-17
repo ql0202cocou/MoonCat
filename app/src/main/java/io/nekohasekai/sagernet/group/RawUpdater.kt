@@ -36,10 +36,14 @@ internal fun shouldRejectUnauthHttpOnly(
     return existing.any { !it.isUnauthHttp() }
 }
 
-// 比较订阅变化与事务内写入都保留本地覆写，避免仅策略不同的节点被反复报告为更新。
-internal fun AbstractBean.preserveSubscriptionOverridesFrom(previous: AbstractBean) {
-    customOutboundJson = previous.customOutboundJson
-    customConfigJson = previous.customConfigJson
+// 旧库没有来源时，已核实身份的节点仍保留非空本地设置。新行两处覆写独立跟随各自的来源。
+internal fun ProxyEntity.keepOutboundJson() = outboundJsonLocal ?: !requireBean().customOutboundJson.isNullOrEmpty()
+internal fun ProxyEntity.keepConfigJson() = configJsonLocal ?: !requireBean().customConfigJson.isNullOrEmpty()
+
+internal fun AbstractBean.preserveSubscriptionOverridesFrom(row: ProxyEntity) {
+    val previous = row.requireBean()
+    if (row.keepOutboundJson()) customOutboundJson = previous.customOutboundJson
+    if (row.keepConfigJson()) customConfigJson = previous.customConfigJson
     if (this is AnyTLSBean && previous is AnyTLSBean) {
         localSocksOutboundJson = previous.localSocksOutboundJson
         when (previous.certificatePolicySource) {
@@ -59,7 +63,7 @@ internal fun AbstractBean.preserveSubscriptionOverridesFrom(previous: AbstractBe
 // 手动选核是针对旧协议做的。协议类型相同时保留（VMess 与 VLESS 同属 TYPE_VMESS，互换也保留）
 internal fun ProxyEntity.replaceSubscriptionBean(bean: AbstractBean) {
     val oldType = type
-    bean.preserveSubscriptionOverridesFrom(requireBean())
+    bean.preserveSubscriptionOverridesFrom(this)
     putBean(bean)
     if (type != oldType) core = ProxyEntity.CORE_AUTO
 }
@@ -239,6 +243,8 @@ object RawUpdater : GroupUpdater() {
         val toInsert = ArrayList<ProxyEntity>()
         val toUpdate = ArrayList<ProxyEntity>()
         val sourceChanges = mutableMapOf<Long, String?>()
+        val publishedOutbounds = mutableListOf<Long>()
+        val publishedConfigs = mutableListOf<Long>()
         // reorder-only rows: applied as a userOrder column update below, so
         // status/ping/error/tx/rx written during the download are not rolled back
         val toReorder = ArrayList<ProxyEntity>()
@@ -258,9 +264,19 @@ object RawUpdater : GroupUpdater() {
             if (entity != null) {
                 if (source != entity.subscriptionSource) sourceChanges[entity.id] = source
                 val existsBean = entity.requireBean()
+                // 旧行首次收到或再次收到相同的下发值即可确认来源，即使整行无需更新。
+                if (entity.outboundJsonLocal == null && !bean.customOutboundJson.isNullOrEmpty() &&
+                    (existsBean.customOutboundJson.isNullOrEmpty() || existsBean.customOutboundJson == bean.customOutboundJson)) {
+                    publishedOutbounds.add(entity.id)
+                }
+                if (entity.configJsonLocal == null && !bean.customConfigJson.isNullOrEmpty() &&
+                    (existsBean.customConfigJson.isNullOrEmpty() || existsBean.customConfigJson == bean.customConfigJson)) {
+                    publishedConfigs.add(entity.id)
+                }
                 // 比较用副本；事务内要将原始订阅值与当时的本地设置重新合并。
-                val merged = if (bean is AnyTLSBean) bean.clone() else bean
-                merged.preserveSubscriptionOverridesFrom(existsBean)
+                val merged = if (bean is AnyTLSBean || entity.keepOutboundJson() || entity.keepConfigJson()) {
+                    bean.clone().apply { preserveSubscriptionOverridesFrom(entity) }
+                } else bean
                 // Apply the subscription order even when the content also changed,
                 // otherwise a reordered+edited node stays at its old position.
                 val reordered = entity.userOrder != userOrder
@@ -294,7 +310,8 @@ object RawUpdater : GroupUpdater() {
             } else {
                 changed++
                 toInsert.add(ProxyEntity(
-                    groupId = proxyGroup.id, userOrder = userOrder, subscriptionSource = source
+                    groupId = proxyGroup.id, userOrder = userOrder, subscriptionSource = source,
+                    outboundJsonLocal = false, configJsonLocal = false,
                 ).apply {
                     putBean(bean)
                 })
@@ -367,6 +384,12 @@ object RawUpdater : GroupUpdater() {
             // 旧行首次确认来源时可能只有摘要变化，不改测速或流量，也不计作用户配置变化。
             for ((id, source) in sourceChanges) {
                 if (id in inGroup) SagerDatabase.proxyDao.updateSubscriptionSource(id, source)
+            }
+            for (id in publishedOutbounds) {
+                if (id in inGroup) SagerDatabase.proxyDao.setOutboundJsonSource(id, local = false)
+            }
+            for (id in publishedConfigs) {
+                if (id in inGroup) SagerDatabase.proxyDao.setConfigJsonSource(id, local = false)
             }
 
             SagerDatabase.proxyDao.deleteProxy(deletable).also {

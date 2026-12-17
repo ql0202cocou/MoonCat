@@ -2,6 +2,7 @@ package libcore
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,100 @@ func TestBoxInstanceSetAsMainClearsOnClose(t *testing.T) {
 	}
 	if getMainInstance() != nil {
 		t.Fatal("Close did not clear the main instance")
+	}
+}
+
+// 重置同步返回后，连启动和关闭共用的锁也必须已释放。用 TryLock 让旧实现直接报错，避免挂死测试进程。
+func resetAndCheckLock(t *testing.T, instance *BoxInstance) {
+	t.Helper()
+	ResetAllConnections()
+	if !instance.access.TryLock() {
+		t.Fatal("重置返回后实例锁仍被占用")
+	}
+	instance.access.Unlock()
+}
+
+func TestBoxInstanceResetBeforeStart(t *testing.T) {
+	for _, tc := range []struct{ name, config string }{
+		{"direct", lifecycleBoxConfig},
+		{"anytls", `{"log":{"level":"panic"},"outbounds":[{"type":"anytls","server":"127.0.0.1","server_port":2443,"password":"test","tls":{"enabled":true,"server_name":"server.example.org"}}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance, err := NewSingBoxInstance(tc.config, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			instance.SetAsMain()
+			manager := service.FromContext[adapter.ConnectionManager](instance.ctx)
+			client, server := net.Pipe()
+			defer server.Close()
+			defer client.Close()
+			manager.TrackConn(client)
+			resetAndCheckLock(t, instance)
+			if manager.Count() != 1 {
+				t.Fatal("启动前进入了核心的连接重置")
+			}
+			if err := instance.Start(); err != nil {
+				t.Fatal(err)
+			}
+			resetAndCheckLock(t, instance)
+			if manager.Count() != 0 {
+				t.Fatal("启动成功后没有重置连接")
+			}
+			if err := instance.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestBoxInstanceResetAfterStartFailure(t *testing.T) {
+	instance, err := NewSingBoxInstance(`{"log":{"level":"panic"},"outbounds":[
+		{"type":"selector","tag":"proxy","outbounds":["direct"],"default":"missing"},
+		{"type":"direct","tag":"direct"}
+	]}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance.SetAsMain()
+	if err := instance.Start(); err == nil {
+		t.Fatal("默认节点不在选择器成员中时不应启动成功")
+	}
+	manager := service.FromContext[adapter.ConnectionManager](instance.ctx)
+	client, server := net.Pipe()
+	defer server.Close()
+	defer manager.TrackConn(client).Close()
+	resetAndCheckLock(t, instance)
+	if manager.Count() != 1 {
+		t.Error("启动失败后仍进入了连接重置")
+	}
+	if err := instance.Start(); err == nil || !strings.Contains(err.Error(), "already started") {
+		t.Fatalf("在失败实例上重试启动得到 %v", err)
+	}
+	instance.Close()
+	if getMainInstance() == instance {
+		t.Fatal("关闭失败实例后仍保留主实例")
+	}
+}
+
+type panicOnResetConn struct{ net.Conn }
+
+func (panicOnResetConn) Close() error { panic("测试重置期间的回调异常") }
+
+func TestBoxInstanceResetPanicReleasesLock(t *testing.T) {
+	instance := newStartedTestBox(t)
+	instance.SetAsMain()
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	manager := service.FromContext[adapter.ConnectionManager](instance.ctx)
+	manager.TrackConn(panicOnResetConn{client})
+	resetAndCheckLock(t, instance)
+	if manager.Count() != 0 {
+		t.Fatal("没有执行重置回调")
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

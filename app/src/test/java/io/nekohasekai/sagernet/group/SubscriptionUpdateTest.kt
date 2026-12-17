@@ -191,7 +191,7 @@ class SubscriptionUpdateTest : UiTestBase() {
             emptyMap(), FakeConfigPlatform()))
         val outbounds = JSONObject(built.config).getJSONArray("outbounds")
         return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
-            .single { it.optString("type") in listOf("hysteria2", "shadowsocks") }
+            .single { it.optString("tag") == "proxy" }
     }
 
     @Test
@@ -479,13 +479,20 @@ class SubscriptionUpdateTest : UiTestBase() {
         update()
         val row = ProfileRepository.getProfilesByGroup(groupId).single()
         assertNotNull(row.subscriptionSource)
+        assertEquals(false, row.outboundJsonLocal)
+        assertEquals(false, row.configJsonLocal)
         val restored = KryoConverters.deserialize(ProxyEntity(), KryoConverters.serialize(row))
         assertNull(restored.subscriptionSource)
+        assertNull(restored.outboundJsonLocal)
+        assertNull(restored.configJsonLocal)
         val other = SubscriptionUpdateFixture("json", "unique", 1)
         other.prepare()
         try {
             assertNotNull(ProfileRepository.moveProfile(row.id, other.groupId))
-            assertNull(ProfileRepository.getProfile(row.id)!!.subscriptionSource)
+            val moved = ProfileRepository.getProfile(row.id)!!
+            assertNull(moved.subscriptionSource)
+            assertNull(moved.outboundJsonLocal)
+            assertNull(moved.configJsonLocal)
         } finally {
             other.cleanup()
         }
@@ -510,6 +517,167 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertEquals(old.requireBean(), rows.last().requireBean())
         assertNotEquals(rows.first().requireBean(), rows.last().requireBean())
         assertEquals(123L, rows.last().tx)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun withdrawnTrojanTlsOverrideDoesNotFollowRename() = checkWithdrawnTlsOverride("after")
+
+    @Test
+    fun withdrawnTrojanTlsOverrideDoesNotSurviveSameName() = checkWithdrawnTlsOverride("before")
+
+    @Test
+    fun legacyTrojanWithUnverifiedOverrideCannotTransferItByRename() =
+        checkWithdrawnTlsOverride("after", legacy = true)
+
+    private fun checkWithdrawnTlsOverride(name: String, legacy: Boolean = false) = jsonSubscription {
+        val base = "trojan://demo@$HOST:443"
+        val published = RawUpdater.parseRaw("$base#before")!!.single().apply {
+            customOutboundJson = """{"tls":{"insecure":true}}"""
+            customConfigJson = """{"log":{"disabled":true}}"""
+        }
+        if (legacy) {
+            ProfileRepository.createProfile(groupId, published)
+        } else {
+            file.writeText(published.toUniversalLink())
+            update()
+            assertEquals(0, update().changed)
+        }
+        fun row() = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertTrue(builtOutbound(row()).getJSONObject("tls").getBoolean("insecure"))
+        file.writeText("$base#$name")
+        update()
+        val current = row()
+        val out = builtOutbound(current)
+        assertTrue(out.getJSONObject("tls").getBoolean("enabled"))
+        assertFalse(out.getJSONObject("tls").optBoolean("insecure"))
+        assertTrue(current.requireBean().customOutboundJson.isEmpty())
+        assertTrue(current.requireBean().customConfigJson.isEmpty())
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun withdrawnServerOverrideDoesNotFollowRenamedSocksLink() = jsonSubscription {
+        val base = "socks5://one:test@192.0.2.5:443"
+        val published = parseSOCKS("$base#before").applyDefaultValues().apply {
+            customOutboundJson = """{"server":"192.0.2.90","server_port":8443}"""
+        }
+        file.writeText(published.toUniversalLink())
+        update()
+        file.writeText("$base#after")
+        update()
+        val out = builtOutbound(ProfileRepository.getProfilesByGroup(groupId).single())
+        assertEquals("192.0.2.5", out.getString("server"))
+        assertEquals(443, out.getInt("server_port"))
+    }
+
+    @Test
+    fun renamedSocksKeepsBothLocalOverridesAndHistory() = jsonSubscription {
+        val base = "socks5://one:test@192.0.2.5:443"
+        file.writeText("$base#before")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        old.requireBean().customOutboundJson = """{"tcp_fast_open":true}"""
+        old.requireBean().customConfigJson = """{"log":{"disabled":true}}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        selectWithTraffic(old)
+        file.writeText("$base#after")
+        assertEquals(0, update().deleted)
+        assertSelectedRow(old, ProfileRepository.getProfilesByGroup(groupId).single(), 80)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun replacingPublishedOutboundDoesNotOverwriteLocalConfig() = jsonSubscription {
+        fun link(port: Int) = parseSOCKS("socks5://one:test@192.0.2.5:443#same").applyDefaultValues().apply {
+            customOutboundJson = """{"server_port":$port}"""
+            customConfigJson = """{"log":{"disabled":true}}"""
+        }.toUniversalLink()
+        file.writeText(link(8443))
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        old.requireBean().customConfigJson = """{"log":{"level":"warn"}}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        file.writeText(link(9443))
+        assertEquals(1, update().updated)
+        val current = ProfileRepository.getProfile(old.id)!!
+        assertEquals(9443, builtOutbound(current).getInt("server_port"))
+        assertEquals(old.requireBean().customConfigJson, current.requireBean().customConfigJson)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun withdrawnPublishedConfigKeepsLocallyEditedOutbound() = jsonSubscription {
+        val link = "socks5://one:test@192.0.2.5:443#same"
+        val published = parseSOCKS(link).applyDefaultValues().apply {
+            customOutboundJson = """{"server_port":8443}"""
+            customConfigJson = """{"log":{"disabled":true}}"""
+        }
+        file.writeText(published.toUniversalLink())
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        old.requireBean().customOutboundJson = """{"server_port":9443}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        file.writeText(link)
+        assertEquals(1, update().updated)
+        val current = ProfileRepository.getProfile(old.id)!!
+        assertEquals(9443, builtOutbound(current).getInt("server_port"))
+        assertTrue(current.requireBean().customConfigJson.isEmpty())
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun reconfirmedLegacyOverrideFollowsSubscriptionBeforeResolution() = jsonSubscription {
+        forceResolve()
+        val link = "socks5://one:test@localhost:443#same"
+        val published = parseSOCKS(link).applyDefaultValues().apply {
+            customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        }
+        val old = ProfileRepository.createProfile(groupId, published)
+        file.writeText(published.toUniversalLink())
+        assertEquals(0, update().changed)
+        assertEquals(0, GroupUpdater.progress[groupId]!!.max)
+        file.writeText(link)
+        assertEquals(1, update().updated)
+        assertEquals(1, GroupUpdater.progress[groupId]!!.max)
+        val direct = builtOutbound(ProfileRepository.getProfile(old.id)!!)
+        assertEquals("127.0.0.1", direct.getString("server"))
+        assertNotEquals("dns-remote", direct.optString("domain_resolver"))
+        file.writeText(published.toUniversalLink())
+        assertEquals(1, update().updated)
+        assertEquals(0, GroupUpdater.progress[groupId]!!.max)
+        val resolved = builtOutbound(ProfileRepository.getProfile(old.id)!!)
+        assertEquals("localhost", resolved.getString("server"))
+        assertEquals("dns-remote", resolved.getString("domain_resolver"))
+    }
+
+    @Test
+    fun deletingPublishedAliasKeepsExactOrdinaryMatchAcrossRename() = checkRemovedAlias(legacy = false)
+
+    @Test
+    fun deletingLegacyAliasKeepsExactOrdinaryMatchAcrossRename() = checkRemovedAlias(legacy = true)
+
+    private fun checkRemovedAlias(legacy: Boolean) = jsonSubscription {
+        val base = "socks5://one:test@192.0.2.5:443"
+        val alias = parseSOCKS("$base#alias").applyDefaultValues().apply {
+            customOutboundJson = """{"server":"192.0.2.90"}"""
+        }
+        if (legacy) {
+            ProfileRepository.createProfiles(groupId, listOf(alias, parseSOCKS("$base#keep")))
+        } else {
+            file.writeText("${alias.toUniversalLink()}\n$base#keep")
+            update()
+        }
+        val (removed, kept) = ProfileRepository.getProfilesByGroup(groupId)
+        selectWithTraffic(kept)
+        file.writeText("$base#renamed")
+        val report = update()
+        assertEquals(1, report.deleted)
+        assertEquals(0, report.added)
+        assertNull(ProfileRepository.getProfile(removed.id))
+        val row = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals("renamed", row.displayName())
+        assertSelectedRow(kept, row, 80)
         assertEquals(0, update().changed)
     }
 
@@ -928,6 +1096,20 @@ class SubscriptionUpdateTest : UiTestBase() {
     }
 
     @Test
+    fun mixedRefreshKeepsSinglePortWithNullHoppingAndPin() = jsonSubscription {
+        // 模拟旧版完整配置入库。混合订阅中丢掉一行仍会报告更新成功。
+        val node = pinned().put("server_ports", JSONObject.NULL)
+        val old = ProfileRepository.createProfile(groupId, node.singBoxOutbound().applyDefaultValues())
+        selectWithTraffic(old)
+        file.writeText("""{"outbounds":[$node,${ss("other")}]}""")
+        assertEquals(0, update().deleted)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, rows.size)
+        assertSelectedRow(old, rows.first(), 80)
+        assertEquals(0, update().changed)
+    }
+
+    @Test
     fun mixedRefreshKeepsRealmAndHoppingRows() = jsonSubscription {
         val realm = realm()
         val hop = hopping()
@@ -1018,20 +1200,42 @@ class SubscriptionUpdateTest : UiTestBase() {
     fun legacyAdvancedShadowsocksTagCannotTakeAnotherAccountsNumber() =
         checkNumberedShadowsocks(tags = true, firstTag = "$HOST:443 (1)")
 
+    @Test
+    fun legacySimpleShadowsocksTagCannotTakeAnotherAccountsNumber() =
+        checkNumberedShadowsocks(tags = true, firstTag = "$HOST:443 (1)", advanced = false)
+
+    @Test
+    fun legacyResolvedAdvancedTagCannotTakeAnotherAccountsNumber() =
+        checkNumberedShadowsocks(tags = true, firstTag = "localhost:443 (1)", resolved = true)
+
+    @Test
+    fun legacyResolvedSimpleTagCannotTakeAnotherAccountsNumberAfterReorder() =
+        checkNumberedShadowsocks(tags = true, firstTag = "localhost:443 (1)", resolved = true, advanced = false, reverse = true)
+
+    @Test
+    fun legacyAdvancedTagCannotTakeNumberAssignedAfterResolution() =
+        checkNumberedShadowsocks(tags = true, firstTag = "127.0.0.1:443 (1)", resolved = true, numberedAfterResolution = true)
+
     private fun checkNumberedShadowsocks(
         tags: Boolean, remarks: String? = null, reverse: Boolean = false, firstTag: String = "one",
+        advanced: Boolean = true, resolved: Boolean = false, numberedAfterResolution: Boolean = false,
     ) = jsonSubscription {
-        val a = ss(firstTag).put("udp_over_tcp", true)
-        val b = ss("two").put("udp_over_tcp", true).put("password", "test2")
+        val a = ss(firstTag)
+        val b = ss("two").put("password", "test2")
+        if (resolved) forceResolve()
         if (remarks != null) b.put("server_port", 8443)
         val old = listOf(a, b).mapIndexed { index, node ->
+            if (advanced) node.put("udp_over_tcp", true)
+            if (resolved) node.put("server", if (index == 0 && numberedAfterResolution) "127.0.0.1" else "localhost")
             if (!tags) node.remove("tag")
             if (remarks != null) node.put("remarks", remarks)
             ProfileRepository.createProfile(groupId, node.parseShadowsocks().apply {
                 if (index == 1) {
-                    name = "${displayName()} (1)"
+                    name = if (numberedAfterResolution) "127.0.0.1:443 (1)" else "${displayName()} (1)"
                     customOutboundJson = """{"connect_timeout":"3s"}"""
                 }
+                // 1.9.4 可能在解析前按域名编号，也可能在解析后按相同 IP 编号。
+                if (resolved) serverAddress = "127.0.0.1"
             })
         }
         selectWithTraffic(old.last())
@@ -1042,11 +1246,17 @@ class SubscriptionUpdateTest : UiTestBase() {
         val ordered = ProfileRepository.getProfilesByGroup(groupId)
         val rows = if (reverse) ordered.reversed() else ordered
         assertEquals(old.map { it.id }, rows.map { it.id })
-        assertSelectedRow(old.last(), rows.last(), 0)
+        assertSelectedRow(old.last(), rows.last(), if (advanced) 0 else 80)
+        assertEquals(0L, rows.first().tx)
+        assertTrue(rows.first().requireBean().customOutboundJson.isEmpty())
         for ((row, node) in rows.zip(listOf(a, b))) {
-            val out = JSONObject((row.requireBean() as ConfigBean).config)
-            assertTrue(out.getBoolean("udp_over_tcp"))
-            assertTrue(out.getString("password") == node.getString("password"))
+            if (advanced) {
+                val out = JSONObject((row.requireBean() as ConfigBean).config)
+                assertTrue(out.getBoolean("udp_over_tcp"))
+                assertTrue(out.getString("password") == node.getString("password"))
+            } else {
+                assertTrue((row.requireBean() as ShadowsocksBean).password == node.getString("password"))
+            }
         }
         assertEquals(0, update().changed)
     }

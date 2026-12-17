@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.TrafficIncrement
+import io.nekohasekai.sagernet.fmt.beanForType
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
@@ -113,6 +114,15 @@ object ProfileManager {
     suspend fun updateProfile(profile: ProxyEntity): Boolean {
         val written = SagerDatabase.instance.runInTransaction(Callable {
             val old = SagerDatabase.proxyDao.getById(profile.id) ?: return@Callable false
+            // 编辑器可能持有旧快照，来源以事务内的行和实际改过的字段为准。手动清空也算编辑。
+            val before = old.beanForType()
+            val after = profile.beanForType()
+            if (before?.customOutboundJson != after?.customOutboundJson) {
+                SagerDatabase.proxyDao.setOutboundJsonSource(profile.id, local = true)
+            }
+            if (before?.customConfigJson != after?.customConfigJson) {
+                SagerDatabase.proxyDao.setConfigJsonSource(profile.id, local = true)
+            }
             SagerDatabase.proxyDao.updateConfigResettingStatus(ProxyConfigSnapshot(old), profile) > 0
         })
         if (!written) return false
