@@ -7,11 +7,13 @@ import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.AbstractBean
+import io.nekohasekai.sagernet.fmt.AddressRewrite
+import io.nekohasekai.sagernet.fmt.addressRewrite
+import io.nekohasekai.sagernet.fmt.dialServer
 import io.nekohasekai.sagernet.fmt.fillHostFromServerAddress
 import io.nekohasekai.sagernet.fmt.fillSniFromServerAddress
 import io.nekohasekai.sagernet.fmt.replaceDialServer
 import io.nekohasekai.sagernet.fmt.serverDomain
-import io.nekohasekai.sagernet.fmt.supportsAddressRewrite
 import io.nekohasekai.sagernet.ktx.*
 import kotlinx.coroutines.*
 import moe.matsuri.nb4a.proxy.config.ConfigBean
@@ -53,9 +55,19 @@ abstract class GroupUpdater {
         // 同一订阅里的节点常共用域名：每个域名只解析一次，结果套用到所有同域名节点
         val byDomain = linkedMapOf<String, MutableList<AbstractBean>>()
         for (profile in profiles) {
-            if (!supportsAddressRewrite(profile, localOverride(profile))) continue
-            val domain = profile.serverDomain() ?: continue
-            byDomain.getOrPut(domain) { mutableListOf() }.add(profile)
+            when (addressRewrite(profile, localOverride(profile))) {
+                AddressRewrite.SKIP -> continue
+                AddressRewrite.LOCAL_IP -> {
+                    // IP 由构建时的本地覆写写入，订阅配置仍保留域名。
+                    val domain = profile.dialServer()?.takeIf { it.isNotBlank() && !it.isIpAddress() } ?: continue
+                    preserveDialName(profile)
+                    if (profile is ConfigBean) profile.replaceDialServer(domain, preserveSni = true)
+                }
+                AddressRewrite.RESOLVE -> {
+                    val domain = profile.serverDomain() ?: continue
+                    byDomain.getOrPut(domain) { mutableListOf() }.add(profile)
+                }
+            }
         }
         // 进度只数要解析的节点（onDone 按域名下的节点数累加），已是 IP 的不算，进度条才能走满
         val progress = Progress(byDomain.values.sumOf { it.size })
@@ -92,13 +104,17 @@ abstract class GroupUpdater {
         )
     }
 
-    // addresses 已按 IPv6 模式过滤排序且非空（lookupServerAddress 的结果，空的按解析失败在调用方处理）：取第一个
-    protected fun rewriteAddress(bean: AbstractBean, addresses: List<InetAddress>) {
-        val address = checkNotNull(addresses.first().hostAddress)
+    private fun preserveDialName(bean: AbstractBean) {
         // 无标签单出站的默认名由原始配置生成，不能随解析结果变化。
         if (bean is ConfigBean && bean.name.isNullOrBlank()) bean.name = bean.displayName()
         fillSniFromServerAddress(bean)
         fillHostFromServerAddress(bean)
+    }
+
+    // addresses 已按 IPv6 模式过滤排序且非空（lookupServerAddress 的结果，空的按解析失败在调用方处理）：取第一个
+    protected fun rewriteAddress(bean: AbstractBean, addresses: List<InetAddress>) {
+        val address = checkNotNull(addresses.first().hostAddress)
+        preserveDialName(bean)
         bean.replaceDialServer(address, preserveSni = true)
     }
 

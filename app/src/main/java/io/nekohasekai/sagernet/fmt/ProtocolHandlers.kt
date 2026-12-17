@@ -506,16 +506,23 @@ internal fun AbstractBean.replaceDialServer(address: String, preserveSni: Boolea
     }
 }
 
-// 查询前检查实际生效的解析器与插件。覆写尚未合并到订阅节点，不能用其默认空值代替本地设置。
-fun supportsAddressRewrite(bean: AbstractBean, customOutbound: String? = bean.customOutboundJson): Boolean {
-    if (bean is NaiveBean) return false
+internal enum class AddressRewrite { RESOLVE, LOCAL_IP, SKIP }
+
+// 查询前检查实际生效的解析器与插件。本地改拨 IP 时无需查询，但仍须保留原来的 TLS 名称和传输 Host。
+internal fun addressRewrite(bean: AbstractBean, customOutbound: String?): AddressRewrite {
+    if (bean is NaiveBean) return AddressRewrite.SKIP
     val local = if (customOutbound.isNullOrBlank()) null else try {
         JsonParser.parseString(customOutbound).asJsonObject
     } catch (_: RuntimeException) {
         // 覆写无法确认时不提前发出查询，配置错误仍由构建报告。
-        return false
+        return AddressRewrite.SKIP
     }
-    if (local?.has("domain_resolver") == true || local?.has("server") == true) return false
+    local?.get("server")?.let { server ->
+        return if (server.isJsonPrimitive && server.asJsonPrimitive.isString && server.asString.isIpAddress()) {
+            AddressRewrite.LOCAL_IP
+        } else AddressRewrite.SKIP
+    }
+    if (local?.has("domain_resolver") == true) return AddressRewrite.SKIP
 
     // v2ray-plugin 未指定 host 时从拨号地址推导 TLS 名称。补 host 还会改变 WebSocket Host。
     val raw = (bean as? ConfigBean)?.nodeOutbound()
@@ -523,10 +530,13 @@ fun supportsAddressRewrite(bean: AbstractBean, customOutbound: String? = bean.cu
     fun field(key: String): String? = (local?.get(key) ?: raw?.get(key))
         ?.takeIf { it.isJsonPrimitive }?.asString
     val plugin = field("plugin") ?: native?.substringBefore(';')
-    if (plugin != "v2ray-plugin") return true
+    if (plugin != "v2ray-plugin") return AddressRewrite.RESOLVE
     val options = field("plugin_opts") ?: native?.substringAfter(';', "").orEmpty()
-    return !v2rayPluginNeedsServerName(options)
+    return if (v2rayPluginNeedsServerName(options)) AddressRewrite.SKIP else AddressRewrite.RESOLVE
 }
+
+fun supportsAddressRewrite(bean: AbstractBean, customOutbound: String? = bean.customOutboundJson): Boolean =
+    addressRewrite(bean, customOutbound) == AddressRewrite.RESOLVE
 
 // bean class -> keep the TLS SNI on the hostname before serverAddress is
 // rewritten to an IP (was the when in GroupUpdater.rewriteAddress). http,

@@ -116,6 +116,8 @@ data class ProxyEntity(
     var configBean: ConfigBean? = null,
     // 本库内的清零版本，不随节点备份或 Parcel 传递。
     @ColumnInfo(defaultValue = "0") var trafficEpoch: Long = 0,
+    // 无标签订阅节点强制解析前的配置摘要，只在本库内匹配，不随分享、备份或 Parcel 传递。
+    var subscriptionSource: String? = null,
 ) : ParcelableSerializable() {
 
     companion object {
@@ -358,7 +360,10 @@ data class ProxyEntity(
         @Query("UPDATE proxy_entities SET userOrder = :order WHERE id = :id")
         fun updateOrder(id: Long, order: Long)
 
-        @Query("UPDATE proxy_entities SET groupId = :groupId, userOrder = :order WHERE id = :id")
+        @Query("UPDATE proxy_entities SET subscriptionSource = :source WHERE id = :id")
+        fun updateSubscriptionSource(id: Long, source: String?)
+
+        @Query("UPDATE proxy_entities SET groupId = :groupId, userOrder = :order, subscriptionSource = NULL WHERE id = :id")
         fun updateGroupAndOrder(id: Long, groupId: Long, order: Long): Int
 
         @Insert

@@ -7,16 +7,13 @@ import io.nekohasekai.sagernet.database.*
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.ClashImportException
 import io.nekohasekai.sagernet.fmt.ClashImportSummary
-import io.nekohasekai.sagernet.fmt.dialServer
 import io.nekohasekai.sagernet.fmt.http.HttpBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
-import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
-import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.utils.Util
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -65,117 +62,6 @@ internal fun ProxyEntity.replaceSubscriptionBean(bean: AbstractBean) {
     bean.preserveSubscriptionOverridesFrom(requireBean())
     putBean(bean)
     if (type != oldType) core = ProxyEntity.CORE_AUTO
-}
-
-// 订阅原文不含本地编辑的覆写。只在核实这两类节点的订阅身份时剔除它们，
-// 保留全部凭据、证书和传输字段；去重、判定配置变化和事务复核仍比较整份配置。
-private fun AbstractBean.subscriptionKey(): Any {
-    if (customOutboundJson.isNullOrEmpty() && customConfigJson.isNullOrEmpty()) return comparisonKey()
-    if (this !is ShadowsocksBean && (this !is ConfigBean || nodeOutbound() == null)) return comparisonKey()
-    return clone().apply {
-        customOutboundJson = ""
-        customConfigJson = ""
-    }.comparisonKey()
-}
-
-// 带 type 的 Shadowsocks 曾按 SIP008 或原始单出站入库，默认名分别取 remarks / 地址和 tag / 配置哈希。
-// 仅在升级时按原输入复原两种旧表示，对比完整配置。旧行的本地覆写在写入时从事务内重新合并。
-private fun legacyShadowsocksMatches(
-    exists: List<ProxyEntity>, proxies: List<AbstractBean>, sources: IdentityHashMap<AbstractBean, JSONObject>,
-): Map<Long, AbstractBean> {
-    val oldRows = exists.filter { it.requireBean().let { bean -> bean is ShadowsocksBean || bean is ConfigBean } }
-    val hadNative = oldRows.any { it.requireBean() is ShadowsocksBean }
-    val hadRaw = oldRows.any { it.requireBean() is ConfigBean }
-    val oldByKey = oldRows.groupBy { it.requireBean().subscriptionKey() }
-    val matches = mutableMapOf<Long, AbstractBean>()
-    val seen = hashSetOf<Long>()
-    for (bean in proxies) {
-        val source = sources[bean]
-        val variants = if (source == null) {
-            // 其他来源也参与判重，不能抢占已有别名的身份。
-            if (bean !is ShadowsocksBean && bean !is ConfigBean) continue
-            listOf(bean)
-        } else buildList {
-            if (hadNative) {
-                val native = source.parseShadowsocks()
-                bean.dialServer()?.let { native.serverAddress = it.unwrapIPV6Host() }
-                add(native)
-            }
-            if (hadRaw) add(source.singBoxOutbound().applyDefaultValues())
-        }
-        val candidates = variants.mapNotNull { variant ->
-            val row = oldByKey[variant.comparisonKey()]?.singleOrNull() ?: return@mapNotNull null
-            // 同一旧行对应多个新节点时，连第一个候选也撤销。
-            if (!seen.add(row.id)) {
-                matches.remove(row.id)
-                return@mapNotNull null
-            }
-            // 原始出站转为普通节点时也允许只改 tag，协议节点升级则须核对旧备注。
-            row.takeIf { variant is ConfigBean && bean is ShadowsocksBean || it.requireBean().name == variant.name }
-        }
-        if (source != null && candidates.size == 1) matches[candidates.single().id] = bean
-    }
-    return matches
-}
-
-// 解析前后复用同一份匹配结果。bean 的地址、名字和比较键都可能变化，因此用对象身份索引。
-// 每轮只补尚未匹配的行，判重仍看两侧全量，防止已有别名被当作唯一候选。
-private class SubscriptionMatches(
-    private val existing: List<ProxyEntity>,
-    private val incoming: List<AbstractBean>,
-    private val ssSources: IdentityHashMap<AbstractBean, JSONObject>,
-    private val automaticNames: Set<AbstractBean>,
-) {
-    private val rows = IdentityHashMap<AbstractBean, ProxyEntity>()
-    private val used = HashSet<Long>()
-
-    operator fun get(bean: AbstractBean): ProxyEntity? = rows[bean]
-    fun deletions() = existing.filterNot { it.id in used }
-
-    private fun bind(bean: AbstractBean, row: ProxyEntity) {
-        if (bean !in rows && used.add(row.id)) rows[bean] = row
-    }
-
-    fun match() {
-        if (rows.size == incoming.size || used.size == existing.size) return
-        val byName = incoming.associateBy { it.displayName() }
-        // 旧行可能已持久化“地址 (序号)”。只有原配置仍作为无名节点出现时，才为它保留这个旧行。
-        val anonymousKeys by lazy(LazyThreadSafetyMode.NONE) {
-            incoming.filter { it in automaticNames }.mapTo(hashSetOf()) { it.comparisonKey() }
-        }
-        for (row in existing) {
-            val bean = byName[row.displayName()] ?: continue
-            // 订阅显式名字优先。地址和自动序号仅用于展示，不能据此给不同账号换配置。
-            val previous = row.requireBean()
-            val generated = bean in automaticNames || previous is ShadowsocksBean &&
-                (previous.name.isNullOrBlank() || previous.hasAddressSuffix() && previous.subscriptionKey() in anonymousKeys)
-            if (!generated || bean.comparisonKey() == previous.subscriptionKey()) bind(bean, row)
-        }
-        if (rows.size == incoming.size || used.size == existing.size) return
-
-        // 订阅配置在新旧两侧均唯一才允许改名。
-        val oldKeys = existing.associate { it.id to it.requireBean().subscriptionKey() }
-        val oldCounts = oldKeys.values.groupingBy { it }.eachCount()
-        val newByKey = incoming.groupBy { it.comparisonKey() }
-        for (row in existing) {
-            if (row.id in used) continue
-            val key = oldKeys.getValue(row.id)
-            if (oldCounts[key] != 1) continue
-            val bean = newByKey[key]?.singleOrNull() ?: continue
-            bind(bean, row)
-        }
-
-        if (rows.size == incoming.size || used.size == existing.size) return
-        if (ssSources.isEmpty()) return
-        val upgrades = legacyShadowsocksMatches(existing, incoming, ssSources)
-        for (row in existing) upgrades[row.id]?.let { bind(it, row) }
-    }
-
-    private fun ShadowsocksBean.hasAddressSuffix(): Boolean {
-        val prefix = "${displayAddress()} ("
-        if (!name.startsWith(prefix) || !name.endsWith(')')) return false
-        return (name.substring(prefix.length, name.lastIndex).toIntOrNull() ?: 0) > 0
-    }
 }
 
 @Suppress("EXPERIMENTAL_API_USAGE")
@@ -297,10 +183,10 @@ object RawUpdater : GroupUpdater() {
             proxyGroup.proxyServerNameserver = ""
         }
 
-        // 在首次追加序号之前记住无名 Shadowsocks，改名后仍可识别。显式标签先占用名字，
+        // 在首次追加序号之前记住无名节点，改名后仍可识别。显式标签先占用名字，
         // 例如另一个节点的 tag 恰好等于本节点的地址时，不能让地址抢占它的旧行。
-        val automaticNames = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
-        proxies.filterTo(automaticNames) { it is ShadowsocksBean && it.name.isNullOrBlank() }
+        val anonymous = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
+        proxies.filterTo(anonymous) { it.name.isNullOrBlank() }
 
         // displayName 先保证唯一；forceResolve 把无名节点的
         // 地址改写成 IP 后 displayName 可能再次撞名，resolve 后还要再跑一遍。
@@ -312,8 +198,9 @@ object RawUpdater : GroupUpdater() {
             // （"HK (1) Premium"）不会被当成序号剥掉
             val taken = HashSet<String>()
             val next = HashMap<String, Int>() // 基础名 -> 下一个要试的序号
-            val ordered = if (automaticNames.isEmpty()) list.asSequence() else
-                list.asSequence().filterNot { it in automaticNames } + list.asSequence().filter { it in automaticNames }
+            fun generatedSs(bean: AbstractBean) = bean is ShadowsocksBean && bean in anonymous
+            val ordered = if (anonymous.isEmpty()) list.asSequence() else
+                list.asSequence().filterNot(::generatedSs) + list.asSequence().filter(::generatedSs)
             for (proxy in ordered) {
                 val base = proxy.displayName()
                 if (taken.add(base)) continue
@@ -346,10 +233,10 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
-        val matches = SubscriptionMatches(exists, proxies, ssSources, automaticNames)
+        val matches = SubscriptionMatches(exists, proxies, ssSources, anonymous, subscription.forceResolve)
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
-            matches.match()
+            matches.match(beforeResolution = true)
             forceResolve(proxies, proxyGroup.id, proxyGroup.proxyServerNameserver) { bean ->
                 matches[bean]?.requireBean()?.customOutboundJson ?: bean.customOutboundJson
             }
@@ -366,6 +253,7 @@ object RawUpdater : GroupUpdater() {
         // 分组删除的检查移入下面的事务里，与写入保持原子
         val toInsert = ArrayList<ProxyEntity>()
         val toUpdate = ArrayList<ProxyEntity>()
+        val sourceChanges = mutableMapOf<Long, String?>()
         // reorder-only rows: applied as a userOrder column update below, so
         // status/ping/error/tx/rx written during the download are not rolled back
         val toReorder = ArrayList<ProxyEntity>()
@@ -381,7 +269,9 @@ object RawUpdater : GroupUpdater() {
         for (bean in proxies) {
             val name = bean.displayName()
             val entity = matches[bean]
+            val source = matches.sourceFor(bean)
             if (entity != null) {
+                if (source != entity.subscriptionSource) sourceChanges[entity.id] = source
                 val existsBean = entity.requireBean()
                 // 比较用副本；事务内要将原始订阅值与当时的本地设置重新合并。
                 val merged = if (bean is AnyTLSBean) bean.clone() else bean
@@ -419,7 +309,7 @@ object RawUpdater : GroupUpdater() {
             } else {
                 changed++
                 toInsert.add(ProxyEntity(
-                    groupId = proxyGroup.id, userOrder = userOrder
+                    groupId = proxyGroup.id, userOrder = userOrder, subscriptionSource = source
                 ).apply {
                     putBean(bean)
                 })
@@ -488,6 +378,10 @@ object RawUpdater : GroupUpdater() {
 
             for (entity in toReorder) {
                 if (entity.id in inGroup) SagerDatabase.proxyDao.updateOrder(entity.id, entity.userOrder) else changed--
+            }
+            // 旧行首次确认来源时可能只有摘要变化，不改测速或流量，也不计作用户配置变化。
+            for ((id, source) in sourceChanges) {
+                if (id in inGroup) SagerDatabase.proxyDao.updateSubscriptionSource(id, source)
             }
 
             SagerDatabase.proxyDao.deleteProxy(deletable).also {

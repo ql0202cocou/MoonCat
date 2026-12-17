@@ -7,6 +7,7 @@ import com.esotericsoftware.kryo.io.ByteBufferOutput;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.security.MessageDigest;
 import java.util.Arrays;
 
 import io.nekohasekai.sagernet.ktx.NetsKt;
@@ -145,6 +146,11 @@ public abstract class AbstractBean extends Serializable {
     @NonNull
     public final Object comparisonKey() {
         return new ComparisonKey(getClass(), serializeForComparison());
+    }
+
+    // 用与比较键相同的字节核对订阅来源，类标识由调用方使用稳定的协议编号提供。
+    public final byte[] comparisonDigest(@NonNull MessageDigest digest) {
+        return digest.digest(serializeForComparison());
     }
 
     private static final class ComparisonKey {

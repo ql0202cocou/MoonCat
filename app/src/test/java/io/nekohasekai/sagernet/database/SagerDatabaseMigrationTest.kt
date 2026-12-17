@@ -437,6 +437,18 @@ class SagerDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `14 到 15 不推测已解析节点的来源，保留原始配置与运行数据`() {
+        val row = Schema.load(14).row("proxy_entities", "id" to 17, "groupId" to 3, "type" to TYPE_SOCKS,
+            "socksBean" to blobOf(1, 2, 3), "status" to 1, "ping" to 80, "tx" to 123, "rx" to 456, "trafficEpoch" to 5)
+        open(14).use { db ->
+            db.insert("proxy_entities", row)
+            db.migrate(migrationFrom(14))
+            db.assertSchema(15)
+            assertEquals(listOf(row + ("subscriptionSource" to null)), db.table("proxy_entities"))
+        }
+    }
+
     // ---- 从每个旧版本一路升到最新版：每一级之后都比对 schema，旧数据不丢，新增列取默认值，新增的表为空。
     // 3 → 8 是 Room 生成的 AutoMigration（实现类只在 SQLiteConnection 入口上执行 ALTER TABLE）；这里种的行都是
     // SOCKS 类型、core = 自动，不受 8 → 9 的规范化影响；可读 bean 的逐级升级见 SagerDatabaseReadableMigrationTest。
@@ -491,7 +503,8 @@ class SagerDatabaseMigrationTest {
                     val added = table.fields.filter { f -> startTable.fields.none { it.name == f.name } }
                     val expected = before.getValue(table.name).map { row ->
                         val migrated = row + added.associate { it.name to addedColumnValue(table, it) }
-                        if (table.name != "proxy_entities") migrated
+                        // 只有经过 13 → 14 的迁移路径才清除历史测速诊断。
+                        if (table.name != "proxy_entities" || start >= 14) migrated
                         else if (migrated.getValue("status") as Long > 1) migrated + mapOf("error" to null, "status" to 0L, "ping" to 0L)
                         else migrated + ("error" to null)
                     }

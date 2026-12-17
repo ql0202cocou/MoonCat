@@ -83,6 +83,22 @@ class RawUpdaterJsonTest {
     }
 
     @Test
+    fun realmAcceptsEmptyPlaceholdersButRejectsMalformedValues() {
+        val node = realm().put("server", "").put("server_port", 0).put("server_ports", JSONArray())
+        val before = node.toString()
+        for (input in listOf(node, JSONArray().put(node), JSONObject().put("outbounds", JSONArray().put(node)))) {
+            val out = JSONObject((parseJSON(input).single() as ConfigBean).config)
+            assertEquals(pin, out.getJSONObject("tls").getString("certificate_public_key_sha256"))
+            assertEquals("example", out.getJSONObject("realm").getString("realm_id"))
+        }
+        assertEquals(before, node.toString())
+        for ((key, value) in listOf("server" to false, "server" to " ", "server_port" to 0.5,
+            "server_port" to false, "server_ports" to "", "server_ports" to JSONArray().put("443:445"))) {
+            assertTrue(parseJSON(JSONArray().put(realm().put(key, value))).isEmpty())
+        }
+    }
+
+    @Test
     fun zeroPortRequiresValidHysteriaHoppingRanges() {
         for (zero in listOf(0, "0")) {
             val node = hopping().put("server_port", zero)

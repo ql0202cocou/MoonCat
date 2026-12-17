@@ -76,19 +76,23 @@ private fun JSONObject.typedShadowsocks(): AbstractBean {
 }
 
 private fun JSONObject.rawHysteria2(): ConfigBean {
+    // 与核心按端点值判互斥。旧版完整配置常显式写出零值，保留这些字段也能保住无标签节点的默认名。
+    if (!isNull("realm")) {
+        val realm = getJSONObject("realm")
+        require(realm.getStr("server_url") != null && realm.getStr("realm_id") != null &&
+            (!has("server") || opt("server") == "") &&
+            (!has("server_port") || opt("server_port") == 0 || opt("server_port") == 0L) &&
+            (!has("server_ports") || optJSONArray("server_ports")?.length() == 0)) {
+            "Invalid Hysteria2 realm endpoint"
+        }
+        val node = JSONObject(this, keys().asSequence().toList().toTypedArray())
+        node.remove("remarks")
+        return node.singBoxOutbound(getStr("tag") ?: getStr("remarks"))
+    }
     val node = normalizedOutbound()
     // 丢弃旧版的零占位时仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
     val label = getStr("tag") ?: getStr("remarks") ?:
         if (has("server_port") && !node.has("server_port")) singBoxOutbound().displayName() else null
-    // Realm 经会合服务获取对端，不能按普通节点要求 server 或补默认端口。
-    if (!node.isNull("realm")) {
-        val realm = node.getJSONObject("realm")
-        require(realm.getStr("server_url") != null && realm.getStr("realm_id") != null &&
-            !node.has("server") && !node.has("server_port") && !node.has("server_ports")) {
-            "Invalid Hysteria2 realm endpoint"
-        }
-        return node.singBoxOutbound(label)
-    }
     val bean = node.parseHysteria2Json()
     bean.requireValidEndpoint()
     if (!node.has("server_ports") && !node.has("server_port")) {
