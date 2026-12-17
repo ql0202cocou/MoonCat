@@ -203,3 +203,41 @@ func TestHTTPStatusErrorUnregisteredCode(t *testing.T) {
 		t.Fatalf("unexpected status error: %q", err.Error())
 	}
 }
+
+// 重定向的 Location 解析不了：net/http 的报错带 Location 原文，普通下载与竞速下载都只能报固定文案
+func TestHTTPBadRedirectLocationHidden(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/next/"+testSecret+"%zz?token="+testSecret)
+		w.WriteHeader(http.StatusFound)
+	})
+	plain := httptest.NewServer(handler)
+	defer plain.Close()
+	tlsServer := httptest.NewTLSServer(handler)
+	defer tlsServer.Close()
+
+	cases := map[string]struct {
+		link      string
+		newClient func() HTTPClient
+	}{
+		"plain": {plain.URL + "/sub", func() HTTPClient { return NewHttpClient() }},
+		"h3 direct": {tlsServer.URL + "/sub", func() HTTPClient {
+			client := NewHttpClient()
+			client.TryH3Direct()
+			return client
+		}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client := c.newClient()
+			defer client.Close()
+			err := executeErr(t, client, c.link, true)
+			if !errors.Is(err, errBadRedirectLocation) {
+				t.Fatalf("expected the fixed bad-redirect error, got: %v", err)
+			}
+			assertNoSecret(t, err)
+			if strings.Contains(err.Error(), "%zz") || strings.Contains(err.Error(), "/next") {
+				t.Fatalf("error leaks the Location header: %v", err)
+			}
+		})
+	}
+}

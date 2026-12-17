@@ -21,13 +21,44 @@ var errHTTPSDowngrade = errors.New("refused a redirect from https to a non-https
 // SetURL 解析失败时的固定报错：url.Parse 的报错及其内层错误都会引用输入片段
 var errInvalidURL = errors.New("invalid URL")
 
+// errBadRedirectLocation：重定向响应的 Location 解析不了。net/http 此时的报错是普通错误，
+// 带着 Location 原文（常含令牌），redactURLError 只处理 *url.Error，管不到它，所以换成固定文案
+var errBadRedirectLocation = errors.New("redirect with an invalid Location header")
+
 // 与 net/http 的缺省上限相同
 const maxHTTPRedirects = 10
 
-// newDownloadClient 构造下载用的 http.Client：所有下载客户端都从这里建，统一带上 checkHTTPRedirect，
-// 免得新加的客户端漏掉重定向策略，跟随 https→http 跳转把 Authorization 头带出去
+// newDownloadClient 构造下载用的 http.Client：所有下载客户端都从这里建，统一带上 checkHTTPRedirect
+// 和 redirectLocationGuard，免得新加的客户端漏掉重定向策略，跟随 https→http 跳转把 Authorization 头带出去，
+// 或把解析不了的跳转地址写进错误
 func newDownloadClient(transport http.RoundTripper, timeout time.Duration) *http.Client {
-	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: checkHTTPRedirect}
+	return &http.Client{Transport: redirectLocationGuard{transport}, Timeout: timeout, CheckRedirect: checkHTTPRedirect}
+}
+
+// redirectLocationGuard 在 http.Client 解析 Location 之前先按同样的规则试解析：
+// 解析不了就关掉响应、返回固定的 errBadRedirectLocation。http.Client 把它包成 *url.Error，
+// 其中的请求地址照常由 redactURLError 处理
+type redirectLocationGuard struct {
+	http.RoundTripper
+}
+
+func (g redirectLocationGuard) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := g.RoundTripper.RoundTrip(request)
+	if err != nil {
+		return response, err
+	}
+	// 与 net/http 的 redirectBehavior 一致：只有这几个状态码、且 Location 非空时才会去解析
+	switch response.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if location := response.Header.Get("Location"); location != "" {
+			if _, err := request.URL.Parse(location); err != nil {
+				response.Body.Close()
+				return nil, errBadRedirectLocation
+			}
+		}
+	}
+	return response, nil
 }
 
 // checkHTTPRedirect 是所有下载客户端共用的重定向策略：在缺省策略之外拒绝 https 降级
