@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
@@ -179,6 +180,96 @@ func TestSequentialContextCancelled(t *testing.T) {
 	}
 	if first.calls != 0 {
 		t.Fatal("cancelled context must not query any member")
+	}
+}
+
+// silentDNSTransport 模拟收到查询后不应答的服务器：一直等到上下文结束
+type silentDNSTransport struct {
+	stubDNSTransport
+}
+
+func (t *silentDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+	t.calls++
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// deadlineDNSTransport 记下自己收到的上下文时限
+type deadlineDNSTransport struct {
+	stubDNSTransport
+	deadline    time.Time
+	hasDeadline bool
+}
+
+func (t *deadlineDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+	t.deadline, t.hasDeadline = ctx.Deadline()
+	return t.stubDNSTransport.Exchange(ctx, message)
+}
+
+// 首台静默时不能用尽父请求的整份时限：备用要在时限内被查到并作答
+func TestSequentialSilentMemberLeavesBudgetForNext(t *testing.T) {
+	first := &silentDNSTransport{stubDNSTransport{tag: "a", typeName: "udp"}}
+	second := &stubDNSTransport{tag: "b", typeName: "udp", response: newSeqResponse(mDNS.RcodeSuccess)}
+	manager := &stubDNSTransportManager{transports: map[string]adapter.DNSTransport{"a": first, "b": second}}
+	transport := newSequentialTestTransport(t, manager, "seq", "a", "b")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	response, err := transport.Exchange(ctx, newSeqQuery())
+	if err != nil {
+		t.Fatalf("backup member must answer within the parent budget: %v", err)
+	}
+	if response != second.response || first.calls != 1 || second.calls != 1 {
+		t.Fatalf("expected the backup's answer after one silent query, calls %d / %d", first.calls, second.calls)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the backup must answer before the parent deadline")
+	}
+}
+
+// 对照：首台立即报错时没用掉时间，最后一台拿到父请求的全部剩余时间
+func TestSequentialFailedMemberPassesOnBudget(t *testing.T) {
+	first := &stubDNSTransport{tag: "a", typeName: "udp", err: errors.New("refused")}
+	second := &deadlineDNSTransport{stubDNSTransport: stubDNSTransport{tag: "b", typeName: "udp", response: newSeqResponse(mDNS.RcodeSuccess)}}
+	manager := &stubDNSTransportManager{transports: map[string]adapter.DNSTransport{"a": first, "b": second}}
+	transport := newSequentialTestTransport(t, manager, "seq", "a", "b")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	parentDeadline, _ := ctx.Deadline()
+	if _, err := transport.Exchange(ctx, newSeqQuery()); err != nil {
+		t.Fatal(err)
+	}
+	if !second.hasDeadline || !second.deadline.Equal(parentDeadline) {
+		t.Fatalf("last member must get the whole remaining budget, got %v (parent %v)", second.deadline, parentDeadline)
+	}
+
+	// 没有父时限时不另设子时限
+	second.hasDeadline = false
+	if _, err := transport.Exchange(context.Background(), newSeqQuery()); err != nil {
+		t.Fatal(err)
+	}
+	if second.hasDeadline {
+		t.Fatal("no member deadline without a parent deadline")
+	}
+}
+
+// 父请求取消即停止，不再查后面的成员
+func TestSequentialParentCancelStopsDuringMember(t *testing.T) {
+	first := &silentDNSTransport{stubDNSTransport{tag: "a", typeName: "udp"}}
+	second := &stubDNSTransport{tag: "b", typeName: "udp", response: newSeqResponse(mDNS.RcodeSuccess)}
+	manager := &stubDNSTransportManager{transports: map[string]adapter.DNSTransport{"a": first, "b": second}}
+	transport := newSequentialTestTransport(t, manager, "seq", "a", "b")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	time.AfterFunc(50*time.Millisecond, cancel)
+	defer cancel()
+	_, err := transport.Exchange(ctx, newSeqQuery())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if second.calls != 0 {
+		t.Fatal("a cancelled parent must not query the next member")
 	}
 }
 

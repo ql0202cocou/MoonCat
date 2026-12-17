@@ -3,6 +3,7 @@ package libcore
 import (
 	"context"
 	"libcore/device"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/dns"
@@ -89,7 +90,7 @@ func (t *sequentialTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 
 	var lastResponse *mDNS.Msg
 	var lastErr error
-	for _, member := range t.members {
+	for i, member := range t.members {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -98,7 +99,9 @@ func (t *sequentialTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 			lastResponse, lastErr = nil, E.New("member server not found: ", member)
 			continue
 		}
-		response, err := transport.Exchange(ctx, message)
+		memberCtx, cancel := sequentialMemberContext(ctx, len(t.members)-i)
+		response, err := transport.Exchange(memberCtx, message)
+		cancel()
 		// Same failure definition as the neko DNS rule fallback: transport
 		// errors and non-success rcodes try the next member, while a NOERROR
 		// answer — even an empty one — is final.
@@ -117,6 +120,18 @@ func (t *sequentialTransport) Exchange(ctx context.Context, message *mDNS.Msg) (
 		}
 	}
 	return lastResponse, lastErr
+}
+
+// sequentialMemberContext 给当前成员分一份子时限：父请求剩余时间按剩下的成员数平分。
+// 所有成员共用父请求的时限（dns.Client 按 DNS 超时设置），首台不响应时会把整份时间用完，
+// 备用一次也查不到。先失败的成员没用完的时间留给后面的成员，最后一台拿到全部剩余时间；
+// 父请求没有时限（或已只剩一台）时不另设。子时限从父上下文派生，父请求取消照样立即停止
+func sequentialMemberContext(ctx context.Context, remainingMembers int) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok || remainingMembers <= 1 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, time.Until(deadline)/time.Duration(remainingMembers))
 }
 
 func (t *sequentialTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
