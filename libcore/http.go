@@ -29,6 +29,10 @@ const (
 	// httpResponseHeaderTimeout bounds waiting for response headers once the
 	// request is written; it catches servers that accept and never respond.
 	httpResponseHeaderTimeout = 10 * time.Second
+	// httpTLSHandshakeTimeout 限定 TLS 握手。net/http 的拨号上下文与请求的取消脱钩（为了让别的请求
+	// 复用这条连接），零值 Transport 的握手又没有时限：对端收下 ClientHello 不应答时，请求超时、
+	// 客户端关闭之后握手仍挂着，连接一直不释放。取值同 http.DefaultTransport
+	httpTLSHandshakeTimeout = 10 * time.Second
 	// httpOverallTimeout bounds a whole request including the body read.
 	// Bodies are capped at maxContentSize, so this leaves room for slow
 	// servers while still bounding a stalled transfer (a JNI call blocked
@@ -100,6 +104,8 @@ func NewHttpClient() HTTPClient {
 	client.h1h2Transport.DisableKeepAlives = true
 	client.h1h2Transport.DialContext = newHTTPDialer().DialContext
 	client.h1h2Transport.ResponseHeaderTimeout = httpResponseHeaderTimeout
+	// perRequestTransport 克隆它、TrySocks5 只换拨号函数，两者都沿用这个握手时限
+	client.h1h2Transport.TLSHandshakeTimeout = httpTLSHandshakeTimeout
 	return client
 }
 

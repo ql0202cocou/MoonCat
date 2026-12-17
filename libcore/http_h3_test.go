@@ -99,7 +99,7 @@ func TestDoH3DirectAllFail(t *testing.T) {
 func TestECHTransportResponseHeaderTimeout(t *testing.T) {
 	client := NewHttpClient()
 	defer client.Close()
-	transport := client.NewRequest().(*httpRequest).echTransport()
+	transport := client.NewRequest().(*httpRequest).echTransport(context.Background())
 	if transport.ResponseHeaderTimeout != httpResponseHeaderTimeout {
 		t.Fatalf("ResponseHeaderTimeout = %v, want %v", transport.ResponseHeaderTimeout, httpResponseHeaderTimeout)
 	}
@@ -420,5 +420,92 @@ func TestDoH3DirectStatusAndSuccessInterleave(t *testing.T) {
 				opened.Load()-closed.Load(), opened.Load())
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// serveStalledTLS 在 listener 上收下连接、读掉 ClientHello 后不再应答，对端关闭连接时把连接送进 closed
+func serveStalledTLS(t *testing.T, listener net.Listener) <-chan struct{} {
+	t.Helper()
+	closed := make(chan struct{}, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				buffer := make([]byte, 4096)
+				for {
+					if _, err := conn.Read(buffer); err != nil {
+						closed <- struct{}{}
+						return
+					}
+				}
+			}()
+		}
+	}()
+	t.Cleanup(func() { listener.Close() })
+	return closed
+}
+
+// http(s) 一路卡在 TLS 握手、h3 先赢：落败的这一路要立即关掉连接，不能在后台一直挂着
+func TestDoH3DirectStalledHandshakeLoserIsClosed(t *testing.T) {
+	listener, packetConn := listenSamePort(t)
+	closed := serveStalledTLS(t, listener)
+
+	tlsServer := httptest.NewUnstartedServer(nil)
+	tlsServer.StartTLS()
+	tlsConfig := tlsServer.TLS.Clone()
+	tlsServer.Close()
+	h3Server := &http3.Server{
+		TLSConfig: http3.ConfigureTLSConfig(tlsConfig),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 等 http(s) 一路的 ClientHello 先到，确保握手卡住时 h3 才赢
+			time.Sleep(300 * time.Millisecond)
+			w.Write([]byte("h3"))
+		}),
+	}
+	go h3Server.Serve(packetConn)
+	defer h3Server.Close()
+
+	response := executeH3(t, "https://"+packetConn.LocalAddr().String()+"/sub", true)
+	defer response.Close()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the losing racer's stalled TLS connection was not closed")
+	}
+}
+
+// 两路都没有结果、等待超时：卡在 TLS 握手的连接要随之关闭
+func TestDoH3DirectStalledHandshakeClosedOnTimeout(t *testing.T) {
+	listener, packetConn := listenSamePort(t)
+	defer packetConn.Close()
+	closed := serveStalledTLS(t, listener)
+
+	err := executeH3Err(t, "https://"+listener.Addr().String()+"/sub")
+	if err == nil {
+		t.Fatal("expected the race to fail")
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stalled TLS connection outlived the failed race")
+	}
+}
+
+// 普通下载、单独 TLS 设置的下载和 SOCKS5 下载共用的传输层都要有 TLS 握手时限
+func TestDownloadTransportsBoundTLSHandshake(t *testing.T) {
+	client := NewHttpClient()
+	defer client.Close()
+	client.(*httpClient).TrySocks5(1)
+	if got := client.(*httpClient).h1h2Transport.TLSHandshakeTimeout; got != httpTLSHandshakeTimeout {
+		t.Fatalf("shared TLSHandshakeTimeout = %v, want %v", got, httpTLSHandshakeTimeout)
+	}
+	request := client.NewRequest().(*httpRequest)
+	request.AllowInsecure()
+	if got := request.perRequestTransport().TLSHandshakeTimeout; got != httpTLSHandshakeTimeout {
+		t.Fatalf("per-request TLSHandshakeTimeout = %v, want %v", got, httpTLSHandshakeTimeout)
 	}
 }

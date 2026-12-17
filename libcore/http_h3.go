@@ -37,27 +37,42 @@ type raceResult struct {
 	response *http.Response
 }
 
-// echTransport builds the ECH-capable TLS transport for the http(s) racer.
-// Its bounds mirror NewHttpClient's (dial timeout, response header timeout):
-// a server that accepts but never answers must not occupy the whole race
-// window.
-func (r *httpRequest) echTransport() *http.Transport {
+// echTransport 为 http(s) 一路建带 ECH 的 TLS 传输层，时限与 NewHttpClient 一致（拨号、TLS 握手、
+// 等响应头）：收下连接却不应答的服务器不能占满整个竞速窗口。
+// reqCtx 是这一路请求的上下文：竞速落败、等待结束或响应体关闭时它被取消，
+// 还在进行的 TLS 拨号随之中止并关闭连接
+func (r *httpRequest) echTransport(reqCtx context.Context) *http.Transport {
 	// Plain http URLs never reach DialTLSContext; bound both dials like
 	// NewHttpClient does instead of falling back to the transport default.
 	dialer := newHTTPDialer()
 	return &http.Transport{
 		DialContext: dialer.DialContext,
 		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			// net/http 给的 ctx 与请求的取消脱钩，TLSHandshakeTimeout 也管不到自定义的 TLS 拨号：
+			// 这里接回请求的取消，并在交回 net/http 之前自己做完有时限的握手，失败就关掉连接
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(reqCtx, cancel)()
 			c, err := dialer.DialContext(ctx, network, addr)
 			if err != nil {
-				return c, err
+				return nil, err
 			}
 			domain := addr
 			if host, _, _ := net.SplitHostPort(addr); host != "" {
 				domain = host
 			}
+			handshakeCtx, handshakeCancel := context.WithTimeout(ctx, httpTLSHandshakeTimeout)
+			defer handshakeCancel()
 			echTls := ech.NewECHClientConfig(domain, r.tls, echDNSExchanger())
-			return echTls.Client(ctx, c)
+			tlsConn, err := echTls.Client(handshakeCtx, c)
+			if err == nil {
+				err = tlsConn.HandshakeContext(handshakeCtx)
+			}
+			if err != nil {
+				c.Close()
+				return nil, err
+			}
+			return tlsConn, nil
 		},
 		ResponseHeaderTimeout: httpResponseHeaderTimeout,
 		DisableKeepAlives:     true,
@@ -89,7 +104,7 @@ func (r *httpRequest) doH3Direct() (HTTPResponse, error) {
 		// Http(s) With Ech
 		{name: "http(s)", statusIsFinal: true, fn: func(ctx context.Context) (response *http.Response, err error) {
 			request := r.request.Clone(ctx)
-			return newDownloadClient(r.echTransport(), 0).Do(request)
+			return newDownloadClient(r.echTransport(ctx), 0).Do(request)
 		}},
 		// H3 HTTPS
 		{name: "h3", fn: func(ctx context.Context) (response *http.Response, err error) {
