@@ -57,6 +57,7 @@ class StatsBar @JvmOverloads constructor(
     private val action by lazy { findViewById<TextView>(R.id.street_action) }
     private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
     private val cat by lazy { findViewById<View>(R.id.street_cat) }
+    private val dot by lazy { findViewById<View>(R.id.street_dot) }
     private var profileJob: Job? = null
     private val observedId = MutableStateFlow<Long?>(null)
     // 每次测速单独记录归属，后台在调用服务前写入，主线程刷新节点时读取。
@@ -119,7 +120,7 @@ class StatsBar @JvmOverloads constructor(
         val column = row.parent as LinearLayout
         val speeds = txText.parent as LinearLayout
         column.updatePaddingRelative(end = context.streetDp(if (singleRow) 2 else 10))
-        findViewById<View>(R.id.street_dot).updateLayoutParams<LinearLayout.LayoutParams> {
+        dot.updateLayoutParams<LinearLayout.LayoutParams> {
             marginEnd = context.streetDp(if (singleRow) 2 else 8)
         }
         inlineProfileParams.marginStart = margin
@@ -168,7 +169,7 @@ class StatsBar @JvmOverloads constructor(
     private fun updateStreetStatus() {
         // 极矮分屏保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
         statusText.isVisible = !connected || lines != StreetLines.SINGLE && lines != StreetLines.STACKED
-        findViewById<View>(R.id.street_dot).contentDescription = if (statusText.isVisible) null else statusText.text
+        dot.contentDescription = if (statusText.isVisible) null else statusText.text
     }
 
     override fun onDetachedFromWindow() {
@@ -395,7 +396,7 @@ class StatsBar @JvmOverloads constructor(
         action.isVisible = connected
         rxText.isVisible = connected
         updateStreetStatus()
-        findViewById<View>(R.id.street_dot).background = GradientDrawable().apply {
+        dot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(context.getColorAttr(if (connected) R.attr.streetOnline else R.attr.streetPanelDetail))
         }

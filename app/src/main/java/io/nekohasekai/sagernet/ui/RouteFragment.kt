@@ -22,6 +22,7 @@ import io.nekohasekai.sagernet.databinding.LayoutRouteBinding
 import io.nekohasekai.sagernet.databinding.LayoutRouteItemBinding
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.hostMainScrollable
+import io.nekohasekai.sagernet.widget.STREET_FILTER_STATE
 import io.nekohasekai.sagernet.widget.StreetFilters
 import io.nekohasekai.sagernet.widget.streetList
 import io.nekohasekai.sagernet.widget.streetAction
@@ -49,7 +50,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt("streetFilter", filter)
+        outState.putInt(STREET_FILTER_STATE, filter)
     }
 
     // 适配器和撤销管理器每次建视图都重建，onDestroy 还要据此判断是否建过，所以保留 lateinit
@@ -91,7 +92,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         toolbar.inflateMenu(R.menu.add_route_menu)
         toolbar.setOnMenuItemClickListener(this)
         if (requireContext().isStreet) {
-            filter = savedInstanceState?.getInt("streetFilter") ?: 0
+            filter = savedInstanceState?.getInt(STREET_FILTER_STATE) ?: 0
             filters = StreetFilters(toolbar, R.drawable.street_coast, R.string.street_enabled,
                 R.string.street_disabled, filter) {
                 filter = it
@@ -246,8 +247,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
         // 把工作副本提交给 DiffUtil；只在主线程调用
         private fun submit() {
-            filters?.counts(ruleList.size, ruleList.count { it.enabled })
-            val shown = if (filter == 0) ruleList else ruleList.filter { it.enabled == (filter == 1) }
+            val shown = filters?.shown(ruleList, filter) { it.enabled } ?: ruleList
             submitList(shown.map(::rowOf))
             if (model.loaded && filters != null) onListChanged()
         }

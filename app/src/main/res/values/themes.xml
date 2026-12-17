@@ -28,7 +28,6 @@
         <item name="streetSkyEnd">?attr/appBarColor</item>
         <item name="streetAccent">?attr/colorPrimary</item>
         <item name="streetOnAccent">?attr/colorOnPrimary</item>
-        <item name="streetAccentText">?attr/colorPrimary</item>
         <item name="streetTabLine">?attr/colorOnPrimaryContainer</item>
         <item name="streetSelectionOutline">?attr/colorOutline</item>
         <item name="streetPanel">?attr/colorSurfaceContainer</item>
@@ -103,7 +102,6 @@
         <item name="streetSkyEnd">?attr/appBarColor</item>
         <item name="streetAccent">?attr/colorPrimary</item>
         <item name="streetOnAccent">?attr/colorOnPrimary</item>
-        <item name="streetAccentText">?attr/colorPrimary</item>
         <item name="streetTabLine">?attr/colorOnPrimaryContainer</item>
         <item name="streetSelectionOutline">?attr/colorOutline</item>
         <item name="streetPanel">?attr/colorSurfaceContainer</item>

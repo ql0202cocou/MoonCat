@@ -126,6 +126,9 @@ internal fun TabLayout.Tab.styleStreetTab() {
     view.children.filterIsInstance<TextView>().forEach { it.maxLines = 1 }
 }
 
+/** 筛选标签位置在保存状态里的键。 */
+internal const val STREET_FILTER_STATE = "streetFilter"
+
 /** 筛选只作用于展示的行，数量来自未筛选的完整快照。 */
 internal class StreetFilters(toolbar: Toolbar, art: Int, second: Int, third: Int, initial: Int, change: (Int) -> Unit) {
     private val tabs = TabLayout(toolbar.context)
@@ -141,6 +144,12 @@ internal class StreetFilters(toolbar: Toolbar, art: Int, second: Int, third: Int
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) = Unit
         })
+    }
+
+    /** 按当前标签筛出要显示的行，同时刷新各标签上的数量。 */
+    fun <T> shown(list: List<T>, filter: Int, first: (T) -> Boolean): List<T> {
+        counts(list.size, list.count(first))
+        return if (filter == 0) list else list.filter { first(it) == (filter == 1) }
     }
 
     fun counts(total: Int, first: Int) {

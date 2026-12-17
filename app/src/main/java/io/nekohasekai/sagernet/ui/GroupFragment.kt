@@ -28,6 +28,7 @@ import io.nekohasekai.sagernet.fmt.toUniversalLink
 import io.nekohasekai.sagernet.group.GroupUpdater
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.hostMainScrollable
+import io.nekohasekai.sagernet.widget.STREET_FILTER_STATE
 import io.nekohasekai.sagernet.widget.StreetFilters
 import io.nekohasekai.sagernet.widget.streetList
 import io.nekohasekai.sagernet.widget.streetAction
@@ -118,7 +119,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt("streetFilter", filter)
+        outState.putInt(STREET_FILTER_STATE, filter)
     }
 
     // 适配器和撤销管理器每次建视图都重建，onDestroy 还要据此判断是否建过，所以保留 lateinit
@@ -134,7 +135,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         toolbar.setOnMenuItemClickListener(this)
         if (requireContext().isStreet) {
             currentGroup = DataStore.selectedGroup
-            filter = savedInstanceState?.getInt("streetFilter") ?: 0
+            filter = savedInstanceState?.getInt(STREET_FILTER_STATE) ?: 0
             filters = StreetFilters(toolbar, R.drawable.street_train, R.string.street_subscriptions,
                 R.string.street_local, filter) {
                 filter = it
@@ -300,8 +301,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         private fun counts() = filters?.counts(groupList.size, groupList.count { it.type == GroupType.SUBSCRIPTION })
 
         override fun submit(groups: ArrayList<ProxyGroup>) {
-            counts()
-            val shown = if (filter == 0) groups else groups.filter { (it.type == GroupType.SUBSCRIPTION) == (filter == 1) }
+            val shown = filters?.shown(groups, filter) { it.type == GroupType.SUBSCRIPTION } ?: groups
             submitList(shown)
             if (filters != null) groupListView.showStreetResults(filter == 0 || shown.isNotEmpty())
         }

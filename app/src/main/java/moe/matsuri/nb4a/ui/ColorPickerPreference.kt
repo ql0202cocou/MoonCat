@@ -26,6 +26,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.utils.Theme
+import io.nekohasekai.sagernet.widget.streetDp
 import kotlin.math.roundToInt
 
 class ColorPickerPreference
@@ -150,7 +151,7 @@ class ColorPickerPreference
                             textSize = 12f
                             maxLines = 2
                             gravity = Gravity.CENTER
-                            maxWidth = (84 * resources.displayMetrics.density).roundToInt()
+                            maxWidth = context.streetDp(84)
                             setOnClickListener { view.performClick() }
                         })
                     })

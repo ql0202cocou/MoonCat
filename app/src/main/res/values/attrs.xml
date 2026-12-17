@@ -12,7 +12,6 @@
     <attr name="streetSkyEnd" format="color" />
     <attr name="streetAccent" format="color" />
     <attr name="streetOnAccent" format="color" />
-    <attr name="streetAccentText" format="color" />
     <attr name="streetTabLine" format="color" />
     <attr name="streetSelectionOutline" format="color" />
     <attr name="streetPanel" format="color" />

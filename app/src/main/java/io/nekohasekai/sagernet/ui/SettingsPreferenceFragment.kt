@@ -330,6 +330,9 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
     internal companion object {
         const val KEY_NAV_DASHBOARD = "navDashboard"
+        const val KEY_NAV_LOGS = "navLogs"
+        const val KEY_NAV_TOOLS = "navTools"
+        const val KEY_NAV_ABOUT = "navAbout"
 
         const val KEY_SERVICE = "sectionService"
         const val KEY_INTERFACE = "sectionInterface"
@@ -354,9 +357,9 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         // 设置页末尾的页面入口（global_preferences.xml 根下的最后四行）→ 页面 id
         val navEntries = listOf(
             KEY_NAV_DASHBOARD to R.id.nav_traffic,
-            "navLogs" to R.id.nav_logcat,
-            "navTools" to R.id.nav_tools,
-            "navAbout" to R.id.nav_about,
+            KEY_NAV_LOGS to R.id.nav_logcat,
+            KEY_NAV_TOOLS to R.id.nav_tools,
+            KEY_NAV_ABOUT to R.id.nav_about,
         )
     }
 

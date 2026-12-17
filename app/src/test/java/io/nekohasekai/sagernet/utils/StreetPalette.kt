@@ -70,7 +70,7 @@ internal object StreetPalette {
             "colorSecondaryContainer" to page.selected, "colorOnSecondaryContainer" to page.readable,
             "fabColorBackground" to panel.power, "fabColorForeground" to panel.onPower,
             "streetSkyEnd" to sky.end, "streetAccent" to page.accent, "streetOnAccent" to onAccent,
-            "streetAccentText" to page.readable, "streetTabLine" to if (moon) sky.orb else page.accent,
+            "streetTabLine" to if (moon) sky.orb else page.accent,
             "streetSelectionOutline" to page.outline, "streetPanel" to panel.background,
             "streetOnPanel" to (panel.text ?: page.ink), "streetPanelDetail" to (panel.detail ?: page.sub),
             "streetOnline" to panel.lamp, "streetDock" to page.dock, "streetScenery" to sky.stroke,

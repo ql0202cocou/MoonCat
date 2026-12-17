@@ -97,7 +97,6 @@
         <item name="streetSkyEnd">@color/street_sea_streetskyend</item>
         <item name="streetAccent">@color/street_sea_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_sea_streetonaccent</item>
-        <item name="streetAccentText">@color/street_sea_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sea_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_sea_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sea_streetpanel</item>
@@ -177,7 +176,6 @@
         <item name="streetSkyEnd">@color/street_sea_streetskyend</item>
         <item name="streetAccent">@color/street_sea_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_sea_streetonaccent</item>
-        <item name="streetAccentText">@color/street_sea_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sea_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_sea_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sea_streetpanel</item>
@@ -293,7 +291,6 @@
         <item name="streetSkyEnd">@color/street_sakura_streetskyend</item>
         <item name="streetAccent">@color/street_sakura_colorprimaryinverse</item>
         <item name="streetOnAccent">@color/street_sakura_fabcolorforeground</item>
-        <item name="streetAccentText">@color/street_sakura_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sakura_colorprimaryinverse</item>
         <item name="streetSelectionOutline">@color/street_sakura_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sakura_streetpanel</item>
@@ -373,7 +370,6 @@
         <item name="streetSkyEnd">@color/street_sakura_streetskyend</item>
         <item name="streetAccent">@color/street_sakura_colorprimaryinverse</item>
         <item name="streetOnAccent">@color/street_sakura_fabcolorforeground</item>
-        <item name="streetAccentText">@color/street_sakura_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sakura_colorprimaryinverse</item>
         <item name="streetSelectionOutline">@color/street_sakura_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sakura_streetpanel</item>
@@ -491,7 +487,6 @@
         <item name="streetSkyEnd">@color/street_tea_streetskyend</item>
         <item name="streetAccent">@color/street_tea_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_tea_streetonaccent</item>
-        <item name="streetAccentText">@color/street_tea_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_tea_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_tea_streetselectionoutline</item>
         <item name="streetPanel">@color/street_tea_streetpanel</item>
@@ -571,7 +566,6 @@
         <item name="streetSkyEnd">@color/street_tea_streetskyend</item>
         <item name="streetAccent">@color/street_tea_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_tea_streetonaccent</item>
-        <item name="streetAccentText">@color/street_tea_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_tea_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_tea_streetselectionoutline</item>
         <item name="streetPanel">@color/street_tea_streetpanel</item>
@@ -690,7 +684,6 @@
         <item name="streetSkyEnd">@color/street_sunset_streetskyend</item>
         <item name="streetAccent">@color/street_sunset_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_sunset_streetonaccent</item>
-        <item name="streetAccentText">@color/street_sunset_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sunset_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_sunset_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sunset_colorsecondarycontainer</item>
@@ -770,7 +763,6 @@
         <item name="streetSkyEnd">@color/street_sunset_streetskyend</item>
         <item name="streetAccent">@color/street_sunset_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_sunset_streetonaccent</item>
-        <item name="streetAccentText">@color/street_sunset_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_sunset_colortertiarycontainer</item>
         <item name="streetSelectionOutline">@color/street_sunset_streetselectionoutline</item>
         <item name="streetPanel">@color/street_sunset_colorsecondarycontainer</item>
@@ -894,7 +886,6 @@
         <item name="streetSkyEnd">@color/street_moon_streetskyend</item>
         <item name="streetAccent">@color/street_moon_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_moon_streetonaccent</item>
-        <item name="streetAccentText">@color/street_moon_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_moon_streettabline</item>
         <item name="streetSelectionOutline">@color/street_moon_streetselectionoutline</item>
         <item name="streetPanel">@color/street_moon_streetpanel</item>
@@ -974,7 +965,6 @@
         <item name="streetSkyEnd">@color/street_moon_streetskyend</item>
         <item name="streetAccent">@color/street_moon_colortertiarycontainer</item>
         <item name="streetOnAccent">@color/street_moon_streetonaccent</item>
-        <item name="streetAccentText">@color/street_moon_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_moon_streettabline</item>
         <item name="streetSelectionOutline">@color/street_moon_streetselectionoutline</item>
         <item name="streetPanel">@color/street_moon_streetpanel</item>
@@ -1088,7 +1078,6 @@
         <item name="streetSkyEnd">@color/street_amber_colorprimarycontainer</item>
         <item name="streetAccent">@color/street_amber_colorprimaryinverse</item>
         <item name="streetOnAccent">@color/street_amber_streetonaccent</item>
-        <item name="streetAccentText">@color/street_amber_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_amber_colorprimaryinverse</item>
         <item name="streetSelectionOutline">@color/street_amber_streetselectionoutline</item>
         <item name="streetPanel">@color/street_amber_colorsurface</item>
@@ -1168,7 +1157,6 @@
         <item name="streetSkyEnd">@color/street_amber_colorprimarycontainer</item>
         <item name="streetAccent">@color/street_amber_colorprimaryinverse</item>
         <item name="streetOnAccent">@color/street_amber_streetonaccent</item>
-        <item name="streetAccentText">@color/street_amber_coloronsecondarycontainer</item>
         <item name="streetTabLine">@color/street_amber_colorprimaryinverse</item>
         <item name="streetSelectionOutline">@color/street_amber_streetselectionoutline</item>
         <item name="streetPanel">@color/street_amber_colorsurface</item>
@@ -1288,7 +1276,6 @@
         <item name="streetSkyEnd">@color/street_ink_streetskyend</item>
         <item name="streetAccent">@color/street_ink_colorprimary</item>
         <item name="streetOnAccent">@color/street_ink_streetonaccent</item>
-        <item name="streetAccentText">@color/street_ink_colorprimary</item>
         <item name="streetTabLine">@color/street_ink_streettabline</item>
         <item name="streetSelectionOutline">@color/street_ink_streetselectionoutline</item>
         <item name="streetPanel">@color/street_ink_colorsurfacecontainer</item>
@@ -1368,7 +1355,6 @@
         <item name="streetSkyEnd">@color/street_ink_streetskyend</item>
         <item name="streetAccent">@color/street_ink_colorprimary</item>
         <item name="streetOnAccent">@color/street_ink_streetonaccent</item>
-        <item name="streetAccentText">@color/street_ink_colorprimary</item>
         <item name="streetTabLine">@color/street_ink_streettabline</item>
         <item name="streetSelectionOutline">@color/street_ink_streetselectionoutline</item>
         <item name="streetPanel">@color/street_ink_colorsurfacecontainer</item>

@@ -93,7 +93,9 @@ internal val streetSettingsIcons = mapOf(
     SettingsPreferenceFragment.KEY_DNS to R.drawable.street_dns,
     SettingsPreferenceFragment.KEY_INBOUND to R.drawable.street_inbound,
     SettingsPreferenceFragment.KEY_ADVANCED to R.drawable.street_tune,
-    "navLogs" to R.drawable.street_logs, "navTools" to R.drawable.street_tool, "navAbout" to R.drawable.street_info,
+    SettingsPreferenceFragment.KEY_NAV_LOGS to R.drawable.street_logs,
+    SettingsPreferenceFragment.KEY_NAV_TOOLS to R.drawable.street_tool,
+    SettingsPreferenceFragment.KEY_NAV_ABOUT to R.drawable.street_info,
 )
 
 internal fun Preference.matchesStreetSearch(query: String): Boolean {
@@ -105,7 +107,8 @@ internal fun Preference.matchesStreetSearch(query: String): Boolean {
     }
 }
 
-internal fun streetUtility(key: String?) = key == "navLogs" || key == "navTools" || key == "navAbout"
+internal fun streetUtility(key: String?) = key == SettingsPreferenceFragment.KEY_NAV_LOGS ||
+    key == SettingsPreferenceFragment.KEY_NAV_TOOLS || key == SettingsPreferenceFragment.KEY_NAV_ABOUT
 
 private fun section(key: String?) = when (key) {
     null -> -1
