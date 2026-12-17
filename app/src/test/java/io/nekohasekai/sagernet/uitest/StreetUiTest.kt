@@ -353,11 +353,12 @@ class StreetUiTest : UiTestBase() {
         assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
     }
 
-    private fun renameProfile(id: Long, name: String) {
+    private fun renameProfile(id: Long, name: String, port: Int? = null) {
         ui.viaWorker {
             runBlocking {
                 val row = ProfileRepository.getProfile(id)!!
                 row.requireBean().name = name
+                if (port != null) row.requireBean().serverPort = port
                 assertTrue(ProfileRepository.updateProfile(row))
                 GroupRepository.postReload(row.groupId)
             }
@@ -413,6 +414,106 @@ class StreetUiTest : UiTestBase() {
         main.stateChanged(BaseService.State.Stopped, null, null)
         UiSettle.settle()
         assertEquals("New name", name.text.toString())
+        main.connection.service = null
+    }
+
+    @Test fun resumeKeepsRunningProfileAndLatencyAfterSameRowChanges() = checkRunningProfileOnResume(false)
+
+    @Test fun resumeDiscardsLatencyIfServiceReplacedProfileWithSameId() = checkRunningProfileOnResume(true)
+
+    private fun checkRunningProfileOnResume(replaced: Boolean) {
+        DataStore.streetUi = true
+        val controller = ui.launchMain()
+        val main = controller.get()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        val action = main.findViewById<TextView>(R.id.street_action)
+        val id = DataStore.currentProfile
+        var running = "Tokyo 01 VMess"
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest() = 86
+            override fun getProfileName() = running
+        }
+        main.stateChanged(BaseService.State.Connected, running, null)
+        UiSettle.settle()
+        main.tap(main.binding.stats)
+        assertEquals("86 ms", action.text.toString())
+        renameProfile(id, "New endpoint", port = 8443)
+        assertEquals(running, name.text.toString())
+        controller.pause().stop()
+        UiSettle.settle()
+        if (replaced) running = "New endpoint"
+        controller.start().resume()
+        UiSettle.settle()
+        assertEquals(id, DataStore.currentProfile)
+        assertEquals(running, name.text.toString())
+        assertEquals(if (replaced) main.getString(R.string.street_tap) else "86 ms", action.text.toString())
+        assertEquals(!replaced, main.findViewById<View>(R.id.street_cat).isShown)
+        main.stateChanged(BaseService.State.Stopped, null, null)
+        UiSettle.settle()
+        assertEquals("New endpoint", name.text.toString())
+        main.connection.service = null
+    }
+
+    @Test fun sameIdServiceRestartClearsLatencyEvenWhenNameDoesNotChange() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest() = 86
+            override fun getProfileName() = "Running"
+        }
+        main.connect()
+        main.tap(main.binding.stats)
+        val result = main.findViewById<TextView>(R.id.street_action)
+        assertEquals("86 ms", result.text)
+        main.stateChanged(BaseService.State.Connecting, null, null)
+        main.stateChanged(BaseService.State.Connected, "Running", null)
+        UiSettle.settle()
+        assertEquals(main.getString(R.string.street_tap), result.text)
+        assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+        main.connection.service = null
+    }
+
+    @Test fun changedRunningNameDuringTestDiscardsResultEvenWithSameId() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val id = DataStore.currentProfile
+        main.connection.service = object : ISagerNetService.Default() {
+            @Volatile var title = "Running"
+            override fun getProfileName() = title
+            override fun urlTest(): Int {
+                title = "Replacement"
+                return 86
+            }
+        }
+        main.connect()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        assertEquals("Running", name.text.toString())
+        main.tap(main.binding.stats)
+        assertEquals(id, DataStore.currentProfile)
+        assertEquals("Replacement", name.text.toString())
+        assertEquals(main.getString(R.string.street_tap), main.findViewById<TextView>(R.id.street_action).text)
+        assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+        main.connection.service = null
+    }
+
+    @Test fun unavailableServiceTitleKeepsLastConfirmedNameOnlyForSameRunningId() {
+        DataStore.streetUi = true
+        val main = ui.launchMain().get()
+        val (a, b) = UiFixtures.profileIds(DataStore.selectedGroup)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun getProfileName(): String = throw android.os.RemoteException()
+        }
+        main.stateChanged(BaseService.State.Connected, "Running", null)
+        UiSettle.settle()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        renameProfile(a, "New endpoint")
+        main.binding.stats.refreshProfile()
+        UiSettle.settle()
+        assertEquals("Running", name.text.toString())
+        DataStore.currentProfile = b
+        main.cbSelectorUpdate(a, b)
+        UiSettle.settle()
+        assertEquals("Singapore 02 SS", name.text.toString())
         main.connection.service = null
     }
 
@@ -492,13 +593,13 @@ class StreetUiTest : UiTestBase() {
     }
 
     private fun checkShortWindow(
-        widthDp: Int, heightDp: Int, fontScale: Float = 1f, left: Int = 20, bottom: Int = 24,
+        widthDp: Int, heightDp: Int, fontScale: Float = 1f, left: Int = 20, bottom: Int = 24, right: Int = 0,
     ) {
         RuntimeEnvironment.setQualifiers("en-rUS-w${widthDp}dp-h${heightDp}dp-land-notnight-xhdpi")
         RuntimeEnvironment.setFontScale(fontScale)
         DataStore.streetUi = true
         val main = ui.launchMain(extraProfiles = 12).get()
-        main.applySystemBars(left = left, bottom = bottom)
+        main.applySystemBars(left = left, right = right, bottom = bottom)
         val config = main.hostedFragment<ConfigurationFragment>()
         val list = config.getCurrentGroupFragment()!!.listViewOrNull!!
         val footer = main.findViewById<View>(R.id.street_footer)
@@ -551,6 +652,86 @@ class StreetUiTest : UiTestBase() {
 
     @Test fun minimumSingleRowWidthKeepsProfileAndTestReadable() =
         checkShortWindow(360, 220, left = 40, bottom = 48)
+
+    @Test fun minimumWidthWithDoubleFontKeepsBothLabelsReadable() =
+        checkShortWindow(360, 220, 2f, left = 40, bottom = 48)
+
+    @Test fun belowMinimumWidthKeepsListAndActionsReachable() =
+        checkShortWindow(340, 220, left = 24, bottom = 48)
+
+    @Test fun rightCutoutAndBottomBarInVeryShortWindowKeepListReachable() =
+        checkShortWindow(360, 220, left = 0, right = 48, bottom = 48)
+
+    @Test fun narrowWindowWithLargeFontKeepsListAndLabelsUsable() =
+        checkShortWindow(360, 250, 2f, left = 48, bottom = 48)
+
+    @Test fun narrowDockWithFullPaddingKeepsListReachable() =
+        checkShortWindow(344, 220, 2f, left = 48, bottom = 48)
+
+    @Test fun narrowDockReclaimsPaddingBeforeReducingTouchTargets() =
+        checkShortWindow(320, 220, 2f, left = 32, bottom = 48)
+
+    @Test fun cutoutBelowSixTouchTargetsStillLeavesListAndSettingsReachable() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w320dp-h220dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 10).get()
+        main.applySystemBars(left = 48, bottom = 48)
+        val list = main.hostedFragment<ConfigurationFragment>().getCurrentGroupFragment()!!.listViewOrNull!!
+        val footer = main.findViewById<View>(R.id.street_footer)
+        main.connect()
+        assertTrue(top(footer) - top(list) >= 96)
+        assertTrue(main.binding.stats.width - main.binding.fab.width >= 96)
+        val settings = main.binding.dock.descendants.single { it.contentDescription == "Settings" }
+        assertTrue(settings.width >= 88 && settings.height >= 96)
+        main.tap(settings)
+        assertTrue(main.findViewById<EditText>(R.id.street_search_input).isShown)
+    }
+
+    @Test fun stackedLabelsRestoreFontAndKeepIndependentTestAndPowerTargets() {
+        RuntimeEnvironment.setQualifiers("en-rUS-w360dp-h500dp-port-notnight-xhdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        DataStore.streetUi = true
+        val main = ui.launchMain(extraProfiles = 10).get()
+        main.applySystemBars(left = 40, bottom = 48)
+        var power = 0
+        var tests = 0
+        main.binding.fab.setOnClickListener { power++ }
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                tests++
+                return 86
+            }
+        }
+        main.connect()
+        val name = main.findViewById<TextView>(R.id.street_profile)
+        val action = main.findViewById<TextView>(R.id.street_action)
+        val sizes = listOf(name.textSize, action.textSize)
+        main.resizeHeight(220)
+        assertEquals(720, main.binding.root.width)
+        assertEquals(main.getString(R.string.street_test_short), action.text)
+        assertEquals(0, action.layout.getEllipsisCount(0))
+        assertTrue(name.length() - name.layout.getEllipsisCount(0) >= 2)
+        assertTrue(top(action) + action.height <= top(name))
+        assertTrue(main.binding.stats.width - main.binding.fab.width >= 96)
+        assertTrue(main.binding.fab.width >= 96 && main.binding.fab.height >= 96)
+        main.tap(main.binding.fab)
+        assertEquals(1, power)
+        assertEquals(0, tests)
+        main.resizeHeight(500)
+        assertEquals(main.getString(R.string.street_tap), action.text)
+        assertEquals(sizes, listOf(name.textSize, action.textSize))
+        main.resizeHeight(220)
+        main.tap(action)
+        assertEquals(1, tests)
+        assertEquals(1, power)
+        assertEquals("86 ms", action.text)
+        assertFalse(main.findViewById<View>(R.id.street_cat).isShown)
+        main.resizeHeight(500)
+        assertTrue(main.findViewById<View>(R.id.street_cat).isShown)
+        assertEquals("86 ms", action.text)
+        assertEquals(sizes, listOf(name.textSize, action.textSize))
+        main.connection.service = null
+    }
 
     @Test fun resizingFromSingleRowRestoresSpeedsAndKeepsIndependentActions() {
         RuntimeEnvironment.setQualifiers("en-rUS-w500dp-h414dp-land-notnight-xhdpi")

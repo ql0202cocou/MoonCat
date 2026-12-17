@@ -120,6 +120,41 @@ class RawUpdaterJsonTest {
     }
 
     @Test
+    fun zeroHysteriaPortAcceptsLegacyRangesOnlyAfterFullValidation() {
+        for (zero in listOf(0, "0")) {
+            for (ranges in listOf("443-445", JSONArray().put("443-445"), JSONArray().put("443-445,8443:8445").put("9000:"))) {
+                val node = hopping().put("server_port", zero).put("server_ports", ranges)
+                val original = node.toString()
+                for (input in listOf(node, JSONArray().put(node), JSONObject().put("outbounds", JSONArray().put(node)))) {
+                    val out = JSONObject(buildSingBoxOutbound(parseJSON(input).single(), false).asMap())
+                    assertFalse(out.has("server_port"))
+                    if (ranges is String) assertEquals("443:445", out.getString("server_ports"))
+                    else {
+                        val ports = out.getJSONArray("server_ports")
+                        assertEquals("443:445", ports.getString(0))
+                        if (ranges is JSONArray && ranges.length() > 1) {
+                            assertEquals("8443:8445", ports.getString(1))
+                            assertEquals("9000:", ports.getString(2))
+                        }
+                    }
+                    assertEquals(pin, out.getJSONObject("tls").getString("certificate_public_key_sha256"))
+                    assertEquals(original, node.toString())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun zeroHysteriaPortRejectsMalformedLegacyRangesWithoutFallback() {
+        val nodes = JSONArray().put(ss("keep"))
+        for (bad in listOf("90-80", "0-1", "443-", "1-65536", "80-82,", "443--445", true, JSONObject.NULL)) {
+            nodes.put(hopping().put("server_ports", JSONArray().put("443-445").put(bad)))
+        }
+        assertEquals(listOf("keep"), parseJSON(nodes).map { it.name })
+        assertEquals(listOf("keep"), parseJSON(JSONObject().put("outbounds", nodes)).map { it.name })
+    }
+
+    @Test
     fun nullHoppingKeepsValidSinglePortAndPin() {
         val node = pinned().put("server_ports", JSONObject.NULL)
         val before = node.toString()

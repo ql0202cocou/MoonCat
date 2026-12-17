@@ -20,6 +20,7 @@
     <string name="street_search">設定を検索</string>
     <string name="street_connected">接続済み</string>
     <string name="street_tap">タップでテスト</string>
+    <string name="street_test_short">テスト</string>
     <string name="street_connect_hint">電源ボタンで接続</string>
     <string name="street_latency">%1$d ms</string>
     <string name="street_light">ライト</string>

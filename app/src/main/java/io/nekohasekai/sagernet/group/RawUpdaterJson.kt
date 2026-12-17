@@ -30,25 +30,24 @@ private fun validHysteriaRange(value: Any?): Boolean {
     return first in 1..65535 && last in first..65535
 }
 
-private fun JSONObject.hasHysteriaPortRanges(): Boolean {
-    return when (val ports = opt("server_ports")) {
-        is JSONArray -> ports.length() > 0 && (0 until ports.length()).all { validHysteriaRange(ports.opt(it)) }
-        else -> validHysteriaRange(ports)
-    }
-}
-
 // 原始出站也接受旧协议节点的单端口、连字符区间和逗号列表。保留合法的开放区间和原有的单值形式，
 // 任意一项损坏时拒绝整个节点，不能让协议解析器兜底到 443 或只留下部分端口。
 private fun JSONObject.normalizeHysteriaRanges(): Boolean {
-    val ports = opt("server_ports") ?: return false
-    // 有效单端口已经过 normalizedOutbound 校验。保留旧行的 JSON 空值，避免改变默认名与匹配键。
-    if (ports === JSONObject.NULL && has("server_port")) return false
+    val ports = opt("server_ports")
+    val placeholder = opt("server_port") == 0
+    if (ports == null || ports === JSONObject.NULL) {
+        // 有效单端口允许显式空范围，保留旧行的 JSON 空值和匹配键。
+        require(!placeholder && (ports == null || has("server_port"))) { "Missing Hysteria port" }
+        return false
+    }
     val ranges = ArrayList<String>()
     var changed = false
+    var hasRange = false
     fun add(value: Any?) {
         require(value is String) { "Invalid Hysteria port range" }
         for (item in value.split(',')) {
             val part = item.trim()
+            if (':' in part || '-' in part) hasRange = true
             if (validHysteriaRange(part)) {
                 ranges += part
                 if (part != value) changed = true
@@ -62,8 +61,13 @@ private fun JSONObject.normalizeHysteriaRanges(): Boolean {
         require(ports.length() > 0 || has("server_port")) { "Missing Hysteria port" }
         for (index in 0 until ports.length()) add(ports.opt(index))
     } else add(ports)
+    // 完整校验所有项后才移除零占位。空列表或仅有裸单端口不能使零端口合法化。
+    if (placeholder) {
+        require(hasRange) { "Missing Hysteria port range" }
+        remove("server_port")
+    }
     if (changed) put("server_ports", if (ports is String && ranges.size == 1) ranges.single() else JSONArray(ranges))
-    return changed
+    return changed || placeholder
 }
 
 // 历史行或手写出站可能并非合法 JSON，无法确认时维持原文比较。
@@ -83,12 +87,11 @@ private fun JSONObject.normalizedOutbound(): JSONObject {
     val copy = JSONObject(this, keys().asSequence().toList().toTypedArray())
     if (has("server_port")) {
         val port = opt("server_port")?.toString()?.toIntOrNull()
-        if (port == 0 && getStr("type") == "hysteria2" && hasHysteriaPortRanges()) {
-            copy.remove("server_port")
-        } else {
-            require(port != null && port in 1..65535) { "Invalid outbound port" }
-            copy.put("server_port", port)
+        // 仅 Hysteria2 允许暂留零占位，交给 normalizeHysteriaRanges 核对跳端口。
+        require(port != null && (port in 1..65535 || port == 0 && getStr("type") == "hysteria2")) {
+            "Invalid outbound port"
         }
+        copy.put("server_port", port)
     }
     copy.remove("remarks")
     if (getStr("type") == "shadowsocks" && getStr("plugin") == "none") {
@@ -119,7 +122,7 @@ private fun JSONObject.typedShadowsocks(): AbstractBean {
     return bean
 }
 
-private fun JSONObject.rawHysteria2(): ConfigBean {
+private fun JSONObject.rawHysteria2(onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)?): ConfigBean {
     // 与核心按端点值判互斥。旧版完整配置常显式写出零值，保留这些字段也能保住无标签节点的默认名。
     if (!isNull("realm")) {
         val realm = getJSONObject("realm")
@@ -136,14 +139,17 @@ private fun JSONObject.rawHysteria2(): ConfigBean {
     val node = normalizedOutbound()
     val portsChanged = node.normalizeHysteriaRanges()
     // 规范化端口后仍沿用原始出站生成的默认名，避免无标签节点被当作删除再新增。
-    val label = getStr("tag") ?: getStr("remarks") ?:
-        if (portsChanged || has("server_port") && !node.has("server_port")) singBoxOutbound().displayName() else null
+    val label = getStr("tag") ?: getStr("remarks")
+    val generated = if (label == null && portsChanged) singBoxOutbound().displayName() else null
     val bean = node.parseHysteria2Json()
     bean.requireValidEndpoint()
     if (!node.has("server_ports") && !node.has("server_port")) {
         node.put("server", bean.serverAddress).put("server_port", bean.serverPorts.toInt())
     }
-    return node.singBoxOutbound(label)
+    return node.singBoxOutbound(label ?: generated).also { outbound ->
+        // 默认名不代表显式标签。用改写前的原始出站核对旧库，不能拿显示名的短哈希代替来源摘要。
+        if (generated != null) onHoppingSource?.invoke(outbound, normalizedOutbound().singBoxOutbound().applyDefaultValues())
+    }
 }
 
 // 普通 HysteriaBean 只支持单段内联证书。公钥固定与整证书固定也不能相互代替。
@@ -158,6 +164,7 @@ fun parseJSON(
     json: Any,
     depth: Int = 0,
     onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
+    onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)? = null,
 ): List<AbstractBean> {
     require(depth <= 32) { "JSON subscription nesting exceeds limit" }
     val proxies = ArrayList<AbstractBean>()
@@ -170,7 +177,7 @@ fun parseJSON(
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
                 if (json.needsRawHysteria2()) {
-                    val outbound = json.rawHysteria2()
+                    val outbound = json.rawHysteria2(onHoppingSource)
                     // 只有独立节点曾经转为 HysteriaBean。完整配置中的出站一直保留原文，Realm 没有旧端点。
                     if (json.isNull("realm")) onLegacyJson?.invoke(outbound, json)
                     proxies.add(outbound)
@@ -217,7 +224,7 @@ fun parseJSON(
                                 when (node.getStr("type")) {
                                     null, "dns", "block", "direct", "selector", "urltest" -> null
                                     "shadowsocks" -> node.importShadowsocks()
-                                    "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2() else node.singBoxOutbound()
+                                    "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2(onHoppingSource) else node.singBoxOutbound()
                                     else -> node.singBoxOutbound()
                                 }
                             }.onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }.getOrNull()
@@ -236,7 +243,7 @@ fun parseJSON(
         // 标量或坏节点不能拖垮同层的有效节点
         json.forEach { _, entry ->
             if (entry is JSONObject || entry is JSONArray) {
-                runCatching { parseJSON(entry, depth + 1, onLegacyJson) }
+                runCatching { parseJSON(entry, depth + 1, onLegacyJson, onHoppingSource) }
                     .onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }
                     .getOrNull()?.let { proxies.addAll(it) }
             }

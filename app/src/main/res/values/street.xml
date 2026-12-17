@@ -20,6 +20,7 @@
     <string name="street_search">Search settings</string>
     <string name="street_connected">Connected</string>
     <string name="street_tap">Tap to test</string>
+    <string name="street_test_short">Test</string>
     <string name="street_connect_hint">Use the power button to connect</string>
     <string name="street_latency">%1$d ms</string>
     <string name="street_light">Light</string>

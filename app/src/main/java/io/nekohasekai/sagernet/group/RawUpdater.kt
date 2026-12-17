@@ -14,6 +14,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.utils.Util
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -90,6 +91,7 @@ object RawUpdater : GroupUpdater() {
         var proxies: List<AbstractBean>
         // 只在本次更新保留需要核对旧入库表示的 JSON。别名可能相等，必须按对象身份对应。
         val legacyJson = IdentityHashMap<AbstractBean, JSONObject>()
+        val hoppingSources = IdentityHashMap<AbstractBean, ConfigBean>()
         fun rememberSource(bean: AbstractBean, source: JSONObject) {
             legacyJson[bean] = source
         }
@@ -99,13 +101,17 @@ object RawUpdater : GroupUpdater() {
             isClash = true
             parsedNameserver = parseProxyServerNameserver(root)
         }
+        suspend fun parseSubscription(text: String) = parseRaw(
+            text, onLegacyJson = ::rememberSource,
+            onHoppingSource = { bean, original -> hoppingSources[bean] = original }, onClashYaml = ::readClashDns,
+        )
         var remoteGroupName: String? = null
         if (link.startsWith("content://")) {
             val contentText = app.contentResolver.openInputStream(link.toUri())
                 ?.use { it.readBytesLimited().toString(Charsets.UTF_8) }
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
-            proxies = parseRaw(contentText, onLegacyJson = ::rememberSource, onClashYaml = ::readClashDns)
+            proxies = parseSubscription(contentText)
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
 
             // 本地文件没有 Subscription-Userinfo 响应头：订阅从 http(s) 改成
@@ -129,7 +135,7 @@ object RawUpdater : GroupUpdater() {
             }.execute()
             try {
                 val responseText = Util.getStringBox(response.contentString)
-                proxies = parseRaw(responseText, onLegacyJson = ::rememberSource, onClashYaml = ::readClashDns)
+                proxies = parseSubscription(responseText)
                     ?: error(app.getString(R.string.no_proxies_found))
 
                 subscription.subscriptionUserinfo =
@@ -224,7 +230,7 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
-        val matches = SubscriptionMatches(exists, proxies, legacyJson, anonymous, subscription.forceResolve)
+        val matches = SubscriptionMatches(exists, proxies, legacyJson, anonymous, subscription.forceResolve, hoppingSources)
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
             matches.match(beforeResolution = true)
@@ -447,6 +453,7 @@ object RawUpdater : GroupUpdater() {
         fileName: String = "",
         base64Depth: Int = 0,
         onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
+        onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)? = null,
         onClashYaml: (Map<*, *>) -> Unit = {},
     ): List<AbstractBean>? {
 
@@ -494,7 +501,8 @@ object RawUpdater : GroupUpdater() {
             // An unrecognized JSON object (an API error body served with 200, an
             // unsupported schema) must fall through like every other path, not
             // come back as "0 nodes": doUpdate would delete the whole group.
-            parseJSON(json, onLegacyJson = onLegacyJson).takeIf { it.isNotEmpty() }?.let { return it }
+            parseJSON(json, onLegacyJson = onLegacyJson, onHoppingSource = onHoppingSource)
+                .takeIf { it.isNotEmpty() }?.let { return it }
         } catch (ignored: Exception) {
         }
 
@@ -504,7 +512,8 @@ object RawUpdater : GroupUpdater() {
             // 一次原始解析（含 Clash 判定），限一层。递归末尾已对解码文本跑过
             // parseProxies，这里不再重复
             val beans = if (base64Depth == 0) {
-                parseRaw(decoded, fileName, base64Depth = 1, onLegacyJson = onLegacyJson, onClashYaml = onClashYaml)
+                parseRaw(decoded, fileName, base64Depth = 1, onLegacyJson = onLegacyJson,
+                    onHoppingSource = onHoppingSource, onClashYaml = onClashYaml)
             } else {
                 parseProxies(decoded).takeIf { it.isNotEmpty() }
             }

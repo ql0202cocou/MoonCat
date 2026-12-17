@@ -771,6 +771,59 @@ class SubscriptionUpdateTest : UiTestBase() {
     }
 
     @Test
+    fun numberedSocksLabelKeepsResolverWhenAnotherAddressIsAdded() = checkSocksResolver("two", 8443)
+
+    @Test
+    fun numberedSocksLabelDistinguishesAccountsOnTheSamePort() = checkSocksResolver("two", 443)
+
+    @Test
+    fun numberedSocksLabelDistinguishesPortsOnTheSameAccount() = checkSocksResolver("one", 8443)
+
+    private fun checkSocksResolver(user: String, port: Int) = jsonSubscription {
+        forceResolve()
+        val named = "socks5://$user:test@localhost:$port#192.0.2.70:443%20(1)"
+        val literal = "socks5://one:test@192.0.2.70:443"
+        file.writeText(named)
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        assertEquals("127.0.0.1", old.requireBean().serverAddress)
+        old.requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        file.writeText("$named\n$literal")
+        repeat(2) {
+            assertEquals(0, update().deleted)
+            assertEquals(0, GroupUpdater.progress[groupId]!!.max)
+            val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+            assertEquals(old.id, first.id)
+            val out = builtOutbound(first)
+            assertEquals("localhost", out.getString("server"))
+            assertEquals("dns-remote", out.getString("domain_resolver"))
+            assertEquals("192.0.2.70", second.requireBean().serverAddress)
+            assertTrue(second.requireBean().customOutboundJson.isEmpty())
+        }
+    }
+
+    @Test
+    fun numberedSocksResolverIsNotBorrowedByAnotherAccount() = jsonSubscription {
+        forceResolve()
+        val base = "socks5://one:test@127.0.0.1:443"
+        val first = ProfileRepository.createProfile(groupId, parseSOCKS(base))
+        val second = ProfileRepository.createProfile(groupId, parseSOCKS("socks5://two:test@127.0.0.1:443").apply {
+            name = "127.0.0.1:443 (1)"
+            customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        })
+        selectWithTraffic(second)
+        file.writeText("$base\nsocks5://two:test@127.0.0.1:443\nsocks5://third:test@localhost:443#127.0.0.1:443%20(1)")
+        assertEquals(1, update().added)
+        assertEquals(1, GroupUpdater.progress[groupId]!!.max)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(first.id, rows.first().id)
+        assertSelectedRow(second, rows[1], 80)
+        assertTrue(rows.last().requireBean().customOutboundJson.isEmpty())
+        assertEquals("127.0.0.1", rows.last().requireBean().serverAddress)
+    }
+
+    @Test
     fun explicitNumberedTagHonorsResolverAfterItsAddressWasRewritten() = checkNumberedResolver(8443)
 
     @Test
@@ -1039,7 +1092,15 @@ class SubscriptionUpdateTest : UiTestBase() {
     }
 
     @Test
-    fun pinnedHoppingNormalizationKeepsThePreviouslyResolvedSource() = jsonSubscription {
+    fun pinnedHoppingNormalizationKeepsThePreviouslyResolvedSource() = checkHoppingSource(localResolver = false)
+
+    @Test
+    fun pinnedHoppingChecksOldSourceBeforeFirstLookup() = checkHoppingSource(localResolver = true)
+
+    @Test
+    fun nestedPinnedHoppingChecksOldSourceBeforeFirstLookup() = checkHoppingSource(localResolver = true, nested = true)
+
+    private fun checkHoppingSource(localResolver: Boolean, nested: Boolean = false) = jsonSubscription {
         forceResolve()
         val node = pinned().put("server", "localhost").put("server_ports", JSONArray().put("443-445")).apply {
             remove("server_port")
@@ -1052,17 +1113,59 @@ class SubscriptionUpdateTest : UiTestBase() {
         val resolved = JSONObject(node.toString()).put("server", "127.0.0.1").apply {
             getJSONObject("tls").put("server_name", "localhost")
         }
-        val old = ProfileRepository.createProfile(groupId, resolved.singBoxOutbound(original.displayName()))
+        val old = ProfileRepository.createProfile(groupId, resolved.singBoxOutbound(original.displayName()).apply {
+            if (localResolver) customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        })
         SagerDatabase.proxyDao.updateSubscriptionSource(old.id, source)
         selectWithTraffic(old)
-        file.writeText("[$node]")
+        file.writeText(if (nested) """{"outbounds":[$node]}""" else "[$node]")
         assertEquals(0, update().deleted)
+        assertEquals(if (localResolver) 0 else 1, GroupUpdater.progress[groupId]!!.max)
         val row = ProfileRepository.getProfilesByGroup(groupId).single()
         assertSelectedRow(old, row, 0)
+        assertNotNull(row.subscriptionSource)
         val config = JSONObject((row.requireBean() as ConfigBean).config)
         assertEquals("443:445", config.getJSONArray("server_ports").getString(0))
-        assertEquals("localhost", config.getJSONObject("tls").getString("server_name"))
+        assertEquals(JsonOutboundFixtures.pin, config.getJSONObject("tls").getString("certificate_public_key_sha256"))
+        if (localResolver) {
+            assertEquals("localhost", config.getString("server"))
+        } else {
+            assertEquals("localhost", config.getJSONObject("tls").getString("server_name"))
+        }
         assertEquals(0, update().changed)
+        assertEquals(if (localResolver) 0 else 1, GroupUpdater.progress[groupId]!!.max)
+        assertSelectedRow(old, ProfileRepository.getProfilesByGroup(groupId).single(), 0)
+        // 上游也改用规范写法后，继续使用已确认的来源，避免只兼容首次刷新。
+        node.put("server_ports", JSONArray().put("443:445"))
+        file.writeText(if (nested) """{"outbounds":[$node]}""" else "[$node]")
+        assertEquals(0, update().deleted)
+        assertEquals(if (localResolver) 0 else 1, GroupUpdater.progress[groupId]!!.max)
+        assertSelectedRow(old, ProfileRepository.getProfilesByGroup(groupId).single(), 0)
+    }
+
+    @Test
+    fun normalizedHoppingDoesNotCopyResolverBetweenDifferentPins() = jsonSubscription {
+        forceResolve()
+        val node = pinned().put("server", "localhost").put("server_ports", JSONArray().put("443-445")).apply {
+            remove("tag")
+            remove("server_port")
+        }
+        file.writeText("[$node]")
+        update()
+        val old = ProfileRepository.getProfilesByGroup(groupId).single()
+        old.requireBean().customOutboundJson = """{"domain_resolver":"dns-remote"}"""
+        assertTrue(ProfileRepository.updateProfile(old))
+        val other = JSONObject(node.toString()).apply {
+            getJSONObject("tls").put("certificate_public_key_sha256", java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 1 }))
+        }
+        file.writeText("[$other,$node]")
+        assertEquals(1, update().added)
+        assertEquals(1, GroupUpdater.progress[groupId]!!.max)
+        val (added, kept) = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(old.id, kept.id)
+        assertEquals("localhost", builtOutbound(kept).getString("server"))
+        assertEquals("127.0.0.1", builtOutbound(added).getString("server"))
+        assertTrue(added.requireBean().customOutboundJson.isEmpty())
     }
 
     @Test
@@ -1092,6 +1195,23 @@ class SubscriptionUpdateTest : UiTestBase() {
         assertEquals(old.id, DataStore.selectedProxy)
         val row = ProfileRepository.getProfile(old.id)!!
         assertFalse(JSONObject((row.requireBean() as ConfigBean).config).has("server_port"))
+        assertEquals(0, update().changed)
+    }
+
+    @Test
+    fun legacyHy2WithZeroAndHyphenRangeKeepsSelectedRowInMixedSubscription() = jsonSubscription {
+        val node = hopping().put("server_ports", JSONArray().put("443-445"))
+        val old = ProfileRepository.createProfile(groupId, node.parseHysteria2Json())
+        selectWithTraffic(old)
+        file.writeText("[$node,${ss("neighbor")}]")
+        assertEquals(0, update().deleted)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, rows.size)
+        assertSelectedRow(old, rows.first(), 0)
+        val raw = JSONObject((rows.first().requireBean() as ConfigBean).config)
+        assertFalse(raw.has("server_port"))
+        assertEquals("443:445", raw.getJSONArray("server_ports").getString(0))
+        assertEquals(JsonOutboundFixtures.pin, raw.getJSONObject("tls").getString("certificate_public_key_sha256"))
         assertEquals(0, update().changed)
     }
 

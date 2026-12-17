@@ -70,14 +70,14 @@ class StreetFooter @JvmOverloads constructor(
             tightWidth = available
             tightHeight = height
         }
-        // 仍放不下时把卡片和导航压到一行。导航每项 48dp，卡片至少给电源和测速各留一个触摸区。
+        // 纵向实测放不下时，矮窗口始终并排。优先给测速和电源各留 48dp，
+        // 导航先收掉边距，剩余宽度不足四个 48dp 时由四项均分，避免退回遮住列表的纵向布局。
         val maxDock = available - context.streetDp(320)
         val minDock = 4 * context.streetDp(48) + 2 * resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
-        val beside = short && available >= minDock + context.streetDp(120)
-        val slim = beside && (maxDock < minDock || limit - paddingBottom < context.streetDp(72))
+        val slim = short && (maxDock < minDock || limit - paddingBottom < context.streetDp(72))
         val width = when {
-            !beside -> 0
-            slim -> maxOf(side, minDock)
+            !short -> 0
+            slim -> maxOf(side, minOf(minDock, available - 2 * context.streetDp(48)))
             else -> minOf(side, maxDock)
         }
         arrange(available, height, true, width, slim)
@@ -114,6 +114,9 @@ class StreetFooter @JvmOverloads constructor(
             width = context.streetDp(if (slim) 48 else 78)
         }
         findViewById<CircularProgressIndicator>(R.id.fabProgress).indicatorSize = ring
+        val padding = resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
+        val edge = if (slim) ((dockWidth - 4 * context.streetDp(48)) / 2).coerceIn(0, padding) else padding
+        dock.setContentPadding(edge, 0, edge, if (slim) 0 else padding)
         dock.updateLayoutParams {
             width = if (beside) dockWidth else MATCH_PARENT
             height = if (slim || narrow) context.streetDp(48) else resources.getDimensionPixelSize(R.dimen.nav_dock_height)

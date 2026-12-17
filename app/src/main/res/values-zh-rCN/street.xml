@@ -20,6 +20,7 @@
     <string name="street_search">搜索设置</string>
     <string name="street_connected">已连接</string>
     <string name="street_tap">点按测试</string>
+    <string name="street_test_short">测试</string>
     <string name="street_connect_hint">点右侧开关连接</string>
     <string name="street_latency">%1$d 毫秒</string>
     <string name="street_light">浅色</string>

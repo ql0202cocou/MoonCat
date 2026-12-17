@@ -20,6 +20,7 @@
     <string name="street_search">搜尋設定</string>
     <string name="street_connected">已連線</string>
     <string name="street_tap">點按測試</string>
+    <string name="street_test_short">測試</string>
     <string name="street_connect_hint">點按右側按鈕連線</string>
     <string name="street_latency">%1$d 毫秒</string>
     <string name="street_light">淺色</string>
