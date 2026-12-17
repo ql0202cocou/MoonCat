@@ -5,6 +5,7 @@ import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.aidl.TrafficData
+import io.nekohasekai.sagernet.database.preference.KeyValuePair
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.TrafficIncrement
@@ -188,8 +189,11 @@ object ProfileManager {
     }
 
     // 恢复会在两库之间复用节点 id。与暂存、提交和重放共用锁，在写入前复核实例和世代。
+    // selectorChange：控制面板切换了选择器，把用户的选择也改成 id。给了 expectedSelection（回调时读到的选择）时，
+    // 只在选择此后没变时写，不覆盖期间界面上的新选择。
     internal fun recordRunningProfile(
-        id: Long, generation: RunGeneration, selectorChange: Boolean, isCurrent: () -> Boolean,
+        id: Long, generation: RunGeneration, selectorChange: Boolean, expectedSelection: KeyValuePair? = null,
+        isCurrent: () -> Boolean,
     ): Pair<ProxyEntity, Long>? {
         val journal = RestoreJournal.default
         return journal.withLock {
@@ -199,7 +203,10 @@ object ProfileManager {
             if (generation != storedGeneration || !isCurrent()) return@withLock null
             val previous = PublicDatabase.instance.runInTransaction(Callable {
                 val previousId = DataStore.currentProfile
-                if (selectorChange) DataStore.selectedProxy = id
+                if (selectorChange) {
+                    if (expectedSelection == null) DataStore.selectedProxy = id
+                    else DataStore.configurationStore.replaceLongIf(Key.PROFILE_ID, expectedSelection, id)
+                }
                 DataStore.currentProfile = id
                 previousId
             })

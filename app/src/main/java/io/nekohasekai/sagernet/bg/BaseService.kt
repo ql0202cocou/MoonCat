@@ -20,6 +20,7 @@ import io.nekohasekai.sagernet.aidl.ISagerNetService
 import io.nekohasekai.sagernet.aidl.ISagerNetServiceCallback
 import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.preference.KeyValuePair
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.RunGeneration
 import io.nekohasekai.sagernet.database.ProxyEntity
@@ -283,8 +284,12 @@ class BaseService {
                         // 等待读库时可能已经停服或重启，旧配置的标签不可交给新实例。
                         if (data.proxy !== running || data.state != State.Connected) return@runOnDefaultDispatcher
                         // 界面选择走这里，WebUI 选择走 selector_OnProxySelected。核心拒绝时回落重启。
+                        // 目标与核心当前选中的是同一出站（共用出站的别名）时核心不回调，这里补上切换的收尾
                         val tag = running.config.selectorMemberTags.getValue(id)
-                        if (running.box.selectOutbound(tag)) return@runOnDefaultDispatcher
+                        val accepted = running.selectFromApp(tag, id, running.box::selectOutbound) {
+                            finishSelectorSwitch(running, tag, id, null)
+                        }
+                        if (accepted) return@runOnDefaultDispatcher
                         Logs.w("Selector rejected profile $id, restarting")
                     }
                 } catch (e: Throwable) {
@@ -301,6 +306,53 @@ class BaseService {
                         s.canStop || s == State.Stopping -> stopRunner(true)
                         else -> Logs.w("Illegal state $s when invoking use")
                     }
+                }
+            }
+        }
+
+        /**
+         * 选择器切到新成员之后的收尾：运行 ID、流量结算、标题与界面通知。核心回调（NativeInterface）与应用内切到同一
+         * 出站时的 reload 共用。appId 是应用内切换登记的成员，控制面板切换为 null、按 tag 反查；selectedBefore 是
+         * 控制面板切换时读到的用户选择，只在它此后没变时写回（见 ProfileManager.recordRunningProfile）。
+         */
+        fun finishSelectorSwitch(expectedProxy: ProxyInstance, tag: String, appId: Long?, selectedBefore: KeyValuePair?) {
+            // 串行调度器：快速连续切换（A→B→C）要按事件顺序结算与落库，Default 池可能先跑后到的那个协程。
+            // TrafficLooper.selectMain 在本协程里等落库完成才返回，落库的先后由这里的串行保证
+            runOnSerialDispatcher {
+                // appScope 没有异常处理器：登记、落库的异常逃出协程会让 :bg 崩溃重启，这里只放弃这一次切换的收尾
+                try {
+                    // 排队期间可能已停止、重启或恢复；旧回调不能切换新实例或按复用 id 改标题。
+                    val proxy = data.proxy?.takeIf { it === expectedProxy && it.acceptsSelectorCallback() }
+                        ?: return@runOnSerialDispatcher
+                    val id = appId ?: proxy.config.profileIdForTag(tag, DataStore.selectedProxy)
+                        ?: return@runOnSerialDispatcher
+                    // 应用内切换的选择已由界面写好，这里不再写：排队较久的旧回调不能盖掉用户之后的选择
+                    val (ent, previousId) = ProfileManager.recordRunningProfile(
+                        id, proxy.generation, selectorChange = appId == null, expectedSelection = selectedBefore,
+                    ) {
+                        data.proxy === proxy && proxy.acceptsSelectorCallback()
+                    } ?: return@runOnSerialDispatcher
+                    // traffic & title
+                    proxy.apply {
+                        try {
+                            looper?.selectMain(id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // 落库失败时增量已退回记账，下一次周期落库补写；标题与界面照常切到新节点
+                            Logs.w("Selector traffic persistence failed", e)
+                        }
+                        displayProfileName = ServiceNotification.genTitle(ent)
+                        data.notification?.postNotificationTitle(displayProfileName)
+                    }
+                    // post binder
+                    data.binder.broadcast { b ->
+                        b.cbSelectorUpdate(previousId, id)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logs.w("Selector switch handling failed", e)
                 }
             }
         }

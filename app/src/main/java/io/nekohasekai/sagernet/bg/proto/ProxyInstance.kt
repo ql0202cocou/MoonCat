@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.matsuri.nb4a.utils.JavaUtil
 import java.io.Closeable
+import java.util.concurrent.atomic.AtomicReference
 
 // title：ServiceNotification.genTitle(profile) 的结果。它可能查分组名（读库），由调用方在后台算好传进来，
 // 构造本身不查库（BaseService 在 :bg 主线程上构造）
@@ -33,6 +34,37 @@ class ProxyInstance(profile: ProxyEntity, private val service: BaseService.Inter
         private set
 
     internal fun acceptsSelectorCallback(): Boolean = isInitialized() && !isClosed()
+
+    // 应用内发起的选择器切换：selectFromApp 在交给核心前登记，核心接受切换时在同一调用里同步回调，回调按 tag 取走。
+    // 取走的回调知道切换来自应用、切的是哪个成员（共用出站的别名靠这个 id 区分）
+    private class AppSelection(val tag: String, val id: Long) {
+        @Volatile
+        var claimed = false
+    }
+
+    private val appSelection = AtomicReference<AppSelection?>(null)
+    private val appSelectionLock = Any()
+
+    /** 核心回调取走应用内登记的切换，返回登记的成员 id；没有登记或 tag 不同（来自控制面板）时为 null。 */
+    internal fun claimAppSelection(tag: String): Long? =
+        appSelection.get()?.takeIf { it.tag == tag }?.also { it.claimed = true }?.id
+
+    /**
+     * 应用内切到成员 [id]：登记后经 [select]（生产上是 box.selectOutbound）交给核心，返回核心是否接受。核心接受却没有
+     * 回调（目标与当前选中的是同一个出站）时调用 [unchanged]，由调用方补上切换的收尾。几次切换依次进行，登记不会互相覆盖。
+     */
+    internal fun selectFromApp(tag: String, id: Long, select: (String) -> Boolean, unchanged: () -> Unit): Boolean =
+        synchronized(appSelectionLock) {
+            val pending = AppSelection(tag, id)
+            appSelection.set(pending)
+            val accepted = try {
+                select(tag)
+            } finally {
+                appSelection.set(null)
+            }
+            if (accepted && !pending.claimed) unchanged()
+            accepted
+        }
 
     override fun buildConfig() {
         super.buildConfig()

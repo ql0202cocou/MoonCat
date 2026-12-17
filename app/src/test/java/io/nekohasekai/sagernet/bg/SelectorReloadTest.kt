@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.bg
 
+import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.*
 import io.nekohasekai.sagernet.fmt.*
@@ -69,6 +70,60 @@ class SelectorReloadTest : UiTestBase() {
             assertTrue(service.canReloadSelector(member.id))
             service.data.state = BaseService.State.Connecting
             assertFalse(service.canReloadSelector(member.id))
+        }
+    }
+
+    @Test
+    fun appSelectionIsClaimedByTheSynchronousCallbackOnly() = ui.bg {
+        selector { service, member, chained, _ ->
+            val proxy = service.data.proxy!!
+            val tag = proxy.config.selectorMemberTags.getValue(member.id)
+            var unchanged = 0
+            // 核心切换时在 selectOutbound 里同步回调：回调取走登记的成员，不另补收尾
+            var claimed: Long? = null
+            assertTrue(proxy.selectFromApp(tag, member.id, { claimed = proxy.claimAppSelection(it); true }) { unchanged++ })
+            assertEquals(member.id, claimed)
+            assertEquals(0, unchanged)
+            // 同一出站（共用标签的别名）：核心接受但不回调，补上一次收尾
+            assertTrue(proxy.selectFromApp(tag, chained.id, { true }) { unchanged++ })
+            assertEquals(1, unchanged)
+            // 核心拒绝：交给调用方重启，不收尾
+            assertFalse(proxy.selectFromApp(tag, member.id, { false }) { unchanged++ })
+            assertEquals(1, unchanged)
+            // 另一个 tag 的回调与调用之外的回调都来自控制面板
+            assertTrue(proxy.selectFromApp(tag, member.id, { assertNull(proxy.claimAppSelection("other")); true }) {
+                unchanged++
+            })
+            assertEquals(2, unchanged)
+            assertNull(proxy.claimAppSelection(tag))
+        }
+    }
+
+    @Test
+    fun selectorCallbacksNeverOverrideANewerUserSelection() = ui.bg {
+        selector { service, member, chained, _ ->
+            val main = service.data.proxy!!.profile
+            DataStore.selectedProxy = main.id
+            val generation = ProfileManager.selectedProfileForRun()!!.second
+            // 应用内切换：界面已依次选了 member、chained，较早的 member 回调此时才落库
+            DataStore.selectedProxy = chained.id
+            val app = ProfileManager.recordRunningProfile(member.id, generation, selectorChange = false) { true }
+            assertNotNull(app)
+            assertEquals(chained.id, DataStore.selectedProxy)
+            assertEquals(member.id, DataStore.currentProfile)
+            // 控制面板切换：回调时读到的选择之后被界面改过，不写回
+            val before = DataStore.configurationStore.getPair(Key.PROFILE_ID)!!
+            DataStore.selectedProxy = main.id
+            assertNotNull(ProfileManager.recordRunningProfile(
+                member.id, generation, selectorChange = true, expectedSelection = before) { true })
+            assertEquals(main.id, DataStore.selectedProxy)
+            assertEquals(member.id, DataStore.currentProfile)
+            // 期间没有改过：控制面板的选择写回
+            val unchanged = DataStore.configurationStore.getPair(Key.PROFILE_ID)!!
+            assertNotNull(ProfileManager.recordRunningProfile(
+                chained.id, generation, selectorChange = true, expectedSelection = unchanged) { true })
+            assertEquals(chained.id, DataStore.selectedProxy)
+            assertEquals(chained.id, DataStore.currentProfile)
         }
     }
 
