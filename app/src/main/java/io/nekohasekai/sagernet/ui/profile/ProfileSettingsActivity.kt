@@ -326,12 +326,14 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 // proxyEntity 是打开编辑器时读的缓存，编辑期间节点可能已被订阅更新删掉：
                 // 在后台重查一次，免得固定一个指向已删节点的快捷方式
                 lifecycleScope.launch(Dispatchers.Default) {
-                    val ent = activity.awaitProxyEntity()?.let { ProfileRepository.getProfile(it.id) }
+                    // 节点与世代同一事务读取：快捷方式记下世代，恢复备份后同一 id 换成别的节点时点击只提示
+                    val found = activity.awaitProxyEntity()?.let { ProfileRepository.getProfileWithGeneration(it.id) }
                     onMainDispatcher {
-                        if (ent == null) {
+                        if (found == null) {
                             Toast.makeText(activity, R.string.deleted_profile, Toast.LENGTH_LONG).show()
                             return@onMainDispatcher
                         }
+                        val (ent, generation) = found
                         val shortcut = ShortcutInfoCompat.Builder(activity, "shortcut-profile-${ent.id}")
                             .setShortLabel(ent.displayName())
                             .setLongLabel(ent.displayName())
@@ -343,7 +345,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                                 activity, QuickToggleShortcut::class.java
                             ).apply {
                                 action = Intent.ACTION_MAIN
-                                putExtra("profile", ent.id)
+                                putExtra(QuickToggleShortcut.EXTRA_PROFILE, ent.id)
+                                putExtra(QuickToggleShortcut.EXTRA_GENERATION, generation)
                             }).build()
                         ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
                     }

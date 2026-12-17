@@ -144,9 +144,13 @@ abstract class AppSelectActivity : ThemedActivity() {
 
         override fun onClick(v: View?) {
             val app = item ?: return
-            if (isProxiedApp(app)) proxiedUids.delete(app.uid) else proxiedUids[app.uid] = true
-            selectedPackages = apps.filter { isProxiedApp(it) }
-                .joinToString("\n") { it.packageName }
+            val select = !isProxiedApp(app)
+            if (select) proxiedUids[app.uid] = true else proxiedUids.delete(app.uid)
+            // 只改这个 UID 下的包名。选择里还有当前列表看不到的包名（剪贴板导入的、已卸载的），原样保留，
+            // 重新安装后规则照旧适用；按列表整份重建会把它们清掉
+            val sameUid = apps.filter { it.uid == app.uid }.map { it.packageName }.toSet()
+            val kept = selectedPackages.lineSequence().filter { it.isNotBlank() && it !in sameUid }
+            selectedPackages = (if (select) kept + sameUid else kept).distinct().joinToString("\n")
             appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, SWITCH)
         }
     }

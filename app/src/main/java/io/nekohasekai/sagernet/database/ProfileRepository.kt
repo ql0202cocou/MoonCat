@@ -56,6 +56,9 @@ object ProfileRepository {
     // 按 id 读一行，不存在返回 null；异常语义见文件头
     fun getProfile(profileId: Long): ProxyEntity? = ProfileManager.getProfile(profileId)
 
+    // 同一事务读这一行与数据世代（只在从备份恢复节点时变）；不存在返回 null
+    fun getProfileWithGeneration(profileId: Long): Pair<ProxyEntity, Long>? = ProfileManager.getProfileForRun(profileId)
+
     // 订阅在事务里批量改名，没有逐行通知。由 Room 在提交后重读选中行，测速、流量等变化不重复刷新名称。
     internal fun observeProfileName(profileId: Long): Flow<String> {
         if (profileId <= 0L) return flowOf("")
