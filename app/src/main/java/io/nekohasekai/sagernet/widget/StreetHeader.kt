@@ -52,6 +52,21 @@ internal fun Toolbar.streetHeader(art: Int, controls: View) {
         controls.setTabTextColors(ColorUtils.setAlphaComponent(ink, 227), ink)
         controls.setPaddingRelative(ctx.streetDp(7), 0, 0, 0)
         controls.clipToPadding = false
+        // 只改变宽度时不会换行。按旧视口判断选中项原本是否可见，保留用户主动横滑的位置。
+        val bounds = Rect()
+        controls.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val width = right - left
+            val oldWidth = oldRight - oldLeft
+            if (width <= 0 || width >= oldWidth) return@addOnLayoutChangeListener
+            val position = controls.selectedTabPosition
+            val tab = controls.getTabAt(position)?.view ?: return@addOnLayoutChangeListener
+            tab.getDrawingRect(bounds)
+            controls.offsetDescendantRectToMyCoords(tab, bounds)
+            bounds.offset(-controls.scrollX, 0)
+            if (bounds.left < oldWidth && bounds.right > width) {
+                controls.setScrollPosition(position, 0f, false)
+            }
+        }
     }
     val scene = StreetScene(ctx, art)
     val row = object : LinearLayout(ctx) {

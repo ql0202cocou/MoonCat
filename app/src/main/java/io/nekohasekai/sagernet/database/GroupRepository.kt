@@ -5,7 +5,7 @@ package io.nekohasekai.sagernet.database
 // 线程：非 suspend 的读取（getGroup、getAllGroups、currentGroup、currentGroupId、preferredImportGroupId）
 // 与 updateUserOrders 是阻塞调用，只能在后台线程调用（SagerDatabase 不开 allowMainThreadQueries）；
 // suspend 方法不自行换调度器。currentGroup / currentGroupId 在没有选中分组时会
-// 回退到第一个分组、必要时新建 ungrouped 分组，并把结果写回 DataStore.selectedGroup。
+// 回退到第一个可见分组、必要时新建 ungrouped 分组，并把结果写回 DataStore.selectedGroup。
 // userInterface 只是一个引用，不查库。
 //
 // 事务：updateUserOrders 整批一个事务；deleteGroups 把删分组、删分组内节点、修正悬挂的前置 / 落地
@@ -36,10 +36,13 @@ object GroupRepository {
         group.userOrder = order
     }
 
+    // 只在后台线程调用。分组列表、配置页签与选中分组的回退共用这一判定。
+    fun isEmptyUngrouped(group: ProxyGroup): Boolean = GroupManager.isEmptyUngrouped(group)
+
     // 当前选中的分组 id；没有选中时按 currentGroup 回退并写回选择
     fun currentGroupId(): Long = GroupManager.currentGroupId()
 
-    // 当前选中的分组行；选中的已不存在时回退到第一个分组，没有分组就新建 ungrouped 分组
+    // 选中的分组已不存在时回退到第一个可见分组，没有分组就新建 ungrouped 分组。
     fun currentGroup(): ProxyGroup = GroupManager.currentGroup()
 
     // 新建页只预选已有普通分组，真正保存时由 importProfiles 复查或补建。

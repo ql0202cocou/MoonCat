@@ -1,21 +1,28 @@
 package io.nekohasekai.sagernet.uitest
 
+import android.net.Uri
 import android.view.View
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import io.nekohasekai.sagernet.GroupType
+import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.ProfileRepository
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
 import io.nekohasekai.sagernet.ui.ConfigurationFragment
 import io.nekohasekai.sagernet.ui.MainActivity
+import io.nekohasekai.sagernet.ui.SettingsFragment
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * 分组 tab 页（GroupPagerAdapter，按分组 id 差量刷新）：
@@ -324,6 +331,83 @@ class GroupPagerDiffTest : UiTestBase() {
         assertEquals(personal.id, DataStore.selectedGroup)
         assertTrue(ui.offMain { SagerDatabase.proxyDao.getByGroup(personal.id) }.any { it.displayName() == "imported" })
         s.assertConsistent()
+    }
+
+    @Test fun externalImportFromSettingsOpensNewUngroupedTab() =
+        checkExternalImport(existing = null, street = true)
+
+    @Test fun externalImportFromSettingsOpensExistingBasicTab() =
+        checkExternalImport(existing = ProxyGroup(name = "Local"), street = true)
+
+    @Test fun externalImportFromClassicSettingsRevealsHiddenUngroupedTab() =
+        checkExternalImport(existing = ProxyGroup(ungrouped = true), street = false)
+
+    @Test fun externalImportWhileViewingSubscriptionSwitchesToBasicTab() =
+        checkExternalImport(existing = ProxyGroup(name = "Local"), street = true, fromSettings = false)
+
+    private fun checkExternalImport(existing: ProxyGroup?, street: Boolean, fromSettings: Boolean = true) {
+        DataStore.streetUi = street
+        DataStore.rulesFirstCreate = true
+        val subscription = ui.bg {
+            GroupRepository.createGroup(ProxyGroup(name = "Subscription", type = GroupType.SUBSCRIPTION,
+                subscription = SubscriptionBean().apply { initializeDefaultValues() }))
+        }
+        val basic = existing?.let { ui.bg { GroupRepository.createGroup(it) } }
+        DataStore.selectedGroup = subscription.id
+        val main = ui.launch<MainActivity>().get()
+        if (fromSettings) {
+            main.displayFragmentWithId(R.id.nav_settings)
+            UiSettle.settle()
+            assertHosted<SettingsFragment>(main)
+        }
+        assertEquals(subscription.id, DataStore.selectedGroup)
+        runBlocking { main.importProfile(Uri.parse("socks5://192.0.2.1:443#manual")) }
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        UiSettle.settle(600)
+        val target = ui.offMain {
+            val groups = GroupRepository.getAllGroups()
+            assertEquals(2, groups.size)
+            assertEquals(0L, ProfileRepository.countProfilesByGroup(subscription.id))
+            groups.single { it.type == GroupType.BASIC }.also {
+                assertEquals("manual", ProfileRepository.getProfilesByGroup(it.id).single().displayName())
+            }
+        }
+        if (basic != null) assertEquals(basic.id, target.id) else assertTrue(target.ungrouped)
+        val shown = Setup(main.hostedFragment<ConfigurationFragment>(), null)
+        assertEquals(target.id, shown.currentId)
+        assertEquals(target.id, DataStore.selectedGroup)
+        shown.assertConsistent()
+    }
+
+    @Test fun cancellingExternalImportKeepsGroupAndPage() {
+        val main = ui.launchMain().get()
+        val subscription = UiFixtures.groupIds().last()
+        main.displayFragmentWithId(R.id.nav_settings)
+        UiSettle.settle()
+        DataStore.selectedGroup = subscription
+        val before = ui.offMain { GroupRepository.getAllGroups().map { ProfileRepository.countProfilesByGroup(it.id) } }
+        runBlocking { main.importProfile(Uri.parse("socks5://192.0.2.1:443#cancel")) }
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        UiSettle.settle()
+        assertHosted<SettingsFragment>(main)
+        assertEquals(subscription, DataStore.selectedGroup)
+        assertEquals(before, ui.offMain { GroupRepository.getAllGroups().map { ProfileRepository.countProfilesByGroup(it.id) } })
+    }
+
+    @Test fun fallbackPrefersFirstVisibleGroupAndKeepsNonemptyUngrouped() = ui.bg {
+        val ungrouped = GroupRepository.createGroup(ProxyGroup(ungrouped = true))
+        val first = GroupRepository.createGroup(ProxyGroup(name = "First"))
+        val second = GroupRepository.createGroup(ProxyGroup(name = "Second"))
+        DataStore.selectedGroup = -1
+        assertEquals(first.id, GroupRepository.currentGroup().id)
+        assertEquals(first.id, DataStore.selectedGroup)
+        ProfileRepository.createProfile(ungrouped.id, bean("local"))
+        DataStore.selectedGroup = second.id
+        GroupRepository.deleteGroups(listOf(second))
+        assertEquals(ungrouped.id, DataStore.selectedGroup)
+        assertEquals(ungrouped.id, GroupRepository.currentGroupId())
     }
 
     // ---------------------------------------------------------------- 空的 ungrouped 分组：tab 隐藏与显示

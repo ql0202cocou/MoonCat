@@ -870,6 +870,58 @@ class StreetUiTest : UiTestBase() {
         }
     }
 
+    @Test fun narrowingWindowKeepsSelectedTabVisibleWithoutChangingHeight() =
+        checkTabWidthChange(height = 500)
+
+    @Test fun narrowingCompactToolbarKeepsSelectedTabVisible() =
+        checkTabWidthChange(height = 320)
+
+    @Test fun narrowingWindowRespectsTabManuallyScrolledOutOfView() =
+        checkTabWidthChange(height = 500, scrolledAway = true)
+
+    private fun checkTabWidthChange(height: Int, scrolledAway: Boolean = false) {
+        RuntimeEnvironment.setQualifiers("en-rUS-w700dp-h${height}dp-land-notnight-xhdpi")
+        DataStore.streetUi = true
+        UiFixtures.install()
+        ui.bg {
+            for (i in 3..8) GroupRepository.createGroup(ProxyGroup(name = "Group $i"))
+        }
+        val last = UiFixtures.groupIds().last()
+        DataStore.selectedGroup = last
+        val main = ui.launch<MainActivity>().get()
+        val config = main.hostedFragment<ConfigurationFragment>()
+        val tabs = config.tabLayout
+        UiSettle.settle(600)
+        val item = tabs.getTabAt(7)!!.view
+        val visible = Rect()
+        assertTrue(item.getGlobalVisibleRect(visible))
+        val initialWidth = tabs.width
+        var selections = 0
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) { selections++ }
+            override fun onTabReselected(tab: TabLayout.Tab) { selections++ }
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+        })
+        if (scrolledAway) {
+            tabs.scrollTo(0, 0)
+            UiSettle.settle()
+            assertFalse(item.getGlobalVisibleRect(visible))
+        }
+        for (width in listOf(360, 700, 320)) {
+            main.binding.root.updateLayoutParams { this.width = width * 2 }
+            UiSettle.settle(600)
+            assertEquals(height * 2, main.binding.root.height)
+            assertEquals(width < 700, tabs.width < initialWidth)
+            assertEquals(7, tabs.selectedTabPosition)
+            assertEquals(7, config.groupPager.currentItem)
+            assertEquals(last, DataStore.selectedGroup)
+            assertEquals(0, selections)
+            assertEquals(!scrolledAway, item.getGlobalVisibleRect(visible))
+            if (scrolledAway) assertEquals(0, tabs.scrollX)
+            else assertEquals(item.width, visible.width())
+        }
+    }
+
     @Test fun resizingWithoutRecreationReflowsBothBarsInEitherDirection() {
         RuntimeEnvironment.setQualifiers("en-rUS-w640dp-h414dp-land-notnight-xhdpi")
         RuntimeEnvironment.setFontScale(2f)
@@ -989,6 +1041,35 @@ class StreetUiTest : UiTestBase() {
         assertEquals(1, groups.groupAdapter.itemCount)
         assertEquals(groups.groupAdapter.getItemId(0), DataStore.selectedGroup)
         groups.assertGroupMarks()
+    }
+
+    @Test fun deletingSelectedGroupSkipsHiddenEmptyUngroupedRow() {
+        DataStore.streetUi = true
+        DataStore.rulesFirstCreate = true
+        val hidden = ui.bg { GroupRepository.createGroup(ProxyGroup(ungrouped = true)) }
+        val selected = ui.bg { GroupRepository.createGroup(ProxyGroup(name = "One")) }
+        val fallback = ui.bg { GroupRepository.createGroup(ProxyGroup(name = "Two")) }
+        DataStore.selectedGroup = selected.id
+        val main = ui.launch<MainActivity>().get()
+        main.page(R.id.nav_group)
+        val groups = main.hostedFragment<GroupFragment>()
+        assertEquals(listOf(selected.id, fallback.id), groups.groupAdapter.currentList.map { it.id })
+        ui.viaWorker { runBlocking { GroupRepository.deleteGroup(selected.id) } }
+        assertEquals(listOf(fallback.id), groups.groupAdapter.currentList.map { it.id })
+        assertEquals(fallback.id, DataStore.selectedGroup)
+        groups.assertGroupMarks()
+        main.page(R.id.nav_configuration)
+        val config = main.hostedFragment<ConfigurationFragment>()
+        assertEquals(fallback.id, config.adapter.groupList[config.groupPager.currentItem].id)
+        // 空的未分组仍可接收手动导入，删光普通组后也仍能回退到它。
+        assertTrue(ui.offMain { GroupRepository.getGroup(hidden.id) }!!.ungrouped)
+        main.page(R.id.nav_group)
+        ui.viaWorker { runBlocking { GroupRepository.deleteGroup(fallback.id) } }
+        assertEquals(hidden.id, DataStore.selectedGroup)
+        main.hostedFragment<GroupFragment>().apply {
+            assertEquals(listOf(hidden.id), groupAdapter.currentList.map { it.id })
+            assertGroupMarks()
+        }
     }
 
     @Test fun swipingCurrentGroupUpdatesFallbackOnlyAfterUndoWindowCloses() {

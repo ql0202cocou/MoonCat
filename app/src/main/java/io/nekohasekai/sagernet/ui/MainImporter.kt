@@ -5,6 +5,7 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepository
 import io.nekohasekai.sagernet.database.ProfileRepository
 import io.nekohasekai.sagernet.database.ProxyGroup
@@ -154,7 +155,9 @@ class MainImporter(private val activity: MainActivity) {
     }
 
     private suspend fun finishImportProfile(profile: AbstractBean) {
-        ProfileRepository.importProfiles(listOf(profile))
+        // 导入事务可能改用其他普通组或新建未分组。配置页尚未挂载时收不到新增节点的通知。
+        val targetId = ProfileRepository.importProfiles(listOf(profile)).single().groupId
+        if (DataStore.selectedGroup != targetId) DataStore.selectedGroup = targetId
 
         activity.onLiveActivity {
             activity.displayFragmentWithId(R.id.nav_configuration)

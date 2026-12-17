@@ -164,11 +164,7 @@ class ConfigurationViewModel(private val handle: SavedStateHandle) : HostedViewM
                         GroupRepository.currentGroup()
                         newGroupList = ArrayList(GroupRepository.getAllGroups())
                     }
-                    newGroupList.find { it.ungrouped }?.let {
-                        if (ProfileRepository.countProfilesByGroup(it.id) == 0L) {
-                            newGroupList.remove(it)
-                        }
-                    }
+                    newGroupList.removeAll(GroupRepository::isEmptyUngrouped)
 
                     Loaded(newGroupList, preferred ?: GroupRepository.currentGroupId())
                 }
@@ -244,7 +240,7 @@ class ConfigurationViewModel(private val handle: SavedStateHandle) : HostedViewM
     override suspend fun onRemoved(groupId: Long, profileId: Long) {
         if (emptyUngroupedReloadPending.get()) return
         val group = onMainDispatcher { groupList.find { it.id == groupId } } ?: return
-        if (group.ungrouped && ProfileRepository.countProfilesByGroup(groupId) == 0L &&
+        if (GroupRepository.isEmptyUngrouped(group) &&
             emptyUngroupedReloadPending.compareAndSet(false, true)
         ) {
             reload()

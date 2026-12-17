@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.GroupRepository
-import io.nekohasekai.sagernet.database.ProfileRepository
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.group.GroupUpdater
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
@@ -92,10 +91,8 @@ class GroupViewModel(private val handle: SavedStateHandle) : ListViewModel<Group
         viewModelScope.launch {
             val gen = ++reloadGen
             val groups = onIoDispatcher {
-                val groups = GroupRepository.getAllGroups().toMutableList()
-                val ungrouped = groups.find { it.ungrouped }
-                if (ungrouped != null && groups.size > 1 && ProfileRepository.countProfilesByGroup(ungrouped.id) == 0L) groups.removeAll { it.ungrouped }
-                groups
+                val all = GroupRepository.getAllGroups()
+                if (all.size <= 1) all else all.filterNot(GroupRepository::isEmptyUngrouped)
             }
             if (gen != reloadGen) return@launch
             if (dragging) {

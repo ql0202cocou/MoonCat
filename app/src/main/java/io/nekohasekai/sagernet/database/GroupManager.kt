@@ -222,16 +222,23 @@ object GroupManager {
         return currentGroup().id
     }
 
-    // The selected group, or the first existing one, or a fresh ungrouped
-    // group; the fallback is written back as the selection.
+    internal fun isEmptyUngrouped(group: ProxyGroup): Boolean =
+        group.ungrouped && SagerDatabase.proxyDao.countByGroup(group.id) == 0L
+
+    // 按分组列表顺序回退，跳过配置页隐藏的空“未分组”。只剩占位组时仍保留它。
+    private fun fallbackGroup(): ProxyGroup? {
+        val groups = SagerDatabase.groupDao.allGroups()
+        return groups.firstOrNull { !isEmptyUngrouped(it) } ?: groups.firstOrNull()
+    }
+
+    // 保留有效的选择。没有选中或原分组已删除时才回退并写回，空库才创建分组。
     @Synchronized
     fun currentGroup(): ProxyGroup {
         val currentSelected = rawSelectedGroup()
         if (currentSelected > 0L) {
             SagerDatabase.groupDao.getById(currentSelected)?.let { return it }
         }
-        val group = SagerDatabase.groupDao.allGroups().firstOrNull()
-            ?: createInitialGroup()
+        val group = fallbackGroup() ?: createInitialGroup()
         DataStore.selectedGroup = group.id
         return group
     }
@@ -240,7 +247,7 @@ object GroupManager {
     // 与恢复日志/安装标记共用跨进程文件锁。复查与插入也放进同一个事务，避免和手动导入各建一个未分组。
     private fun createInitialGroup(): ProxyGroup = RestoreJournal.default.withLock {
         SagerDatabase.instance.runInTransaction(Callable {
-            SagerDatabase.groupDao.allGroups().firstOrNull() ?: ProxyGroup(ungrouped = true).apply {
+            fallbackGroup() ?: ProxyGroup(ungrouped = true).apply {
                 id = SagerDatabase.groupDao.createGroup(this)
             }
         })
@@ -268,10 +275,9 @@ object GroupManager {
         created?.let { group -> iterator { groupAdd(group) } }
     }
 
-    // Mirrors the fallback in currentGroup(): fall back to the first remaining
-    // group, or -1 so currentGroup() recreates the ungrouped group.
+    // 清理失效选择时不在这里建组，空库仍由 currentGroup 创建初始分组。
     fun resetSelectedGroup() {
-        DataStore.selectedGroup = SagerDatabase.groupDao.allGroups().firstOrNull()?.id ?: -1L
+        DataStore.selectedGroup = fallbackGroup()?.id ?: -1L
     }
 
     // 选中分组指向的行已不存在时按 resetSelectedGroup 回退
