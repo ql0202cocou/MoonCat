@@ -357,7 +357,7 @@ class AssetsActivity : ThemedActivity() {
             "Chocolate4U/Iran-sing-box-rules"
         ),
         RuleAssetsProvider(
-            "L11R/antizapret-sing-box-geo"
+            "savely-krasovsky/antizapret-sing-box"
         ),
     )
 
