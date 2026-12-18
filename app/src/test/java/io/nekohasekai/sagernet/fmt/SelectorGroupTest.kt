@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.RuleEntity
 import io.nekohasekai.sagernet.fmt.EntityFixtures.socks
 import io.nekohasekai.sagernet.fmt.internal.ChainBean
+import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,6 +45,38 @@ class SelectorGroupTest {
             .map { it.asJsonObject }.single { it["type"].asString == "selector" }
         assertEquals(listOf("socks-7", "socks-9", "socks-1"), selector.getAsJsonArray("outbounds").map { it.asString })
         assertEquals("socks-1", selector["default"].asString)
+    }
+
+    private fun named(id: Long, name: String, groupId: Long = 1) =
+        ProxyEntity(id = id, groupId = groupId, userOrder = id).putBean(SOCKSBean().apply {
+            this.name = name
+            serverAddress = "192.0.2.$id"
+            serverPort = 1080
+            initializeDefaultValues()
+        })
+
+    @Test
+    fun `成员重名的后缀不与分组前置的自动标签相撞`() {
+        // 组外的前置节点 id 为 1，全局标签是 g-1；成员里有两个 "g"、一个显式的 "g-1" 和一个 "p-g-1"
+        val front = named(1, "front", groupId = 2)
+        val group = ProxyGroup(id = 1, isSelector = true, frontProxy = front.id)
+        val members = listOf(named(5, "g"), named(6, "g"), named(7, "g-1"), named(8, "p-g-1"))
+        val record = ProfileRecord.of(members[0])
+        val source = MemoryConfigDataSource(listOf(group, ProxyGroup(id = 2)), members + front, emptyList())
+        val result = buildConfig(ConfigInput(ConfigBuildMode.RUN, record, testConfigSettings(),
+            ConfigSnapshot.collect(source, record, ConfigBuildMode.RUN), emptyMap(), FakeConfigPlatform()))
+        val outbounds = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("outbounds").map { it.asJsonObject }
+        val tags = outbounds.map { it["tag"].asString }
+        assertEquals("outbound tags must be unique: $tags", tags.size, tags.toSet().size)
+        val selector = outbounds.single { it["type"].asString == "selector" }
+        val memberTags = selector.getAsJsonArray("outbounds").map { it.asString }
+        assertEquals(listOf("g", "p-g-1", "p-g-1-1", "p-g-1-2"), memberTags)
+        // 前置仍是唯一的 g-1，每个成员都经它拨出，没有成员 detour 到自己
+        val front1 = outbounds.single { it["tag"].asString == "g-1" }
+        assertEquals("socks", front1["type"].asString)
+        for (tag in memberTags) {
+            assertEquals(tag, "g-1", outbounds.single { it["tag"].asString == tag }["detour"].asString)
+        }
     }
 
     @Test

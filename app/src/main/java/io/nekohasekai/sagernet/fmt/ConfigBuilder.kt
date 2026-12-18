@@ -326,9 +326,11 @@ private class ConfigBuild(
         val base = if (name_.matches(GENERATED_TAG_SHAPE)) "p-$name_" else name_
         var name = base
         var count = 0
+        // 每个候选都要复查：重名加的 "-N" 也能拼出自动标签的形状（两个成员都叫 "g" 时第二个是 "g-1"，
+        // 正好是 id 为 1 的分组前置的全局标签）。拼出来就同样加 "p-" 破坏形状，"p-" 开头的不会再落进那个形状
         while (selectorNames.contains(name) || name in reservedSelectorTags) {
             count++
-            name = "$base-$count"
+            name = "$base-$count".let { if (it.matches(GENERATED_TAG_SHAPE)) "p-$it" else it }
         }
         selectorNames.add(name)
         return name
