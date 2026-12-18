@@ -301,6 +301,8 @@
     <string name="route_not_asset">不是资源文件: 预期 .db 为扩展名, 但 %s</string>
     <string name="route_asset_no_update">已为最新</string>
     <string name="route_asset_updated">已更新</string>
+    <string name="route_asset_no_checksum">发布里没有可用的 %1$s SHA-256 校验值，已保留当前文件</string>
+    <string name="route_asset_checksum_mismatch">%1$s 与发布的 SHA-256 校验值不符，已保留当前文件</string>
     <string name="route_asset_status">本地版本: %s</string>
     <string name="route_rules_provider">路由资源更新源</string>
     <string name="route_assets">资源</string>

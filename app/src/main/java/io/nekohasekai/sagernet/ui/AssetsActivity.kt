@@ -1,7 +1,6 @@
 package io.nekohasekai.sagernet.ui
 
 import android.os.Bundle
-import android.os.Process
 import android.text.format.DateFormat
 import android.util.Base64
 import android.view.Menu
@@ -49,14 +48,6 @@ class AssetsActivity : ThemedActivity() {
     // same file libcore locks around its extraction (assets_lock.go)
     private val assetsLock get() = File(app.filesDir, "assets.lock")
 
-    // 导入与在线更新共用的发布步骤：在 libcore 解压同一文件时持有的锁下
-    // 把临时文件 rename 就位并写版本文件
-    private fun publishAsset(tmpFile: File, target: File, version: String) {
-        lockFile(assetsLock) {
-            if (!tmpFile.renameTo(target)) throw IOException("cannot replace ${target.name}")
-            File(target.parentFile, target.nameWithoutExtension + ".version.txt").writeText(version)
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,33 +138,28 @@ class AssetsActivity : ThemedActivity() {
             // 进程级：把选中的规则资源 / 证书拷进 assets 目录，页面退出也要写完；界面收尾走 onLiveActivity
             runOnDefaultDispatcher {
                 // a custom CA always lands in ca.pem, whatever the picked file was called
-                val outFile = File(
-                    assetsDir, if (isCertificate) SagerNet.CA_FILE_NAME else fileName
-                ).apply {
-                    parentFile?.mkdirs()
-                }
-                // copy aside and rename: a failed copy must not leave a truncated
-                // db where the previous, working one was. The pid keeps the name
-                // apart from libcore's own extraction temp file in :bg.
-                val tmpFile = File(outFile.parentFile, "${outFile.name}.tmp.${Process.myPid()}")
+                val outFile = File(assetsDir, if (isCertificate) SagerNet.CA_FILE_NAME else fileName)
+                // 写到旁边再改名（stageAndPublishAsset）：拷贝失败不能在原来能用的 db 处留下截断的文件，
+                // 同名的两次导入也各用各的临时文件。
                 // appScope: an escaping IOException (unreadable document, revoked
                 // permission, full disk) would take the whole app down
                 try {
-                    if (isCertificate) {
-                        // parse, then re-encode as PEM: Go's AppendCertsFromPEM reads PEM
-                        // blocks only, while the picker also yields DER (.cer) files
-                        val certificates = contentResolver.openInputStream(file)?.use {
-                            CertificateFactory.getInstance("X.509").generateCertificates(it)
-                        } ?: error("cannot open $fileName")
-                        if (certificates.isEmpty()) {
-                            error(getString(R.string.route_not_asset, fileName))
+                    stageAndPublishAsset(outFile, assetsLock, "Custom") { tmpFile ->
+                        if (isCertificate) {
+                            // parse, then re-encode as PEM: Go's AppendCertsFromPEM reads PEM
+                            // blocks only, while the picker also yields DER (.cer) files
+                            val certificates = contentResolver.openInputStream(file)?.use {
+                                CertificateFactory.getInstance("X.509").generateCertificates(it)
+                            } ?: error("cannot open $fileName")
+                            if (certificates.isEmpty()) {
+                                error(getString(R.string.route_not_asset, fileName))
+                            }
+                            tmpFile.writeText(certificates.joinToString("") { it.toPem() })
+                        } else {
+                            contentResolver.openInputStream(file)?.use(tmpFile.outputStream())
+                                ?: error("cannot open $fileName")
                         }
-                        tmpFile.writeText(certificates.joinToString("") { it.toPem() })
-                    } else {
-                        contentResolver.openInputStream(file)?.use(tmpFile.outputStream())
-                            ?: error("cannot open $fileName")
                     }
-                    publishAsset(tmpFile, outFile, "Custom")
 
                     // reloadAssets 只能在主线程调用（它读写 reloadJob）；页面已销毁时不必刷新
                     onLiveActivity {
@@ -185,9 +171,6 @@ class AssetsActivity : ThemedActivity() {
                     // tryToShow, not show: this runs on appScope and the
                     // activity may be gone by now (BadTokenException)
                     onMainDispatcher { alert(e.readableMessage).tryToShow() }
-                } finally {
-                    // no-op after a successful rename; drops a half-copied db otherwise
-                    tmpFile.delete()
                 }
             }
 
@@ -385,6 +368,7 @@ class AssetsActivity : ThemedActivity() {
             }.execute()
 
             val browserDownloadUrl: String?
+            val checksumUrl: String?
             val tagName: String
             try {
                 val release = JSONObject(Util.getStringBox(response.contentString))
@@ -401,28 +385,39 @@ class AssetsActivity : ThemedActivity() {
                 val assetToDownload = releaseAssets.find { it.getStr("name") == fileName }
                     ?: error("File $fileName not found in release ${release["url"]}")
                 browserDownloadUrl = assetToDownload.getStr("browser_download_url")
+                // 与构建脚本（buildScript/lib/assets.sh）一样按同一发布里的 <name>.sha256sum 核对。
+                // 没有校验文件就不更新：传输完整但内容不对的文件会覆盖旧库，相同标签之后还会被当成已是最新
+                checksumUrl = releaseAssets.find { it.getStr("name") == "$fileName.sha256sum" }
+                    ?.getStr("browser_download_url")
+                    ?: throw IOException(getString(R.string.route_asset_no_checksum, fileName))
             } finally {
                 response.close()
             }
 
             response = client.newRequest().apply {
+                setURL(checksumUrl)
+            }.execute()
+            val expected = try {
+                parseSha256Sum(Util.getStringBox(response.contentString))
+            } finally {
+                response.close()
+            } ?: throw IOException(getString(R.string.route_asset_no_checksum, fileName))
+
+            response = client.newRequest().apply {
                 setURL(browserDownloadUrl)
             }.execute()
 
-            // 先下载到旁边再改名：下载被截断时不能留下损坏的 db（box 会 mmap 它）。
-            // 发布的资源就是裸 .db，无需解压。临时文件每次下载唯一，两个下载不会写同一个文件；
-            // 带 pid 的前缀也与 :bg 里 libcore 自己的解压临时文件错开
-            file.parentFile?.mkdirs()
-            val cacheFile = File.createTempFile("${file.name}.tmp.${Process.myPid()}.", null, file.parentFile)
-
+            // 先下载到旁边、核对摘要再改名：下载被截断或内容不符时不能留下损坏的 db（box 会 mmap 它），
+            // 旧库和版本号保持不变。发布的资源就是裸 .db，无需解压
             try {
-                response.writeTo(cacheFile.canonicalPath)
-                // 只有发布在锁内：下载期间持锁会卡住等着解压同一文件的 :bg 启动
-                publishAsset(cacheFile, file, tagName)
+                stageAndPublishAsset(file, assetsLock, tagName) { cacheFile ->
+                    response.writeTo(cacheFile.canonicalPath)
+                    if (cacheFile.sha256Hex() != expected) {
+                        throw IOException(getString(R.string.route_asset_checksum_mismatch, fileName))
+                    }
+                }
             } finally {
                 response.close()
-                // 改名成功后是空操作；否则清掉被截断的下载
-                cacheFile.delete()
             }
 
             onMainDispatcher {
