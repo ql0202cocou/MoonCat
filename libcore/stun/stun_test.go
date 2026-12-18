@@ -15,9 +15,15 @@
 package stun
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"net"
+	"net/netip"
+	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -294,5 +300,85 @@ func TestIpEqual(t *testing.T) {
 		if got := ipEqual(c.a, c.b); got != c.want {
 			t.Errorf("ipEqual(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+// stubLookup 替换域名解析：记下调用次数，block 为真时一直等到上下文结束（模拟解析卡住）
+func stubLookup(t *testing.T, block bool, addr string) *atomic.Int32 {
+	t.Helper()
+	var calls atomic.Int32
+	saved := lookupNetIP
+	lookupNetIP = func(ctx context.Context, network, host string) ([]netip.Addr, error) {
+		calls.Add(1)
+		if block {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return []netip.Addr{netip.MustParseAddr("::1"), netip.MustParseAddr(addr)}, nil
+	}
+	t.Cleanup(func() { lookupNetIP = saved })
+	return &calls
+}
+
+// 域名解析卡住：总时限到点就结束，第二阶段不再重查
+func TestResolveBoundedByDeadline(t *testing.T) {
+	calls := stubLookup(t, true, "")
+	client := newTestClient()
+	client.SetServerAddr("stun.invalid:3478")
+	start := time.Now()
+	client.SetDeadline(start.Add(50 * time.Millisecond))
+	if _, _, _, err := client.Discover(); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("Discover error = %v, want deadline exceeded", err)
+	}
+	if _, err := client.BehaviorTest(); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("BehaviorTest error = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("took %v, the 50ms budget was not enforced", elapsed)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("lookup called %d times, want 1", n)
+	}
+}
+
+// 解析一次、两阶段共用；有 IPv4 时取 IPv4（同 ResolveUDPAddr）
+func TestResolveOnceAndPreferIPv4(t *testing.T) {
+	server := newFakeStunServer(t, "127.0.0.1", func(req []byte, raddr *net.UDPAddr) []byte {
+		return stunResponse(req, typeBindingResponse,
+			addressAttr(attributeMappedAddress, net.ParseIP("11.22.33.44"), 5566))
+	})
+	calls := stubLookup(t, false, "127.0.0.1")
+	client := newTestClient()
+	client.SetServerAddr("stun.test:" + strconv.Itoa(server.addr().Port))
+	client.SetDeadline(time.Now().Add(5 * time.Second))
+	// 假服务器不带 CHANGED-ADDRESS，两个阶段的结论都不看，只看解析次数
+	client.Discover()
+	client.BehaviorTest()
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("lookup called %d times, want 1", n)
+	}
+	if got := client.serverUDPAddr.String(); got != server.addr().String() {
+		t.Fatalf("resolved %s, want %s", got, server.addr())
+	}
+	// 换服务器地址后重新解析
+	client.SetServerAddr("stun2.test:" + strconv.Itoa(server.addr().Port))
+	client.Discover()
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("lookup called %d times after changing the server, want 2", n)
+	}
+}
+
+// 纯 IP 入口不走域名解析
+func TestIPLiteralSkipsLookup(t *testing.T) {
+	calls := stubLookup(t, true, "")
+	client := newTestClient()
+	client.SetServerAddr("127.0.0.1:9")
+	client.SetDeadline(time.Now().Add(200 * time.Millisecond))
+	client.Discover()
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("lookup called %d times for an IP literal", n)
+	}
+	if client.serverUDPAddr == nil || client.serverUDPAddr.String() != "127.0.0.1:9" {
+		t.Fatalf("resolved %v", client.serverUDPAddr)
 	}
 }

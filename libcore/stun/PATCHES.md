@@ -45,6 +45,16 @@ Functional patches:
   read is capped at an overall client deadline, so a black-holed server can
   no longer block a test for over a minute. `libcore/stun.go` sets a 25s
   budget for the whole `StunTest` run.
+- **Server resolution inside the budget** — `client.go` `resolveServerAddr`,
+  `checkDeadline`: upstream resolved the server with `net.ResolveUDPAddr`
+  in both `Discover` and `BehaviorTest`, outside the `SetDeadline` budget, so a
+  slow resolver could run past it twice. The address is now resolved once
+  under a context bounded by the deadline (`lookupNetIP`, replaceable in
+  tests), cached until `SetServerAddr` changes it, and picked like
+  `ResolveUDPAddr` (first IPv4, else the first address; ports also accept
+  service names). Each phase returns `os.ErrDeadlineExceeded` without
+  resolving or dialing once the deadline has passed. IP literals skip the
+  lookup.
 - **Read deadline cleanup** — `net.go` `send`: clears the read deadlines it
   set before returning the connection to the caller.
 - **RFC 5389 padding/length fixes** — `attribute.go` `newAttribute` stores the
