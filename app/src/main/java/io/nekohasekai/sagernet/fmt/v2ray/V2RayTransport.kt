@@ -26,6 +26,12 @@ open class UnsupportedTransportException(
 class UnsupportedSecurityException(val security: String?) :
     UnsupportedTransportException(security, "unsupported security ${shownSingBoxValue(security)}")
 
+// VLESS 分享链接的 encryption 不是空串或 none：那是 Xray 的 VLESS Encryption（mlkem768x25519plus.… 一类取值）。
+// 两个核心的生成器都固定按 none 出站，收下只会静默降级成不加密的连接；与 Clash 入口（ClashNodeFailure.VLESS_ENCRYPTION）一样拒绝。
+// 继承关系同 UnsupportedSecurityException：批量导入逐条跳过，取值按 shownSingBoxValue 回显（长取值不显示）
+class UnsupportedVlessEncryptionException(val encryption: String?) :
+    UnsupportedTransportException(encryption, "unsupported VLESS encryption ${shownSingBoxValue(encryption)}")
+
 // 已知的 security 取值：none（明确不加密，空值同义）、tls、reality。
 // 返回规范小写名（"" 表示未指定）；xtls 等未知值抛 UnsupportedSecurityException，
 // 不能按无 TLS 导入让用户以为有加密、实际走明文

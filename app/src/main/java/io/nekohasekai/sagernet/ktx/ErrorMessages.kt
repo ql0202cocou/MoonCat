@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.fmt.ProfileBuildException
 import io.nekohasekai.sagernet.fmt.v2ray.InvalidXhttpExtraException
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedSecurityException
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
+import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedVlessEncryptionException
 import io.nekohasekai.sagernet.fmt.v2ray.XhttpParametersLostException
 import io.nekohasekai.sagernet.fmt.v2ray.XhttpRejection
 import io.nekohasekai.sagernet.fmt.v2ray.canonicalXhttpParams
@@ -27,11 +28,13 @@ val Throwable.userMessage: String
             )
         }
 
-        // 下面三种同属 UnsupportedTransportException，最具体的在前（InvalidXhttpExtraException 已在上面先命中）。
+        // 下面四种同属 UnsupportedTransportException，最具体的在前（InvalidXhttpExtraException 已在上面先命中）。
         // 取值只用已过滤的 shownValue
         is XhttpParametersLostException -> app.getString(R.string.xhttp_parameters_lost)
 
         is UnsupportedSecurityException -> app.getString(R.string.unsupported_security, shownValue)
+
+        is UnsupportedVlessEncryptionException -> app.getString(R.string.unsupported_vless_encryption, shownValue)
 
         is UnsupportedTransportException -> app.getString(R.string.unsupported_transport, shownValue)
 

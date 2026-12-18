@@ -186,6 +186,7 @@
     <string name="xhttp_extra">XHTTP 高级参数（JSON）</string>
     <string name="unsupported_transport">不支持的传输方式：%1$s</string>
     <string name="unsupported_security">不支持的 security 取值：%1$s</string>
+    <string name="unsupported_vless_encryption">不支持的 VLESS 加密方式：%1$s</string>
     <string name="xhttp_parameters_lost">XHTTP 参数已丢失，请重新导入节点或更新订阅</string>
     <string name="xhttp_extra_invalid">XHTTP 设置无效：%1$s</string>
     <string name="xhttp_reject_at">%1$s：%2$s</string>

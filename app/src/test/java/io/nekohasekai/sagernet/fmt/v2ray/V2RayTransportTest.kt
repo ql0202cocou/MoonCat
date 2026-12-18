@@ -240,6 +240,39 @@ class V2RayTransportTest {
         assertEquals("unsupported security (value not shown)", hidden.message)
     }
 
+    @Test
+    fun `VLESS 链接的 encryption 只认省略、空串与 none`() {
+        for (query in listOf("", "encryption=", "encryption=none")) {
+            assertEquals(query, "xtls-rprx-vision", vless("$query&flow=xtls-rprx-vision").encryption)
+        }
+        for (value in listOf("mlkem768x25519plus.native.0rtt.abc", "aes-128-gcm", "None")) {
+            val e = assertThrows(UnsupportedVlessEncryptionException::class.java) {
+                vless("encryption=$value&flow=xtls-rprx-vision")
+            }
+            assertEquals(value, e.encryption)
+        }
+        // VMess 的 encryption 是加密方式，照旧收下
+        val vmess = VMessBean().apply {
+            parseDuckSoft("https://$uuid@example.com:443?encryption=aes-128-gcm".toHttpUrl())
+        }
+        assertEquals("aes-128-gcm", vmess.encryption)
+    }
+
+    @Test
+    fun `批量导入里 VLESS 加密方式不支持的一条不影响其它条`() {
+        val text = listOf(
+            "vless://$uuid@a.example.com:443?encryption=none&flow=xtls-rprx-vision&security=tls#a",
+            "vless://$uuid@b.example.com:443?encryption=mlkem768x25519plus.native.0rtt.abc&security=tls#b",
+            "vless://$uuid@c.example.com:443?security=tls#c",
+        ).joinToString("\n")
+        val result = parse(text)
+        assertEquals(listOf("a.example.com", "c.example.com"), result.map { it.serverAddress })
+        val onlyBad = assertThrows(UnsupportedTransportException::class.java) {
+            parse("vless://$uuid@b.example.com:443?encryption=mlkem768x25519plus.native.0rtt.abc")
+        }
+        assertTrue(onlyBad is UnsupportedVlessEncryptionException)
+    }
+
     private fun vmessJson(tls: String): String {
         return """{"v":"2","ps":"n","add":"example.com","port":"443","id":"$uuid","aid":"0","net":"tcp","tls":"$tls"}"""
     }

@@ -283,6 +283,12 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
             encryption = it
         }
     }
+    // VLESS 的 encryption 只认省略、空串与 none（VLESS 的 bean.encryption 存的是 flow，见下）
+    if (this is VMessBean && isVLESS) {
+        url.queryParameter("encryption")?.let {
+            if (it.isNotEmpty() && it != "none") throw UnsupportedVlessEncryptionException(it)
+        }
+    }
 
     packetEncodingType(url.queryParameter("packetEncoding"))?.let { packetEncoding = it }
 

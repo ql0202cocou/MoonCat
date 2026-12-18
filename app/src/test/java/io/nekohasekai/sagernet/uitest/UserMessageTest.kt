@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.fmt.VALUE_NOT_SHOWN
 import io.nekohasekai.sagernet.fmt.v2ray.InvalidXhttpExtraException
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedSecurityException
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
+import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedVlessEncryptionException
 import io.nekohasekai.sagernet.fmt.v2ray.XhttpParametersLostException
 import io.nekohasekai.sagernet.fmt.v2ray.canonicalXhttpExtra
 import io.nekohasekai.sagernet.fmt.v2ray.requireV2RaySecurity
@@ -63,7 +64,7 @@ class UserMessageTest : UiTestBase() {
 
     // 传输方式 / security 不支持与 xhttp 参数丢失：本地化文案，取值只回显形态合格的（与英文消息同一规则）
     private fun assertImportRejections(
-        transport: String, security: String, lost: String, notJsonObject: String,
+        transport: String, security: String, vlessEncryption: String, lost: String, notJsonObject: String,
     ) {
         val unsupported = assertThrows(UnsupportedTransportException::class.java) { requireV2RayTransport("h9") }
         assertEquals(transport.format("\"h9\""), unsupported.userMessage)
@@ -74,6 +75,11 @@ class UserMessageTest : UiTestBase() {
         assertEquals(security.format("\"xtls\""), badSecurity.userMessage)
 
         assertEquals(lost, XhttpParametersLostException().userMessage)
+
+        // VLESS 加密方式同属 UnsupportedTransportException，走自己的文案；长取值（带公钥的那种）不回显
+        assertEquals(vlessEncryption.format("\"zq50\""), UnsupportedVlessEncryptionException("zq50").userMessage)
+        val longEncryption = UnsupportedVlessEncryptionException("mlkem768x25519plus.native.0rtt." + "k".repeat(64))
+        assertEquals(vlessEncryption.format(VALUE_NOT_SHOWN), longEncryption.userMessage)
 
         // 形态不合格的取值不回显，也不透露长度
         for (e in listOf(
@@ -105,6 +111,7 @@ class UserMessageTest : UiTestBase() {
     fun importRejectionsAreLocalizedInEnglish() = assertImportRejections(
         transport = "Unsupported transport: %1\$s",
         security = "Unsupported security: %1\$s",
+        vlessEncryption = "Unsupported VLESS encryption: %1\$s",
         lost = "XHTTP parameters were lost; re-import the node or update the subscription",
         notJsonObject = "not a valid JSON object",
     )
@@ -114,6 +121,7 @@ class UserMessageTest : UiTestBase() {
     fun importRejectionsAreLocalizedInSimplifiedChinese() = assertImportRejections(
         transport = "不支持的传输方式：%1\$s",
         security = "不支持的 security 取值：%1\$s",
+        vlessEncryption = "不支持的 VLESS 加密方式：%1\$s",
         lost = "XHTTP 参数已丢失，请重新导入节点或更新订阅",
         notJsonObject = "不是有效的 JSON 对象",
     )
