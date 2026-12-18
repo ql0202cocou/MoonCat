@@ -209,4 +209,32 @@ class ClashImportSummaryTest {
         assertEquals(0, e.summary.total)
         assertTrue(e.summary.isEmpty)
     }
+
+    private val node = "{name: n, type: socks5, server: 192.0.2.1, port: 1080}"
+
+    private fun parse(text: String): Pair<List<String>?, Boolean> {
+        var clash = false
+        val beans = runBlocking { RawUpdater.parseRaw(text, onClashYaml = { clash = true }) }
+        return beans?.map { it.serverAddress } to clash
+    }
+
+    @Test
+    fun `顶层键带引号或冒号前有空格时照样按 Clash 导入`() {
+        for (key in listOf("proxies:", "'proxies':", "\"proxies\":", "proxies :", "'proxies' :")) {
+            assertEquals(key, listOf("192.0.2.1") to true, parse("$key\n  - $node\n"))
+        }
+        // 流式写法同样认得（整段 Base64 编码的情况要用真实的 android.util.Base64，见 RawUpdaterJsonTest）
+        assertEquals(listOf("192.0.2.1") to true, parse("{'proxies': [$node]}"))
+    }
+
+    @Test
+    fun `正文恰好含 proxies 一词的其他格式不受影响`() {
+        // 分享链接的备注：YAML 载入出来不是映射，接着按链接解析
+        assertEquals(listOf("192.0.2.2") to false, parse("socks5://192.0.2.2:1080#proxies"))
+        // 多行链接里有一行备注带这个词，同样按链接解析
+        assertEquals(
+            listOf("192.0.2.3", "192.0.2.4") to false,
+            parse("socks5://192.0.2.3:1080#proxies:\nsocks5://192.0.2.4:1080#b"),
+        )
+    }
 }

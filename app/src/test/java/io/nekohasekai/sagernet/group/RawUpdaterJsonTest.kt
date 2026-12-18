@@ -300,6 +300,17 @@ class RawUpdaterJsonTest {
         }
     }
 
+    // 整段 Base64 编码的 Clash 订阅，解码后顶层键带引号：解码文本重跑一次 parseRaw 时同样按 Clash 认出
+    @Test
+    fun base64ClashWithQuotedProxiesKey() {
+        val yaml = "'proxies':\n  - {name: n, type: socks5, server: 192.0.2.1, port: 1080}\n"
+        val encoded = java.util.Base64.getEncoder().encodeToString(yaml.toByteArray())
+        var clash = false
+        val beans = kotlinx.coroutines.runBlocking { RawUpdater.parseRaw(encoded, onClashYaml = { clash = true }) }
+        assertEquals(listOf("192.0.2.1"), beans?.map { it.serverAddress })
+        assertTrue(clash)
+    }
+
     @Test
     fun hysteria2PreservesPinsAndCertificateLists() {
         val pin = java.util.Base64.getEncoder().encodeToString(ByteArray(32))

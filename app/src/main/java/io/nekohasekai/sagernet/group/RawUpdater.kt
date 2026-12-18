@@ -456,10 +456,11 @@ object RawUpdater : GroupUpdater() {
 
         require(text.length <= MAX_IMPORT_BYTES) { "Import exceeds size limit" }
 
-        // 原文含 "proxies:" 只说明可能是 Clash：YAML 载入成功且有顶层 proxies 列表才按 Clash 处理。
-        // 载入失败或没有 proxies 列表（WireGuard 配置的注释、链接备注、JSON 正文里恰好有这段字）时接着试其他格式
+        // 原文含 "proxies" 只说明可能是 Clash：YAML 载入成功且有顶层 proxies 列表才按 Clash 处理。
+        // 不能要求紧跟冒号："'proxies':"、"proxies :" 和流式写法都是合法的 YAML 顶层键。
+        // 载入失败或没有 proxies 列表（WireGuard 配置的注释、链接备注、JSON 正文里恰好有这个词）时接着试其他格式
         var yamlWithoutProxies = false
-        if (text.contains("proxies:")) {
+        if (text.contains("proxies")) {
             // clash & meta
             try {
                 val yaml = loadClashYaml(text)
