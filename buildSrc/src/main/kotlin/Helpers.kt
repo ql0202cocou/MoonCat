@@ -183,7 +183,7 @@ fun Project.setupApp() {
     extensions.getByName<ApplicationAndroidComponentsExtension>("androidComponents").onVariants { variant ->
         val rename = tasks.register<RenameApksTask>("rename${variant.name.replaceFirstChar { it.uppercase() }}Apks") {
             projectName.set(project.name)
-            newBaseName.set("NekoBox-$verName")
+            newBaseName.set("MoonCat-$verName")
         }
         val request = variant.artifacts.use(rename)
             .wiredWithDirectories(RenameApksTask::inputDir, RenameApksTask::outputDir)
@@ -210,7 +210,7 @@ abstract class RenameApksTask : DefaultTask() {
 
     @TaskAction
     fun run() {
-        // app-oss-arm64-v8a-release.apk -> NekoBox-<ver>-arm64-v8a.apk
+        // app-oss-arm64-v8a-release.apk -> MoonCat-<ver>-arm64-v8a.apk
         transformationRequest.get().submit(this) { artifact ->
             val input = File(artifact.outputFile)
             val name = input.name.replace(projectName.get(), newBaseName.get())
