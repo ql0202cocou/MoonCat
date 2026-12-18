@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 private const val REPO_URL = "https://github.com/ql0202cocou/MoonCat"
 
-// 应用图标来自 OpenMoji（CC BY-SA 4.0），关于页按许可署名
+// 应用、磁贴与通知图标取自 Flaticon 上 juicy_fish 的黑猫图标，按 Flaticon 许可须署名，关于页链到作者的图标页
 private const val APP_ICON_URL = "https://www.flaticon.com/free-icons/black-cat"
 
 class AboutFragment : ToolbarFragment(R.layout.layout_about) {
