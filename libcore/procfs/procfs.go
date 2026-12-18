@@ -8,6 +8,8 @@
 //  4. 源 / 目的地址在包内先 Unmap() 归一化（上游由调用方做）：IPv4 socket 的连接记录在
 //     /proc/net/tcp，双栈 socket 的 IPv4 连接以 ::ffff: 形式记录在 tcp6，先查前者再退到后者。
 //  5. 表所在目录可替换，只供测试使用。
+//  6. IPv4 表只有较低等级的匹配（UDP 只对上本地地址或通配绑定）时不立即采用，再查 IPv6 表、按匹配程度取更好的，
+//     同级时取 IPv4 表的：Android 10 以下 IPv4 表里同端口的通配绑定会抢在 IPv6 表里映射地址的精确绑定之前。
 package procfs
 
 import (
@@ -121,25 +123,40 @@ func resolveSocket(dir string, network string, source netip.AddrPort, destinatio
 	}
 	path := dir + network
 	if source.Addr().Is4() {
-		uid := searchSocketTable(path, network, source, destination)
-		if uid != -1 {
+		uid, rank := searchSocketTable(path, network, source, destination)
+		if rank == rankExact {
 			return uid
 		}
-		// Android 的 java.net socket 都是双栈 AF_INET6，它们的 IPv4 连接只以 ::ffff: 形式出现在 IPv6 表里
+		// Android 的 java.net socket 都是双栈 AF_INET6，它们的 IPv4 连接只以 ::ffff: 形式出现在 IPv6 表里。
+		// IPv4 表的较低等级匹配要与 IPv6 表比过才算数（见文件头分叉记录 6），同级取 IPv4 表的
 		source = netip.AddrPortFrom(netip.AddrFrom16(source.Addr().As16()), source.Port())
 		if destination.Addr().Is4() {
 			destination = netip.AddrPortFrom(netip.AddrFrom16(destination.Addr().As16()), destination.Port())
 		}
+		uid6, rank6 := searchSocketTable(path+"6", network, source, destination)
+		if rank6 > rank {
+			return uid6
+		}
+		return uid
 	}
-	return searchSocketTable(path+"6", network, source, destination)
+	uid, _ := searchSocketTable(path+"6", network, source, destination)
+	return uid
 }
 
-// searchSocketTable 按匹配程度取最佳行：本地与远端地址都对上（3）立即返回；UDP 另认只对上本地地址（2）
-// 和绑定在通配地址的同端口 socket（1）。uid 与 inode 都为 0 的行（TIME_WAIT 等已脱离进程的连接）跳过。
-func searchSocketTable(path string, network string, source netip.AddrPort, destination netip.AddrPort) int32 {
+// 匹配程度，见 searchSocketTable；0 表示没有匹配
+const (
+	rankWildcard = 1
+	rankLocal    = 2
+	rankExact    = 3
+)
+
+// searchSocketTable 按匹配程度取最佳行：本地与远端地址都对上（rankExact）立即返回；UDP 另认只对上本地地址
+// （rankLocal）和绑定在通配地址的同端口 socket（rankWildcard）。uid 与 inode 都为 0 的行（TIME_WAIT 等已脱离进程的连接）跳过。
+// 返回 uid 与匹配程度，没找到时是 -1 与 0
+func searchSocketTable(path string, network string, source netip.AddrPort, destination netip.AddrPort) (int32, int) {
 	file, err := os.Open(path)
 	if err != nil {
-		return -1
+		return -1, 0
 	}
 	defer file.Close()
 	local := formatSocketAddress(source)
@@ -167,7 +184,7 @@ func searchSocketTable(path string, network string, source netip.AddrPort, desti
 	for {
 		row, _, err := reader.ReadLine()
 		if err != nil {
-			return bestUID
+			return bestUID, bestRank
 		}
 		fields := strings.Fields(string(row))
 		if len(fields) < minFields || fields[netIndexOfInode] == "0" && fields[netIndexOfUid] == "0" {
@@ -177,13 +194,13 @@ func searchSocketTable(path string, network string, source netip.AddrPort, desti
 		var rank int
 		switch {
 		case strings.EqualFold(localAddress, local) && (remote == "" || strings.EqualFold(fields[netIndexOfRemote], remote)):
-			rank = 3
+			rank = rankExact
 		case network != N.NetworkUDP:
 			continue
 		case strings.EqualFold(localAddress, local):
-			rank = 2
+			rank = rankLocal
 		case slices.ContainsFunc(unspecifiedAddresses, func(address string) bool { return strings.EqualFold(localAddress, address) }):
-			rank = 1
+			rank = rankWildcard
 		default:
 			continue
 		}
@@ -195,8 +212,8 @@ func searchSocketTable(path string, network string, source netip.AddrPort, desti
 		if err != nil {
 			continue
 		}
-		if rank == 3 {
-			return int32(uid)
+		if rank == rankExact {
+			return int32(uid), rank
 		}
 		bestRank = rank
 		bestUID = int32(uid)

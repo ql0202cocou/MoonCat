@@ -153,6 +153,37 @@ func TestUDPWildcardBoundSocket(t *testing.T) {
 	}
 }
 
+// Android 10 以下：IPv4 表里同端口的通配绑定不能抢在 IPv6 表里映射地址的精确绑定之前；
+// 同级时取 IPv4 表的，IPv6 表没有更好的匹配时 IPv4 的通配仍是兜底
+func TestUDPMatchComparedAcrossTables(t *testing.T) {
+	useKernelLayout(t)
+	dir := writeTables(t, map[string][]row{
+		"udp":  {{ap("0.0.0.0:6000"), ap("0.0.0.0:0"), "10001", "1"}},
+		"udp6": {{mapped("10.0.0.2:6000"), ap("[::]:0"), "10002", "2"}},
+	})
+	if uid := resolveSocket(dir, N.NetworkUDP, ap("10.0.0.2:6000"), ap("8.8.8.8:53")); uid != 10002 {
+		t.Fatalf("精确绑定应胜过另一张表的通配，uid = %d", uid)
+	}
+	same := writeTables(t, map[string][]row{
+		"udp":  {{ap("0.0.0.0:6000"), ap("0.0.0.0:0"), "10001", "1"}},
+		"udp6": {{ap("[::]:6000"), ap("[::]:0"), "10002", "2"}},
+	})
+	if uid := resolveSocket(same, N.NetworkUDP, ap("10.0.0.2:6000"), ap("8.8.8.8:53")); uid != 10001 {
+		t.Fatalf("同为通配时取 IPv4 表，uid = %d", uid)
+	}
+	fallback := writeTables(t, map[string][]row{
+		"udp":  {{ap("0.0.0.0:6000"), ap("0.0.0.0:0"), "10001", "1"}},
+		"udp6": {{mapped("10.0.0.3:6000"), ap("[::]:0"), "10002", "2"}},
+	})
+	if uid := resolveSocket(fallback, N.NetworkUDP, ap("10.0.0.2:6000"), ap("8.8.8.8:53")); uid != 10001 {
+		t.Fatalf("IPv6 表没有匹配时用 IPv4 表的通配，uid = %d", uid)
+	}
+	none := writeTables(t, map[string][]row{"udp": {}, "udp6": {}})
+	if uid := resolveSocket(none, N.NetworkUDP, ap("10.0.0.2:6000"), ap("8.8.8.8:53")); uid != -1 {
+		t.Fatalf("两张表都没有时 uid = %d", uid)
+	}
+}
+
 func TestMissingHeaderColumnsReturnNotFound(t *testing.T) {
 	saved := netIndexOfInode
 	netIndexOfInode = -1
