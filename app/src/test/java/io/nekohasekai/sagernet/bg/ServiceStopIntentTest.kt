@@ -9,6 +9,7 @@ import io.nekohasekai.sagernet.uitest.UiSettle
 import io.nekohasekai.sagernet.uitest.UiTestBase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -39,9 +40,11 @@ class ServiceStopIntentTest : UiTestBase() {
             service.data.state = BaseService.State.Connected
             // 连接时按「自动连接」启用了开机接收器
             BootReceiver.enabled = true
-            // 停止先等连接任务结束：用一个不响应取消的任务把停止的收尾挡在等待点上
+            // 停止先等连接任务结束：用一个不响应取消的任务把停止的收尾挡在等待点上。
+            // UNDISPATCHED：当场跑到等待点。交给线程池再启动的话，还没开始执行就被停止取消，
+            // 任务体整段不跑，等待点也就挡不住收尾
             val gate = CompletableDeferred<Unit>()
-            service.data.connectingJob = CoroutineScope(Dispatchers.IO).launch {
+            service.data.connectingJob = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
                 withContext(NonCancellable) { gate.await() }
             }
             // 重载触发的重启：进入 Stopping，停完要重放启动
