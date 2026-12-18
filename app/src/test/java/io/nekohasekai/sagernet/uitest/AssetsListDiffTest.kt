@@ -101,4 +101,67 @@ class AssetsListDiffTest : UiTestBase() {
             extra.delete()
         }
     }
+
+    // 等后台的删除收尾（deleting 移出、失败时的重读）；只轮询结果，不靠固定时长
+    private fun settleUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (true) {
+            UiSettle.settle()
+            if (condition()) return
+            check(System.nanoTime() < deadline) { "condition not reached" }
+            Thread.sleep(1)
+        }
+    }
+
+    // 滑动删除后、撤销窗口还开着时重读：先列目录、再提交删除，刚删的行不能被插回
+    @Test
+    fun reloadDuringUndoWindowKeepsDeletedRowOut() {
+        val dir = app.assetsDir.apply { mkdirs() }
+        val extra = File(dir, "zz-swiped.db").apply { writeText("x") }
+        try {
+            val host = ui.launch<AssetsActivity>()
+            UiSettle.settle()
+            val activity = host.get()
+            val adapter = activity.adapter
+            val index = adapter.assets.indexOfFirst { it.name == extra.name }
+            assertTrue(index >= 0)
+            // 与 ItemTouchHelper 的滑动删除同样两步
+            adapter.remove(index)
+            activity.undoManager.remove(index to extra)
+
+            adapter.reloadAssets()
+            settleUntil { !extra.exists() }
+            assertTrue(adapter.assets.none { it.name == extra.name })
+
+            // 删完之后再重读，结果不变
+            adapter.reloadAssets()
+            UiSettle.settle()
+            assertTrue(adapter.assets.none { it.name == extra.name })
+        } finally {
+            extra.delete()
+        }
+    }
+
+    // 删除失败（目录不可写）：文件还在，收尾时重读一次，这一行重新显示
+    @Test
+    fun failedDeletionShowsRowAgain() {
+        val dir = app.assetsDir.apply { mkdirs() }
+        val extra = File(dir, "zz-locked.db").apply { writeText("x") }
+        try {
+            val host = ui.launch<AssetsActivity>()
+            UiSettle.settle()
+            val activity = host.get()
+            val adapter = activity.adapter
+            val index = adapter.assets.indexOfFirst { it.name == extra.name }
+            assertTrue(dir.setWritable(false))
+            adapter.remove(index)
+            activity.undoManager.remove(index to extra)
+            adapter.reloadAssets()
+            settleUntil { adapter.assets.any { it.name == extra.name } }
+            assertTrue(extra.exists())
+        } finally {
+            dir.setWritable(true)
+            extra.delete()
+        }
+    }
 }

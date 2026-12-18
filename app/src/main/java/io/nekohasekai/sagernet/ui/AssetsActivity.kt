@@ -199,6 +199,10 @@ class AssetsActivity : ThemedActivity() {
         // 重复触发时取消上一次，旧结果不会盖掉新结果；调用方都在主线程
         private var reloadJob: Job? = null
 
+        // 已提交删除、后台还没删完的文件（commit 加入，删完移出）。重读时先列目录、后提交撤销窗口，
+        // 列出来的结果可能还含着它们：回填前排除，否则刚删的行又被插回、磁盘上的文件随后却没了
+        private val deleting: MutableSet<File> = Collections.synchronizedSet(mutableSetOf())
+
         fun reloadAssets() {
             reloadJob?.cancel()
             reloadJob = lifecycleScope.launch {
@@ -211,18 +215,20 @@ class AssetsActivity : ThemedActivity() {
                     val list = listOf(File(assetsDir, "geoip.db"), File(assetsDir, "geosite.db")) + files
                     list to list.associate { it.absolutePath to localVersion(it) }
                 }
-                // 待删的文件在撤销窗口内还在盘上，重新列目录会把它读回来：先提交掉，否则撤销会按旧位置再插一份
+                // 待删的文件在撤销窗口内还在盘上，重新列目录会把它读回来：先提交掉（提交即进 deleting），
+                // 否则撤销会按旧位置再插一份；提交了还没删完的从结果里排除
                 undoManager.mutate {
+                    val visible = list.filter { it !in deleting }
                     val oldAssets = assets.toList()
                     val oldVersions = versions
                     assets.clear()
-                    assets.addAll(list)
+                    assets.addAll(visible)
                     versions = newVersions
                     if (oldAssets.isEmpty()) {
                         // 首次载入没有旧行可比，整表绑定即可（保持无入场动画）
                         notifyDataSetChanged()
                     } else {
-                        diffAssets(oldAssets, oldVersions, list, newVersions).dispatchUpdatesTo(this@AssetAdapter)
+                        diffAssets(oldAssets, oldVersions, visible, newVersions).dispatchUpdatesTo(this@AssetAdapter)
                     }
                 }
             }
@@ -267,12 +273,19 @@ class AssetsActivity : ThemedActivity() {
 
         override fun commit(actions: List<Pair<Int, File>>) {
             val files = actions.map { it.second }
+            deleting.addAll(files)
             // 进程级：撤销窗口到期后删文件，页面已关闭也要删完；界面收尾走 onLiveActivity
             runOnDefaultDispatcher {
-                files.forEach { it.deleteRecursively() }
+                val failed = files.filterNot { it.deleteRecursively() }
+                deleting.removeAll(files.toSet())
                 // the root store keeps a removed ca.pem until the next process start
-                if (files.any { it.name == SagerNet.CA_FILE_NAME }) {
+                if (files.any { it.name == SagerNet.CA_FILE_NAME && it !in failed }) {
                     onLiveActivity { needRestart() }
+                }
+                // 没删掉的文件还在盘上：重读一次，让它重新显示
+                if (failed.isNotEmpty()) {
+                    Logs.w("cannot delete ${failed.size} asset file(s)")
+                    onLiveActivity { adapter.reloadAssets() }
                 }
             }
         }
