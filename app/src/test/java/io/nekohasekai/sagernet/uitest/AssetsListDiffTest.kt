@@ -142,6 +142,38 @@ class AssetsListDiffTest : UiTestBase() {
         }
     }
 
+    // 重读已列完目录（文件还在）、结果还没回填时，撤销窗口到期且后台已把文件删完：
+    // 回填的是删之前的目录，刚删的行同样不能被插回。各步靠线程状态固定先后，不靠时长
+    @Test
+    fun staleListingAppliedAfterDeletionKeepsRowOut() {
+        val dir = app.assetsDir.apply { mkdirs() }
+        val extra = File(dir, "zz-stale.db").apply { writeText("x") }
+        try {
+            val host = ui.launch<AssetsActivity>()
+            UiSettle.settle()
+            val activity = host.get()
+            val adapter = activity.adapter
+            val index = adapter.assets.indexOfFirst { it.name == extra.name }
+            assertTrue(index >= 0)
+            adapter.remove(index)
+            activity.undoManager.remove(index to extra)
+
+            // 后台列完目录，回填排在主 looper 上还没跑
+            adapter.reloadAssets()
+            UiSettle.awaitWorkers()
+            // 撤销窗口到期：提交删除，后台删完
+            activity.undoManager.flush()
+            UiSettle.awaitWorkers()
+            assertTrue(!extra.exists())
+
+            // 这时才回填
+            UiSettle.settle()
+            assertTrue(adapter.assets.none { it.name == extra.name })
+        } finally {
+            extra.delete()
+        }
+    }
+
     // 删除失败（目录不可写）：文件还在，收尾时重读一次，这一行重新显示
     @Test
     fun failedDeletionShowsRowAgain() {

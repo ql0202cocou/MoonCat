@@ -200,8 +200,9 @@ class AssetsActivity : ThemedActivity() {
         private var reloadJob: Job? = null
 
         // 已提交删除、后台还没删完的文件（commit 加入，删完移出）。重读时先列目录、后提交撤销窗口，
-        // 列出来的结果可能还含着它们：回填前排除，否则刚删的行又被插回、磁盘上的文件随后却没了
-        private val deleting: MutableSet<File> = Collections.synchronizedSet(mutableSetOf())
+        // 列出来的结果可能还含着它们：回填前排除，否则刚删的行又被插回、磁盘上的文件随后却没了。
+        // 只在主线程读写：移出若留在删文件的后台线程上，会插进「提交」与「回填前排除」之间，排除就落空
+        private val deleting = mutableSetOf<File>()
 
         fun reloadAssets() {
             reloadJob?.cancel()
@@ -274,18 +275,18 @@ class AssetsActivity : ThemedActivity() {
         override fun commit(actions: List<Pair<Int, File>>) {
             val files = actions.map { it.second }
             deleting.addAll(files)
-            // 进程级：撤销窗口到期后删文件，页面已关闭也要删完；界面收尾走 onLiveActivity
+            // 进程级：撤销窗口到期后删文件，页面已关闭也要删完；收尾回主线程，页面已销毁时只清名单
             runOnDefaultDispatcher {
                 val failed = files.filterNot { it.deleteRecursively() }
-                deleting.removeAll(files.toSet())
-                // the root store keeps a removed ca.pem until the next process start
-                if (files.any { it.name == SagerNet.CA_FILE_NAME && it !in failed }) {
-                    onLiveActivity { needRestart() }
-                }
-                // 没删掉的文件还在盘上：重读一次，让它重新显示
-                if (failed.isNotEmpty()) {
-                    Logs.w("cannot delete ${failed.size} asset file(s)")
-                    onLiveActivity { adapter.reloadAssets() }
+                if (failed.isNotEmpty()) Logs.w("cannot delete ${failed.size} asset file(s)")
+                onMainDispatcher {
+                    deleting.removeAll(files.toSet())
+                    if (isFinishing || isDestroyed) return@onMainDispatcher
+                    // the root store keeps a removed ca.pem until the next process start
+                    if (files.any { it.name == SagerNet.CA_FILE_NAME && it !in failed }) needRestart()
+                    // 没删掉的文件还在盘上：重读一次，让它重新显示。删除期间开始的重读可能列的是
+                    // 删之前的目录，名单一清就拦不住它的旧结果：同样重列一次
+                    if (failed.isNotEmpty() || reloadJob?.isActive == true) reloadAssets()
                 }
             }
         }
