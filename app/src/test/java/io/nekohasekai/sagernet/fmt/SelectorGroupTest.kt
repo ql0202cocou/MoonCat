@@ -161,6 +161,35 @@ class SelectorGroupTest {
         })
 
     @Test
+    fun `成员名避开前置节点两种多路复用状态生成的标签`() {
+        // SOCKS 出口让前置开启多路复用，VMess 出口自己用了多路复用，前置就不开。后建的前置标签带后缀。
+        for (muxFirst in listOf(false, true)) {
+            val front = vmessMux(1, 1).apply { groupId = 2 }
+            val group = ProxyGroup(id = 1, isSelector = true, frontProxy = front.id)
+            val variant = if (muxFirst) "g-1-mux" else "g-1-plain"
+            val socks = named(2, variant)
+            val vmess = vmessMux(3, userOrder = if (muxFirst) 1 else 3)
+            val similar = named(4, "$variant-extra")
+            val source = MemoryConfigDataSource(listOf(group, ProxyGroup(id = 2)),
+                listOf(front, socks, vmess, similar), emptyList())
+            val main = ProfileRecord.of(socks)
+            val result = buildConfig(ConfigInput(ConfigBuildMode.RUN, main, testConfigSettings(),
+                ConfigSnapshot.collect(source, main, ConfigBuildMode.RUN), emptyMap(), FakeConfigPlatform()))
+            val outbounds = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("outbounds")
+            val byTag = outbounds.map { it.asJsonObject }.associateBy { it["tag"].asString }
+            assertEquals("标签重复：$variant", outbounds.size(), byTag.size)
+            assertEquals("p-$variant", result.selectorMemberTags[socks.id])
+            assertEquals("$variant-extra", result.selectorMemberTags[similar.id])
+
+            fun detour(member: ProxyEntity) = byTag.getValue(result.selectorMemberTags.getValue(member.id))["detour"].asString
+            assertEquals(if (muxFirst) variant else "g-1", detour(socks))
+            assertEquals(if (muxFirst) "g-1" else variant, detour(vmess))
+            assertEquals("h2mux", byTag.getValue(detour(socks))["multiplex"].asJsonObject["protocol"].asString)
+            assertNull(byTag.getValue(detour(vmess))["multiplex"])
+        }
+    }
+
+    @Test
     fun `链与单独使用的入口按各自的多路复用建出站，与成员顺序无关`() {
         // A（1）是链 C（3）的入口、B（2）是出口，三者都在同一选择器组里；两种顺序先建链或先建 A
         for (chainFirst in listOf(true, false)) {

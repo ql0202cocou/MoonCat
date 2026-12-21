@@ -158,9 +158,7 @@ class RouteSettingsActivity(
         beginEditorSession(savedInstanceState)
         super.onCreate(savedInstanceState)
         if (finishIfEditorSessionLost()) return
-        setupCloseToolbar(findViewById(R.id.toolbar), R.string.cag_route)
-
-        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
+        setupEditorToolbar(R.string.cag_route)
 
         // The edit state lives in the in-memory profileCacheStore and dies with
         // the process. On a process-death restore savedInstanceState != null but

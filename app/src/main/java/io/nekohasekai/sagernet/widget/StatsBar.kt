@@ -63,7 +63,12 @@ class StatsBar @JvmOverloads constructor(
     // 每次测速单独记录归属，后台在调用服务前写入，主线程刷新节点时读取。
     private var testProfile: AtomicReference<RunningProfile?>? = null
     private var displayedProfile: RunningProfile? = null
-    private enum class StreetLines { NORMAL, SEPARATE_PROFILE, SINGLE, STACKED }
+    private enum class StreetLines {
+        NORMAL, SEPARATE_PROFILE, SINGLE, STACKED;
+
+        val separateProfile get() = this == SEPARATE_PROFILE || this == STACKED
+        val compactStatus get() = this == SINGLE || this == STACKED
+    }
     private var lines = StreetLines.NORMAL
     private val inlineProfileParams by lazy { profile.layoutParams as LinearLayout.LayoutParams }
     private val labelSizes by lazy { listOf(profile, action, statusText).associateWith { it.textSize } }
@@ -134,9 +139,7 @@ class StatsBar @JvmOverloads constructor(
                 text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * scale)
             }
         }
-        val separate = stacked || next == StreetLines.SEPARATE_PROFILE
-        val wasSeparate = lines == StreetLines.STACKED || lines == StreetLines.SEPARATE_PROFILE
-        if (separate && !wasSeparate) {
+        if (next.separateProfile && !lines.separateProfile) {
             val profileRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             val params = LinearLayout.LayoutParams(inlineProfileParams)
             params.marginStart = 0
@@ -146,7 +149,7 @@ class StatsBar @JvmOverloads constructor(
             profileRow.addView(profile, params)
             profileRow.addView(cat)
             column.addView(profileRow, 1)
-        } else if (!separate && wasSeparate) {
+        } else if (!next.separateProfile && lines.separateProfile) {
             val profileRow = profile.parent as LinearLayout
             profileRow.removeAllViews()
             column.removeView(profileRow)
@@ -159,8 +162,8 @@ class StatsBar @JvmOverloads constructor(
         } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         action.layoutParams = textParams(next != StreetLines.NORMAL)
         action.gravity = if (stacked) Gravity.START else Gravity.END
-        statusText.layoutParams = textParams(next == StreetLines.SINGLE || stacked)
-        speeds.isVisible = next != StreetLines.SINGLE && !stacked
+        statusText.layoutParams = textParams(next.compactStatus)
+        speeds.isVisible = !next.compactStatus
         if (!passed && testJob?.isActive != true) showTestHint()
         refreshCat()
         updateStreetStatus()
@@ -168,7 +171,7 @@ class StatsBar @JvmOverloads constructor(
 
     private fun updateStreetStatus() {
         // 极矮分屏保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
-        statusText.isVisible = !connected || lines != StreetLines.SINGLE && lines != StreetLines.STACKED
+        statusText.isVisible = !connected || !lines.compactStatus
         dot.contentDescription = if (statusText.isVisible) null else statusText.text
     }
 
@@ -380,18 +383,19 @@ class StatsBar @JvmOverloads constructor(
         showTestHint()
     }
 
+    private fun disconnectedStatus(state: BaseService.State) = when (state) {
+        BaseService.State.Connecting -> R.string.connecting
+        BaseService.State.Stopping -> R.string.stopping
+        else -> R.string.not_connected
+    }
+
     private fun renderPinned(state: BaseService.State, profileName: String?) {
         connected = state.connected
         displayedProfile = null
         resetTest()
         isClickable = connected
         isFocusable = connected
-        val label = when (state) {
-            BaseService.State.Connected -> R.string.street_connected
-            BaseService.State.Connecting -> R.string.connecting
-            BaseService.State.Stopping -> R.string.stopping
-            else -> R.string.not_connected
-        }
+        val label = if (connected) R.string.street_connected else disconnectedStatus(state)
         setStatus(context.getText(label))
         action.isVisible = connected
         rxText.isVisible = connected
@@ -418,7 +422,8 @@ class StatsBar @JvmOverloads constructor(
             delay(100L)
             activity.lifecycle.withStarted { what() }
         }
-        if ((state == BaseService.State.Connected).also { allowShow = it }) {
+        allowShow = state.connected
+        if (allowShow) {
             postWhenStarted {
                 if (allowShow) performShow(animate)
                 setStatus(app.getText(R.string.vpn_connected))
@@ -428,15 +433,7 @@ class StatsBar @JvmOverloads constructor(
                 performHide(animate)
             }
             updateSpeed(0, 0)
-            setStatus(
-                context.getText(
-                    when (state) {
-                        BaseService.State.Connecting -> R.string.connecting
-                        BaseService.State.Stopping -> R.string.stopping
-                        else -> R.string.not_connected
-                    }
-                )
-            )
+            setStatus(context.getText(disconnectedStatus(state)))
         }
     }
 
@@ -510,14 +507,9 @@ class StatsBar @JvmOverloads constructor(
                 Logs.w(e.toString())
                 isEnabled = true
                 // 失败要落回失败文案：重置成「测试中」会让状态栏永久停在错误状态
-                if (pinned) showTestHint()
-                else setStatus(app.getString(R.string.connection_test_error, e.readableMessage))
-
-                activity.snackbar(
-                    app.getString(
-                        R.string.connection_test_error, e.readableMessage
-                    )
-                ).show()
+                val message = app.getString(R.string.connection_test_error, e.readableMessage)
+                if (pinned) showTestHint() else setStatus(message)
+                activity.snackbar(message).show()
             }
         }
     }

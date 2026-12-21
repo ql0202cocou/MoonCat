@@ -115,6 +115,11 @@ abstract class EditorActivity : ThemedActivity, OnPreferenceDataStoreChangeListe
         return true
     }
 
+    protected fun setupEditorToolbar(@StringRes titleRes: Int) {
+        setupCloseToolbar(findViewById(R.id.toolbar), titleRes)
+        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
+    }
+
     /** Re-claim after a process-death re-init rewrote the cache. */
     protected fun renewEditorSessionToken() = renewEditorSession(editor.session)
 

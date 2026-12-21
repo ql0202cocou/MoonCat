@@ -23,6 +23,7 @@ import io.nekohasekai.sagernet.widget.UndoSnackbarManager
 import io.nekohasekai.sagernet.widget.insertClamped
 import io.nekohasekai.sagernet.widget.liftOnScrollOf
 import io.nekohasekai.sagernet.widget.padForSystemBars
+import libcore.HTTPResponse
 import libcore.Libcore
 import moe.matsuri.nb4a.utils.Util
 import org.json.JSONObject
@@ -34,20 +35,16 @@ import java.io.File
 import java.io.IOException
 import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
-import java.util.*
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.Date
 
 class AssetsActivity : ThemedActivity() {
 
-    // 适配器与撤销管理器在 onCreate 里按固定顺序建（见下，先适配器、后撤销管理器、再首次列目录），
-    // onResume 还靠 isInitialized 判断：保留 lateinit
     lateinit var adapter: AssetAdapter
     val layout by lazy(LazyThreadSafetyMode.NONE) { LayoutAssetsBinding.inflate(layoutInflater) }
     lateinit var undoManager: UndoSnackbarManager<File>
 
-    // same file libcore locks around its extraction (assets_lock.go)
+    // 与 libcore 解压资源共用同一把锁（assets_lock.go）
     private val assetsLock get() = File(app.filesDir, "assets.lock")
-
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,7 +76,7 @@ class AssetsActivity : ThemedActivity() {
                 recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
             ): Int {
                 val index = viewHolder.bindingAdapterPosition
-                if (index < 2) return 0
+                if (index < BUILTIN_ASSETS.size) return 0
                 return super.getSwipeDirs(recyclerView, viewHolder)
             }
 
@@ -104,10 +101,21 @@ class AssetsActivity : ThemedActivity() {
         return Snackbar.make(layout.coordinator, text, Snackbar.LENGTH_LONG)
     }
 
-    val assetNames = arrayOf("geoip.db", "geosite.db")
-
     companion object {
         private val CA_EXTENSIONS = listOf(".pem", ".crt", ".cer")
+        private const val GEOIP_DB = "geoip.db"
+        private const val GEOSITE_DB = "geosite.db"
+        private val BUILTIN_ASSETS = listOf(GEOIP_DB, GEOSITE_DB)
+
+        private fun provider(geoip: String, geosite: String = geoip) =
+            mapOf(GEOIP_DB to geoip, GEOSITE_DB to geosite)
+
+        private val RULE_PROVIDERS = listOf(
+            provider("SagerNet/sing-geoip", "SagerNet/sing-geosite"),
+            provider("soffchen/sing-geoip", "soffchen/sing-geosite"),
+            provider("Chocolate4U/Iran-sing-box-rules"),
+            provider("savely-krasovsky/antizapret-sing-box"),
+        )
     }
 
     // both processes read ca.pem in SagerNet.onCreate only
@@ -204,6 +212,18 @@ class AssetsActivity : ThemedActivity() {
         // 只在主线程读写：移出若留在删文件的后台线程上，会插进「提交」与「回填前排除」之间，排除就落空
         private val deleting = mutableSetOf<File>()
 
+        // 只在主线程读写。即使版本没变，进度也要刷新到当前绑定的行，原来的视图可能已被回收。
+        private val updating = mutableSetOf<File>()
+
+        internal fun setUpdating(file: File, active: Boolean): Boolean {
+            val changed = if (active) updating.add(file) else updating.remove(file)
+            if (!changed) return false
+            layout.refreshLayout.isEnabled = updating.isEmpty()
+            val index = assets.indexOf(file)
+            if (index >= 0) notifyItemChanged(index, Unit)
+            return true
+        }
+
         fun reloadAssets() {
             reloadJob?.cancel()
             reloadJob = lifecycleScope.launch {
@@ -211,9 +231,9 @@ class AssetsActivity : ThemedActivity() {
                     val assetsDir = app.assetsDir
                     val files = assetsDir.listFiles()?.filter {
                         it.isFile && (it.name.endsWith(".db") || it.name == SagerNet.CA_FILE_NAME) &&
-                                it.name !in assetNames
+                                it.name !in BUILTIN_ASSETS
                     }.orEmpty()
-                    val list = listOf(File(assetsDir, "geoip.db"), File(assetsDir, "geosite.db")) + files
+                    val list = BUILTIN_ASSETS.map { File(assetsDir, it) } + files
                     list to list.associate { it.absolutePath to localVersion(it) }
                 }
                 // 待删的文件在撤销窗口内还在盘上，重新列目录会把它读回来：先提交掉（提交即进 deleting），
@@ -254,7 +274,8 @@ class AssetsActivity : ThemedActivity() {
         }
 
         override fun onBindViewHolder(holder: AssetHolder, position: Int) {
-            holder.bind(assets[position])
+            val file = assets[position]
+            holder.bind(file, file in updating)
         }
 
         override fun getItemCount(): Int {
@@ -293,81 +314,40 @@ class AssetsActivity : ThemedActivity() {
 
     }
 
-    val updating = AtomicInteger()
-    private val updatingAssets = Collections.synchronizedSet(mutableSetOf<String>())
-
     inner class AssetHolder(val binding: LayoutAssetItemBinding) :
         RecyclerView.ViewHolder(binding.root) {
         lateinit var file: File
 
-        fun bind(file: File) {
+        fun bind(file: File, isUpdating: Boolean) {
             this.file = file
-
             binding.assetName.text = file.name
             val localVersion = adapter.versions[file.absolutePath] ?: "<unknown>"
-
             binding.assetStatus.text = getString(R.string.route_asset_status, localVersion)
-
-            val isUpdating = file.absolutePath in updatingAssets
             binding.subscriptionUpdateProgress.isInvisible = !isUpdating
-            binding.rulesUpdate.isInvisible = file.name !in assetNames || isUpdating
-            binding.rulesUpdate.setOnClickListener {
-                val targetFile = file
-                if (!updatingAssets.add(targetFile.absolutePath)) return@setOnClickListener
-                updating.incrementAndGet()
-                layout.refreshLayout.isEnabled = false
-                binding.subscriptionUpdateProgress.isInvisible = false
-                binding.rulesUpdate.isInvisible = true
-                lifecycleScope.launch(Dispatchers.Default) {
-                    runCatching {
-                        updateAsset(targetFile, localVersion)
-                    }.onFailure {
-                        onLiveActivity { alert(it.readableMessage).tryToShow() }
-                    }
-
-                    onMainDispatcher {
-                        updatingAssets.remove(targetFile.absolutePath)
-                        adapter.reloadAssets()
-                        // This holder may now represent another file.
-                        if (this@AssetHolder.file == targetFile) {
-                            binding.rulesUpdate.isInvisible = targetFile.name !in assetNames
-                            binding.subscriptionUpdateProgress.isInvisible = true
-                        }
-                        if (updating.decrementAndGet() == 0) {
-                            layout.refreshLayout.isEnabled = true
-                        }
-                    }
-                }
-            }
-
+            binding.rulesUpdate.isInvisible = file.name !in BUILTIN_ASSETS || isUpdating
+            binding.rulesUpdate.setOnClickListener { startUpdate(file, localVersion) }
         }
-
     }
 
-    private val rulesProviders = listOf(
-        RuleAssetsProvider(
-            "SagerNet/sing-geoip",
-            "SagerNet/sing-geosite",
-        ),
-        RuleAssetsProvider(
-            "soffchen/sing-geoip",
-            "soffchen/sing-geosite",
-        ),
-        RuleAssetsProvider(
-            "Chocolate4U/Iran-sing-box-rules"
-        ),
-        RuleAssetsProvider(
-            "savely-krasovsky/antizapret-sing-box"
-        ),
-    )
+    private fun startUpdate(file: File, localVersion: String) {
+        if (!adapter.setUpdating(file, true)) return
+        lifecycleScope.launch(Dispatchers.Default) {
+            runCatching { updateAsset(file, localVersion) }.onFailure {
+                onLiveActivity { alert(it.readableMessage).tryToShow() }
+            }
+            onMainDispatcher {
+                adapter.setUpdating(file, false)
+                adapter.reloadAssets()
+            }
+        }
+    }
 
-    suspend fun updateAsset(file: File, localVersion: String) {
+    private suspend fun updateAsset(file: File, localVersion: String) {
         val fileName = file.name
 
-        // a settings backup from another build can carry an out-of-range index
-        val ruleProvider = rulesProviders.getOrNull(DataStore.rulesProvider)
-            ?: rulesProviders.first()
-        val repo = ruleProvider.repoByFileName[fileName]
+        // 其它版本的设置备份可能带来越界的源编号。
+        val provider = RULE_PROVIDERS.getOrNull(DataStore.rulesProvider) ?: RULE_PROVIDERS.first()
+        val repo = provider[fileName]
             ?: error("No rules repository for $fileName")
 
         val client = Libcore.newHttpClient().apply {
@@ -376,62 +356,44 @@ class AssetsActivity : ThemedActivity() {
             useLocalProxy()
         }
 
-        try {
-            var response = client.newRequest().apply {
-                setURL("https://api.github.com/repos/$repo/releases/latest")
-            }.execute()
-
-            val browserDownloadUrl: String?
-            val checksumUrl: String?
-            val tagName: String
-            try {
-                val release = JSONObject(Util.getStringBox(response.contentString))
-                tagName = release.optString("tag_name")
-
-                if (tagName == localVersion) {
-                    onMainDispatcher {
-                        snackbar(R.string.route_asset_no_update).show()
-                    }
-                    return
-                }
-
-                val releaseAssets = release.getJSONArray("assets").filterIsInstance<JSONObject>()
-                val assetToDownload = releaseAssets.find { it.getStr("name") == fileName }
-                    ?: error("File $fileName not found in release ${release["url"]}")
-                browserDownloadUrl = assetToDownload.getStr("browser_download_url")
-                // 与构建脚本（buildScript/lib/assets.sh）一样按同一发布里的 <name>.sha256sum 核对。
-                // 没有校验文件就不更新：传输完整但内容不对的文件会覆盖旧库，相同标签之后还会被当成已是最新
-                checksumUrl = releaseAssets.find { it.getStr("name") == "$fileName.sha256sum" }
-                    ?.getStr("browser_download_url")
-                    ?: throw IOException(getString(R.string.route_asset_no_checksum, fileName))
+        fun <T> request(url: String?, read: (HTTPResponse) -> T): T {
+            val response = client.newRequest().apply { setURL(url) }.execute()
+            return try {
+                read(response)
             } finally {
                 response.close()
             }
+        }
 
-            response = client.newRequest().apply {
-                setURL(checksumUrl)
-            }.execute()
-            val expected = try {
-                parseSha256Sum(Util.getStringBox(response.contentString))
-            } finally {
-                response.close()
-            } ?: throw IOException(getString(R.string.route_asset_no_checksum, fileName))
+        fun getText(url: String) = request(url) { Util.getStringBox(it.contentString) }
 
-            response = client.newRequest().apply {
-                setURL(browserDownloadUrl)
-            }.execute()
+        try {
+            val release = JSONObject(getText("https://api.github.com/repos/$repo/releases/latest"))
+            val tagName = release.optString("tag_name")
+            if (tagName == localVersion) {
+                onMainDispatcher { snackbar(R.string.route_asset_no_update).show() }
+                return
+            }
+
+            val releaseAssets = release.getJSONArray("assets").filterIsInstance<JSONObject>()
+            val assetToDownload = releaseAssets.find { it.getStr("name") == fileName }
+                ?: error("File $fileName not found in release ${release["url"]}")
+            val browserDownloadUrl = assetToDownload.getStr("browser_download_url")
+            // 与构建脚本一样，只接受同一发布的 <name>.sha256sum，缺失或格式错误都不更新。
+            val expected = releaseAssets.find { it.getStr("name") == "$fileName.sha256sum" }
+                ?.getStr("browser_download_url")
+                ?.let { parseSha256Sum(getText(it)) }
+                ?: throw IOException(getString(R.string.route_asset_no_checksum, fileName))
 
             // 先下载到旁边、核对摘要再改名：下载被截断或内容不符时不能留下损坏的 db（box 会 mmap 它），
             // 旧库和版本号保持不变。发布的资源就是裸 .db，无需解压
-            try {
+            request(browserDownloadUrl) { response ->
                 stageAndPublishAsset(file, assetsLock, tagName) { cacheFile ->
                     response.writeTo(cacheFile.canonicalPath)
                     if (cacheFile.sha256Hex() != expected) {
                         throw IOException(getString(R.string.route_asset_checksum_mismatch, fileName))
                     }
                 }
-            } finally {
-                response.close()
             }
 
             onMainDispatcher {
@@ -458,25 +420,11 @@ class AssetsActivity : ThemedActivity() {
         "-----BEGIN CERTIFICATE-----\n" +
                 Base64.encodeToString(encoded, Base64.NO_WRAP).chunked(64).joinToString("\n") +
                 "\n-----END CERTIFICATE-----\n"
-
-    private data class RuleAssetsProvider(
-        val repoByFileName: Map<String, String>
-    ) {
-        constructor(
-            geoipRepo: String,
-            geositeRepo: String = geoipRepo,
-        ) : this(
-            mapOf(
-                "geoip.db" to geoipRepo,
-                "geosite.db" to geositeRepo,
-            )
-        )
-    }
 }
 
 /**
  * 资源列表重读前后的差量：以路径为身份，本地版本变了才算内容变化（版本文字是行里唯一随重读变化的内容）。
- * 其余行不重绑，更新中的进度状态由持有者自己维护
+ * 其余行不重绑，更新进度另由适配器按文件通知。
  */
 internal fun diffAssets(
     old: List<File>, oldVersions: Map<String, String>,

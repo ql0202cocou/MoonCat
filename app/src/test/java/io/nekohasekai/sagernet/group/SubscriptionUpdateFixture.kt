@@ -106,7 +106,7 @@ internal class UpdateReport : GroupManager.Interface {
     var added = -1
     var updated = -1
     var deleted = -1
-    var duplicates = -1
+    lateinit var duplicates: List<String>
     override suspend fun confirm(message: String) = error("unexpected confirmation")
     override suspend fun onUpdateFailure(group: ProxyGroup, message: String) = error("unexpected failure")
     override suspend fun onUpdateSuperseded(group: ProxyGroup) = error("unexpected supersession")
@@ -117,6 +117,6 @@ internal class UpdateReport : GroupManager.Interface {
         this.added = added.size
         this.updated = updated.size
         this.deleted = deleted.size
-        duplicates = duplicate.size
+        duplicates = duplicate
     }
 }

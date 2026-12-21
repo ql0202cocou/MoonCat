@@ -37,34 +37,24 @@ object UiSettle {
      * 只等后台工作线程挂起，不空转主 looper：用例要固定「后台已做完、主线程的回填还排着没跑」这一刻时用。
      * 判定与超时同 [settle]。
      */
-    fun awaitWorkers() {
-        val deadline = System.nanoTime() + TIMEOUT_NANOS
-        var stable = 0
-        while (stable < STABLE_ROUNDS) {
-            val busy = busyThreads()
-            if (busy.isEmpty()) stable++ else stable = 0
-            if (System.nanoTime() > deadline) {
-                throw AssertionError("awaitWorkers() 超时 10 s，未挂起的工作线程：\n" + dump(busy))
-            }
-            LockSupport.parkNanos(POLL_NANOS)
-        }
-    }
+    fun awaitWorkers() = settleOnce(idleMain = false)
 
     /** 按 16ms 一帧推进主 looper 的虚拟时钟，配合 [UiTestRule.enableAnimationFrames] 检查动画中间帧 */
     fun advanceFrames(count: Int) {
         repeat(count) { shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS) }
     }
 
-    private fun settleOnce() {
-        val looper = shadowOf(Looper.getMainLooper())
+    private fun settleOnce(idleMain: Boolean = true) {
+        val looper = if (idleMain) shadowOf(Looper.getMainLooper()) else null
         val deadline = System.nanoTime() + TIMEOUT_NANOS
         var stable = 0
         while (stable < STABLE_ROUNDS) {
-            looper.idle()
+            looper?.idle()
             val busy = busyThreads()
-            if (busy.isEmpty() && looper.isIdle) stable++ else stable = 0
+            if (busy.isEmpty() && (looper == null || looper.isIdle)) stable++ else stable = 0
             if (System.nanoTime() > deadline) {
-                throw AssertionError("settle() 超时 10 s，未挂起的工作线程：\n" + dump(busy))
+                val caller = if (idleMain) "settle" else "awaitWorkers"
+                throw AssertionError("$caller() 超时 10 s，未挂起的工作线程：\n" + dump(busy))
             }
             LockSupport.parkNanos(POLL_NANOS)
         }

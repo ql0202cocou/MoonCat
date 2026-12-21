@@ -38,9 +38,8 @@ const val LOCALHOST = "127.0.0.1"
 // 不会交给别处，所以两边必须读同一个常量。
 const val CLASH_API_LISTEN = "$LOCALHOST:9090"
 
-// buildConfig 自己生成的标签的形状（g-<entryId>、c-<chainId>-…）；
-// 用户起的配置名若匹配这个形状，就会和生成的标签撞名。
-private val GENERATED_TAG_SHAPE = Regex("g-\\d+|c-\\d+.*")
+// 全局入口 g-<id>（同一节点两种多路复用状态并存时还有 -mux 或 -plain）与链内 c-<id>-… 标签由构建保留。
+private val GENERATED_TAG_SHAPE = Regex("g-\\d+(?:-mux|-plain)?|c-\\d+.*")
 
 // sing-box 1.14 去掉了旧的 DNS 服务器地址格式：按 sing-box 1.13 内部升级的同样方式换成带类型的服务器。
 // parseNumeric 解析数字地址字面量（不是数字地址时返回 null），由构建的平台适配对象提供
@@ -792,50 +791,33 @@ private class ConfigBuild(
     private fun MyOptions.linkHop(chain: ChainState, index: Int, hop: HopPlan): String? {
         val proxyEntity = hop.entity
         val profileList = chain.profileList
-        val chainTag = chain.chainTag
-        // tagOut：某个配置对应的 v2ray 出站标签
-        // profile2（入口）（全局）  标签 g-(id)
-        // profile1                  标签 (chainTag)-(id)
-        // profile0（出口）          标签 (chainTag)-(id) / 单节点："proxy"
-        var tagOut = "$chainTag-${proxyEntity.id}"
-
-        // 同一节点在链中出现两次时，保留基础名的两跳会生成同名 outbound，
-        // sing-box 直接拒绝整个配置；给第二次起的出现追加序号。首尾跳随后
-        // 会被改名（proxy / selector 显示名 / g-(id)），不受此影响
-        if (profileList.subList(0, index).any { it.id == proxyEntity.id }) {
-            tagOut += "-$index"
-        }
-
-        // needGlobal：是否只能有一个（全局出站）？
-        var needGlobal = false
-
-        // 第一个配置（链的入口）设为全局
+        val needGlobal = index == profileList.lastIndex
         val globalKey = hop.globalKey()
-        if (index == profileList.lastIndex) {
-            needGlobal = true
-            tagOut = "g-" + proxyEntity.id
-            // 同一节点的另一种多路复用设置已占用这个名字
-            if (globalOutbounds.containsValue(tagOut)) tagOut += if (globalKey.mux) "-mux" else "-plain"
-            bypassDNSBeans += proxyEntity.requireBean()
-        }
+        if (needGlobal) bypassDNSBeans += proxyEntity.requireBean()
 
-        // 最后一个配置（链的出口）设为 "proxy"
-        if (chain.chainId == 0L && index == 0) {
-            tagOut = TAG_PROXY
-        }
-
-        // selector 的可读名称：用正在构建的那个配置，
-        // 而不是 profileList[0]（设了落地代理时它是分组的落地代理）
-        if (buildSelector && index == 0) {
-            tagOut = selectorName(chain.entity.requireBean().displayName())
-        }
-
-        // 更早构建过的入口跳保留它已有的全局标签（主配置是 "proxy"，
-        // selector 成员是显示名）：必须在下面的链规则之前先解析出来，
-        // 否则上一跳会 detour 到一个永远不会输出的 g-<id>，
-        // sing-box 因 "dependency[g-N] not found" 拒绝启动
+        // 先为选择器成员占用显示名（有落地时仍取成员名），即使随后复用已建出站，也保留重名编号。
+        val selectorTag = if (buildSelector && index == 0) {
+            selectorName(chain.entity.requireBean().displayName())
+        } else null
+        // 复用时必须按已有标签接线，否则上一跳可能指向并未生成的 g-<id>。
         val existing = if (needGlobal) globalOutbounds[globalKey] else null
-        if (existing != null) tagOut = existing
+        val tagOut = existing ?: selectorTag ?: when {
+            index == 0 && chain.chainId == 0L -> TAG_PROXY
+            needGlobal -> {
+                val base = "g-${proxyEntity.id}"
+                // 只有同一节点另一种多路复用状态占用了基础名，才需要后缀。
+                when {
+                    !globalOutbounds.containsValue(base) -> base
+                    globalKey.mux -> "$base-mux"
+                    else -> "$base-plain"
+                }
+            }
+            else -> {
+                val base = "${chain.chainTag}-${proxyEntity.id}"
+                // 链内重复经过同一节点时，从第二次起追加序号。
+                if (profileList.subList(0, index).any { it.id == proxyEntity.id }) "$base-$index" else base
+            }
+        }
 
         // 链规则
         if (index > 0) {

@@ -1510,9 +1510,10 @@ class SubscriptionUpdateTest : UiTestBase() {
     fun deduplicationIgnoresOnlyOutboundLabels() = jsonSubscription(deduplicate = true) {
         val nodes = listOf(ss("first"), ss("alias"), ss("uot").put("udp_over_tcp", true),
             ss("uot-alias").put("udp_over_tcp", true), ss("other").put("udp_over_tcp", false),
-            pinned(), pinned("hy-alias"), pinned("routed").put("detour", "hop"))
+            pinned(), pinned("hy-alias"), pinned("routed").put("detour", "hop"), ss("alias-2"))
         file.writeText(nodes.joinToString(prefix = "[", postfix = "]"))
-        update()
+        val report = update()
+        assertEquals(listOf("alias (1)", "uot-alias (1)", "hy-alias (1)", "alias-2 (2)"), report.duplicates)
         assertEquals(listOf("first", "uot", "other", "hy2", "routed"),
             ProfileRepository.getProfilesByGroup(groupId).map { it.displayName() })
     }
@@ -1589,6 +1590,7 @@ class SubscriptionUpdateTest : UiTestBase() {
             val report = fixture.update()
             assertEquals(3, report.added)
             assertEquals(3, report.deleted)
+            assertEquals(6, report.changed)
             assertTrue(SagerDatabase.proxyDao.getIdsByGroup(fixture.groupId).none { it in old })
         } finally {
             fixture.cleanup()
@@ -1713,7 +1715,7 @@ class SubscriptionUpdateTest : UiTestBase() {
                 val first = fixture.update()
                 assertEquals(fixture.expectedCount, first.added)
                 assertEquals(fixture.expectedCount, first.changed)
-                assertEquals(if (pattern == "duplicates") 50 else 0, first.duplicates)
+                assertEquals(if (pattern == "duplicates") 50 else 0, first.duplicates.size)
                 fixture.verify(443)
                 val ids = SagerDatabase.proxyDao.getIdsByGroup(fixture.groupId).sorted()
                 ids.forEach {

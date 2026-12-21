@@ -88,9 +88,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             return
         }
         editor.loadProxyEntity(EditorCache.editingId)
-        setupCloseToolbar(findViewById(R.id.toolbar), R.string.profile_config)
-
-        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
+        setupEditorToolbar(R.string.profile_config)
 
         // The edit state lives in the in-memory profileCacheStore and dies with
         // the process. On a process-death restore savedInstanceState != null but

@@ -175,9 +175,7 @@ class GroupSettingsActivity(
         beginEditorSession(savedInstanceState)
         super.onCreate(savedInstanceState)
         if (finishIfEditorSessionLost()) return
-        setupCloseToolbar(findViewById(R.id.toolbar), R.string.group_settings)
-
-        guardUnsavedChanges({ EditorCache.dirty }) { UnsavedChangesDialogFragment().apply { key() } }
+        setupEditorToolbar(R.string.group_settings)
 
         // The edit state lives in the in-memory profileCacheStore and dies with
         // the process. On a process-death restore savedInstanceState != null but

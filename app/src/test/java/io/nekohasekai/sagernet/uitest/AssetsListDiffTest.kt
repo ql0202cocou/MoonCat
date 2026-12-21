@@ -1,10 +1,13 @@
 package io.nekohasekai.sagernet.uitest
 
+import android.view.View
 import androidx.recyclerview.widget.ListUpdateCallback
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ui.AssetsActivity
 import io.nekohasekai.sagernet.ui.diffAssets
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -17,11 +20,13 @@ class AssetsListDiffTest : UiTestBase() {
 
     private fun f(name: String) = File("/assets/$name")
 
+    private fun versions(files: List<File>) = files.associate { it.absolutePath to "v1" }
+
     private fun events(
-        old: List<File>, oldV: Map<String, String>, new: List<File>, newV: Map<String, String>,
+        old: List<File>, new: List<File>, newVersions: Map<String, String> = versions(new),
     ): List<String> {
         val out = ArrayList<String>()
-        diffAssets(old, oldV, new, newV).dispatchUpdatesTo(object : ListUpdateCallback {
+        diffAssets(old, versions(old), new, newVersions).dispatchUpdatesTo(object : ListUpdateCallback {
             override fun onInserted(position: Int, count: Int) { out += "ins@$position×$count" }
             override fun onRemoved(position: Int, count: Int) { out += "rem@$position×$count" }
             override fun onMoved(fromPosition: Int, toPosition: Int) { out += "mov" }
@@ -30,27 +35,62 @@ class AssetsListDiffTest : UiTestBase() {
         return out
     }
 
-    private fun versions(vararg files: File) = files.associate { it.absolutePath to "v1" }
-
     @Test
     fun unchangedListEmitsNothing() {
-        val l = listOf(f("geoip.db"), f("geosite.db"), f("a.db"))
-        assertEquals(emptyList<String>(), events(l, versions(*l.toTypedArray()), l.toList(), versions(*l.toTypedArray())))
+        val files = listOf(f("geoip.db"), f("geosite.db"), f("a.db"))
+        assertEquals(emptyList<String>(), events(files, files.toList()))
     }
 
     @Test
     fun addAndRemoveAreTargeted() {
         val base = listOf(f("geoip.db"), f("geosite.db"))
         val plus = base + f("a.db")
-        assertEquals(listOf("ins@2×1"), events(base, versions(*base.toTypedArray()), plus, versions(*plus.toTypedArray())))
-        assertEquals(listOf("rem@2×1"), events(plus, versions(*plus.toTypedArray()), base, versions(*base.toTypedArray())))
+        assertEquals(listOf("ins@2×1"), events(base, plus))
+        assertEquals(listOf("rem@2×1"), events(plus, base))
     }
 
     @Test
     fun versionChangeRebindsOnlyThatRow() {
-        val l = listOf(f("geoip.db"), f("geosite.db"), f("a.db"))
-        val newV = versions(*l.toTypedArray()) + (l[1].absolutePath to "v2")
-        assertEquals(listOf("chg@1×1"), events(l, versions(*l.toTypedArray()), l.toList(), newV))
+        val files = listOf(f("geoip.db"), f("geosite.db"), f("a.db"))
+        val updated = versions(files) + (files[1].absolutePath to "v2")
+        assertEquals(listOf("chg@1×1"), events(files, files.toList(), updated))
+    }
+
+    @Test
+    fun progressFollowsTheFileAcrossRebindingWithoutVersionChanges() {
+        val activity = ui.launch<AssetsActivity>().get()
+        val adapter = activity.adapter
+        val list = activity.layout.recyclerView
+        val (ip, site) = adapter.assets
+        fun row(index: Int) = list.boundHolder<AssetsActivity.AssetHolder>(index).binding
+        val original = row(0)
+        val seen = AdapterEvents().also { adapter.registerAdapterDataObserver(it) }
+        assertTrue(adapter.setUpdating(ip, true))
+        assertFalse(adapter.setUpdating(ip, true))
+        assertTrue(adapter.setUpdating(site, true))
+
+        // 更新未完成时换掉视图，模拟滚出屏幕后再滚回来。
+        list.adapter = null
+        list.recycledViewPool.clear()
+        list.adapter = adapter
+        UiSettle.settle()
+        assertNotSame(original, row(0))
+        assertEquals(View.VISIBLE, row(0).subscriptionUpdateProgress.visibility)
+
+        // 已是最新或更新失败，重读不改变版本，进度也应收回。另一项还在更新，不能开放下拉刷新。
+        adapter.setUpdating(ip, false)
+        adapter.reloadAssets()
+        UiSettle.settle()
+        assertEquals(View.INVISIBLE, row(0).subscriptionUpdateProgress.visibility)
+        assertEquals(View.VISIBLE, row(0).rulesUpdate.visibility)
+        assertEquals(View.VISIBLE, row(1).subscriptionUpdateProgress.visibility)
+        assertFalse(activity.layout.refreshLayout.isEnabled)
+        adapter.setUpdating(site, false)
+        UiSettle.settle()
+        assertTrue(activity.layout.refreshLayout.isEnabled)
+        assertEquals(View.INVISIBLE, row(1).subscriptionUpdateProgress.visibility)
+        assertEquals(4, seen.total)
+        assertEquals(listOf(0, 1, 0, 1), seen.changed.map { it.first })
     }
 
     @Test
@@ -61,6 +101,7 @@ class AssetsListDiffTest : UiTestBase() {
             val host = ui.launch<AssetsActivity>()
             UiSettle.settle()
             val adapter = host.get().adapter
+            assertEquals(listOf("geoip.db", "geosite.db"), adapter.assets.take(2).map { it.name })
             assertTrue(adapter.assets.any { it.name == extra.name })
 
             val seen = AdapterEvents().also { adapter.registerAdapterDataObserver(it) }

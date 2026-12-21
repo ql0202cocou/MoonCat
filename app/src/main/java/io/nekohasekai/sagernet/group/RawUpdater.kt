@@ -212,18 +212,14 @@ object RawUpdater : GroupUpdater() {
             Logs.d("Before deduplication: ${proxies.size}")
             // 去掉名字后整份配置相同才算重复（AbstractBean.comparisonKey）：只比服务器、端口与协议时，
             // 同一 CDN 入口后 uuid / path / host 不同的节点会被当成重复删掉。保留每组的第一个
-            val seen = HashSet<Any>()
-            val droppedCounts = HashMap<Any, Int>()
+            val counts = HashMap<Any, Int>()
             proxies = proxies.filter { proxy ->
                 val key = proxy.comparisonKey()
-                seen.add(key).also { kept ->
-                    if (!kept) {
-                        // 只报告真正被删的节点；序号是该节点被删掉的第几份副本
-                        val index = (droppedCounts[key] ?: 0) + 1
-                        droppedCounts[key] = index
-                        duplicate.add(proxy.displayName() + " ($index)")
-                    }
-                }
+                // 之前出现的次数恰好是本次丢弃的副本序号，首次出现时为零。
+                val index = counts[key] ?: 0
+                counts[key] = index + 1
+                if (index > 0) duplicate.add("${proxy.displayName()} ($index)")
+                index == 0
             }
         }
 
@@ -255,11 +251,9 @@ object RawUpdater : GroupUpdater() {
         val updated = mutableMapOf<String, String>()
         // 节点 id → 它在 updated 里的条目（旧名 to 新名）：事务里跳过的更新要从报告里撤掉
         val updatedFrom = HashMap<Long, Pair<String, String>>()
-        // 事务里会去掉期间已不在本组的节点，报告以那时为准
-        var deleted = toDelete.map { it.displayName() }
 
         var userOrder = 1L
-        var changed = toDelete.size
+        var changed = 0
         for (bean in proxies) {
             val name = bean.displayName()
             val entity = matches[bean]
@@ -326,7 +320,7 @@ object RawUpdater : GroupUpdater() {
 
         // 写入整体放在一个事务里：进程在写入中途死亡不会留下新旧两套节点并存。
         // 通知 UI 的回调（finishUpdate / onUpdateSuccess）必须留在事务外
-        val updatedGroup = SagerDatabase.instance.runInTransaction(Callable {
+        val (updatedGroup, deleted) = SagerDatabase.instance.runInTransaction(Callable {
             // 期间恢复过备份就整次放弃（回滚，不写节点也不写 lastUpdated）：恢复按备份原 id 插回，下面按 id 的
             // 删除 / 覆写 / 改序号会落到恢复出的行上。先于分组存在与订阅身份的检查：恢复后这两项的结果都不再有意义
             if (isDataRestoredSince(startedGeneration, SagerDatabase.dataGeneration())) {
@@ -348,8 +342,7 @@ object RawUpdater : GroupUpdater() {
             // 恢复备份后同一 id 落到别组的行，不会被按 id 删除、覆写或改序号
             val inGroup = SagerDatabase.proxyDao.getIdsByGroup(proxyGroup.id).toHashSet()
             val deletable = toDelete.filter { it.id in inGroup }
-            deleted = deletable.map { it.displayName() }
-            changed -= toDelete.size - deletable.size
+            changed += deletable.size
 
             SagerDatabase.proxyDao.insert(toInsert)
 
@@ -424,13 +417,9 @@ object RawUpdater : GroupUpdater() {
                     currentSubscription.nameserverFromSubscription = false
                 }
             }
-            currentSubscription.lastUpdated = subscription.lastUpdated
-            currentSubscription.subscriptionUserinfo = subscription.subscriptionUserinfo
-            currentSubscription.bytesUsed = subscription.bytesUsed
-            currentSubscription.bytesRemaining = subscription.bytesRemaining
-            currentSubscription.expiryDate = subscription.expiryDate
+            currentSubscription.copyRuntimeFrom(subscription)
             SagerDatabase.groupDao.updateGroup(currentGroup)
-            currentGroup
+            currentGroup to deletable.map { it.displayName() }
         })
         // DataStore 写的是 PublicDatabase（独立库文件），不加入上面的
         // SagerDatabase 事务；挪到事务成功后执行，避免回滚留下「选择已清、
