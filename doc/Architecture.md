@@ -18,7 +18,7 @@ The UI reads profiles through repositories. Configuration generation captures it
 | 路径 | 内容 |
 | --- | --- |
 | [`app/`](../app/) | Android 应用，唯一的 Gradle 模块 |
-| [`libcore/`](../libcore/) | MoonCatCore，Go 模块，产出 `app/libs/libcore.aar` |
+| [`libcore/`](../libcore/README.md) | MoonCatCore 的 Go 模块、Android 绑定、构建和跨目录测试，产出 `app/libs/libcore.aar` |
 | [`buildScript/`](../buildScript/) | 构建、下载、检查和 Golden 采集脚本，由根目录的 [`run`](../run) 调用。`./run lib core` 执行 `buildScript/lib/core.sh` |
 | [`buildSrc/`](../buildSrc/)、[`gradle/`](../gradle/) | Gradle 构建逻辑、依赖版本和应用版本 |
 | [`experiments/`](../experiments/) | 手动运行的核心验证工具：[core-probe](../experiments/core-probe/README.md) 探测 Xray 的真实行为，[anytls-compat](../experiments/anytls-compat/README.md) 与 mihomo 对照 AnyTLS |
@@ -81,6 +81,10 @@ Run the three preparation commands from the repository root. Use separate `GOPAT
 完整 Go 验证需把 `NEKO_TEST_GEOIP_DB` 和 `NEKO_TEST_GEOSITE_DB` 指向 `app/src/main/assets/sing-box/` 内两库的绝对路径。libcore 与 sing-box 的竞态测试命令见 [libcore.yml](../.github/workflows/libcore.yml)。
 
 ## 测试资料 / Test data
+
+[GoldenInventoryTest](../app/src/test/java/io/nekohasekai/sagernet/golden/GoldenInventoryTest.kt) 将已提交的场景逐项对照[独立清单](../app/src/test/resources/golden-jvm/expected-inventory.json)。运行与测速按组登记应检项，组内保留原始跳序，导出按文本中的配置段记录。实际执行了哪些预检需要设备证据。清单变化须独立审阅。
+
+The inventory test compares the committed files with the expected groups, ordered hops and export segments. Actual startup checks require separate device evidence.
 
 | 内容 | 说明 |
 | --- | --- |

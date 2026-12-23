@@ -61,10 +61,11 @@ AnyTLS supports whole-certificate pinning, separate trust policies, uTLS and ECH
 
 * JDK 17 及以上。
 * Android SDK 平台 37、构建工具 36.0.0，通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定路径。
+* 当前绑定工具还需目录名为整数平台的 SDK，例如与 `android-37.0` 一起安装 `android-36`。见 [MoonCatCore 构建说明](libcore/README.md)。
 * NDK 25.0.8775105。
 * Go 1.26.x。建议与 [CI](.github/workflows/libcore.yml) 使用同一补丁版本。系统 Go 较新时可设置 `GOTOOLCHAIN=go1.26.12`。
 
-Use JDK 17 or later, Android SDK 37, Build Tools 36.0.0, NDK 25.0.8775105 and Go 1.26.12. Set `ANDROID_HOME` to your SDK directory and run the commands below from the repository root.
+Use JDK 17 or later, Android SDK 37, Build Tools 36.0.0, NDK 25.0.8775105 and Go 1.26.12. Keep an integer SDK platform such as `android-36` alongside `android-37.0` for the binding tool. Set `ANDROID_HOME` to your SDK directory and run the commands below from the repository root.
 
 ```bash
 ./run lib core      # 构建 libcore.aar
