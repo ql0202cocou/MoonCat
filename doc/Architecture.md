@@ -82,9 +82,9 @@ Run the three preparation commands from the repository root. Use separate `GOPAT
 
 ## 测试资料 / Test data
 
-[GoldenInventoryTest](../app/src/test/java/io/nekohasekai/sagernet/golden/GoldenInventoryTest.kt) 将已提交的场景逐项对照[独立清单](../app/src/test/resources/golden-jvm/expected-inventory.json)。运行与测速按组登记应检项，组内保留原始跳序，导出按文本中的配置段记录。实际执行了哪些预检需要设备证据。清单变化须独立审阅。
+[三模式 JVM 测试](../app/src/test/java/io/nekohasekai/sagernet/golden/GoldenJvmBuildTest.kt)读取已提交的场景，对照运行、测速和导出结果。[外核接线测试](../app/src/test/java/io/nekohasekai/sagernet/golden/GoldenExternalWiringTest.kt)还会核对入站、出站、路由与本机认证。实际启动前检查是否执行，需要另查设备采集记录。
 
-The inventory test compares the committed files with the expected groups, ordered hops and export segments. Actual startup checks require separate device evidence.
+The JVM tests compare run, test and export results against the committed fixtures and check how external cores are connected. Actual startup checks require separate device evidence.
 
 | 内容 | 说明 |
 | --- | --- |
