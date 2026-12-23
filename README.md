@@ -1,7 +1,10 @@
-# MoonCat 安卓版
+# MoonCat
 
-基于 sing-box 的 Android 通用代理客户端，内置 Xray 核心。
-本项目基于 AI 驱动的工具类型应用，旨在为开发者提供一个轻量、可扩展的网络代理解决方案。
+MoonCat 是支持 VPN 和仅代理模式的 Android 客户端。项目采用 AI 辅助开发，旨在为开发者提供轻量、可扩展的网络代理工具。
+
+MoonCat is an Android proxy client with VPN and proxy-only modes. It manages profiles, subscriptions and routing rules.
+
+[下载 / Download](https://github.com/ql0202cocou/MoonCat/releases) · [架构 / Architecture](doc/Architecture.md) · [构建与测试 / Build and test](doc/Architecture.md#build-and-test)
 
 ## 下载与系统要求
 
@@ -9,11 +12,15 @@
 * 前往[发布页](https://github.com/ql0202cocou/MoonCat/releases)下载通用 APK。
 * 版本号带 `-a` 或 `-b` 后缀的是预览版。
 
+Download the universal APK from Releases. It supports Android 7.0 (API 24) and later on `arm64-v8a` and `x86_64`. Versions containing `-a` or `-b` are previews.
+
 ## 界面与导航
 
 * 底部提供配置、分组、路由、设置四个入口，支持点击或按住左右拖选；松手切换，拖出导航栏松手则取消。
 * 设置分为七个分类，返回首页时恢复原滚动位置，连续切换分类后也会保留。
 * 页面采用不透明的左右平移，进入分类与返回方向相反；支持从右向左布局，并遵循系统动画时长设置。
+
+Use the bottom bar to switch between profiles, groups, routes and settings. Tap a destination or drag and release to select it. The app respects system animation settings and supports right-to-left layouts.
 
 ## 代理协议与订阅
 
@@ -23,14 +30,22 @@ Trojan-Go、NaïveProxy、Mieru 分别需要安装 `trojan-go-plugin`、`naive-p
 
 支持 Shadowsocks、ClashMeta、v2rayN 等常见订阅格式及 sing-box 出站。仅导入节点，忽略分流规则等其他配置。
 
+Import profiles from Shadowsocks, ClashMeta and v2rayN subscriptions or sing-box outbound definitions. Routing rules are managed separately. Trojan-Go, NaïveProxy, Mieru and the faketcp and wechat-video modes of Hysteria 1 require external plugins.
+
 ## 内置核心
 
-| 核心 | 版本 | 用途 |
-| --- | --- | --- |
-| [sing-box](https://github.com/SagerNet/sing-box) | v1.15.0-beta.1（本仓库补丁 1.15.0-beta.1-neko-3），uTLS v1.9.0-alpha.1 | 承载多数协议及全部 AnyTLS 节点 |
-| [Xray-core](https://github.com/XTLS/Xray-core) | v26.11.9 | XHTTP 必需；优先承载带 REALITY 或 mldsa65Verify 的 VMess / VLESS / Trojan，并支持 Xray 特有参数 |
+MoonCat 负责 Android 界面、数据管理、配置生成和服务生命周期。**MoonCatCore** 是仓库内的 [Go 组件](libcore/)，将 sing-box 和本地扩展编译为 `libcore.aar`。当前 APK 另带官方 Xray 可执行文件。需要 Xray 时，客户端按运行计划启动独立进程，sing-box 经本机 SOCKS 与它连接。
 
-VMess / VLESS / Trojan 可手动指定核心；若所选核心不支持节点设置，会列出冲突字段，不自动回落到其他核心。
+MoonCat manages the Android UI, data, configuration and service lifecycle. **MoonCatCore** builds sing-box and local extensions into `libcore.aar`. The APK also bundles the official Xray executable. When needed, the app starts Xray in a separate process and sing-box connects to it over local SOCKS.
+
+| 核心 / Core | 版本 / Version | 用途 / Role |
+| --- | --- | --- |
+| [sing-box](https://github.com/SagerNet/sing-box) | v1.15.0-beta.1（本仓库补丁 1.15.0-beta.1-neko-3），uTLS v1.9.0-alpha.1 | 负责 TUN、路由、DNS、多数协议及全部 AnyTLS 节点。 Handles TUN, routing, DNS, most protocols and all AnyTLS profiles. |
+| [Xray-core](https://github.com/XTLS/Xray-core) | v26.11.9 | XHTTP 必需，自动选核时优先处理 REALITY 或 `mldsa65Verify`。 Required for XHTTP and preferred for REALITY or `mldsa65Verify`. |
+
+VMess、VLESS 和 Trojan 支持手动指定核心。所选核心不支持节点设置时，应用会列出冲突字段，不会自动切换核心。
+
+For VMess, VLESS and Trojan, you can select a core manually. If your settings conflict with that choice, MoonCat lists the fields that need attention and keeps your selection.
 
 Mux.Cool 由 Xray 处理。对于 Trojan TCP + TLS，实测 Xray v26.11.9 对端支持 Mux.Cool。连接本项目实测的 sing-box 1.14.4-neko-4 对端时，可在节点编辑页选择 Xray 并关闭多路复用，TCP 和 UDP 均可用。
 
@@ -38,14 +53,18 @@ Xray handles Mux.Cool. For Trojan over TCP and TLS, an Xray v26.11.9 server supp
 
 AnyTLS 支持整证书固定、独立证书信任策略、uTLS 和 ECH。升级迁移、分享链接、订阅更新及导出限制见 [AnyTLS 支持说明](libcore/anytlscompat/README.md)。
 
+AnyTLS supports whole-certificate pinning, separate trust policies, uTLS and ECH. See [AnyTLS compatibility](libcore/anytlscompat/README.md) for migration, sharing and export limits.
+
 ## 构建
 
-环境要求：
+构建环境 / Build requirements
 
 * JDK 17 及以上。
 * Android SDK 平台 37、构建工具 36.0.0，通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定路径。
 * NDK 25.0.8775105。
-* Go 1.26.x，使用该版本线的最新补丁；系统 Go 版本更高时，通过 `GOTOOLCHAIN` 指定 1.26 工具链。
+* Go 1.26.x。建议与 [CI](.github/workflows/libcore.yml) 使用同一补丁版本。系统 Go 较新时可设置 `GOTOOLCHAIN=go1.26.12`。
+
+Use JDK 17 or later, Android SDK 37, Build Tools 36.0.0, NDK 25.0.8775105 and Go 1.26.12. Set `ANDROID_HOME` to your SDK directory and run the commands below from the repository root.
 
 ```bash
 ./run lib core      # 构建 libcore.aar
@@ -54,19 +73,30 @@ AnyTLS 支持整证书固定、独立证书信任策略、uTLS 和 ECH。升级�
 ./gradlew app:assembleOssRelease
 ```
 
-未配置签名时生成未签名的 APK。
+未配置签名时生成未签名的 APK。 Without signing configuration, the release APK is unsigned.
 
-## 致谢与许可
+## 开发与测试 / Development and tests
+
+从[代码导航](doc/Architecture.md)查找各模块入口。按[验证说明](doc/Architecture.md#build-and-test)选择对应的 JVM、Go 和脚本测试。
+
+Start with the [code map](doc/Architecture.md) and [verification commands](doc/Architecture.md#build-and-test). Read the test guides for [配置基线 / Golden files](app/src/test/resources/golden/README.md), [截图 / Screenshots](app/src/test/screenshots/README.md), [序列化兼容 / Kryo compatibility](app/src/test/resources/kryo/README.md) and [核心对照 / Core probes](experiments/core-probe/README.md).
+
+## 致谢与许可 / Credits and licensing
 
 * 核心：[SagerNet/sing-box](https://github.com/SagerNet/sing-box)、[XTLS/Xray-core](https://github.com/XTLS/Xray-core)。
 * Android 界面：[shadowsocks/shadowsocks-android](https://github.com/shadowsocks/shadowsocks-android)、[SagerNet/SagerNet](https://github.com/SagerNet/SagerNet)。
 * 网页仪表板：[Yacd-meta](https://github.com/MetaCubeX/Yacd-meta)。
+* [作者与贡献者 / Authors](AUTHORS) · [许可证 / License](LICENSE)
 
 应用、快捷设置磁贴和通知图标取自 [Flaticon](https://www.flaticon.com/) 上 juicy_fish 的黑猫图标：[Black cat icons created by juicy_fish - Flaticon](https://www.flaticon.com/free-icons/black-cat)（应用图标用[手绘版](https://www.flaticon.com/free-icon/black-cat_8592304)，状态栏与磁贴用[线框版](https://www.flaticon.com/free-icon/black-cat_8592333)，缩放并略加粗线条）。这些图标按 [Flaticon 许可](https://www.flaticon.com/legal)使用、须署名，版权归原作者，不随本仓库的 GPL-3.0 授权；仓库其余部分按 [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0) 发布。
+
+The app, Quick Settings tile and notification icons use black cat artwork by [juicy_fish on Flaticon](https://www.flaticon.com/free-icons/black-cat). The Flaticon license applies to that artwork. See [LICENSE](LICENSE) for the project license.
 
 ## 项目来源
 
 本项目基于 [MatsuriDayo/NekoBoxForAndroid](https://github.com/MatsuriDayo/NekoBoxForAndroid)，上游长时间不维护后由本人 fork 后独立维护的一个小众分支，未在 GitHub 上建立派生仓库关联。
+
+MoonCat is maintained independently of MatsuriDayo/NekoBoxForAndroid. Names such as `nb4a`, `neko` and `sagernet` remain in package names, file paths and compatibility formats.
 
 ## 写在最后
 * 本项目主要解决一个矛盾：自建用户更加倾向于 xray-core 和 sing-box，但是代理服务商有意规避 xray-core、sing-box 生态，导致很多客户端不能同时兼容 xray-core 和 sing-box，我创建本项目主要是给自己多了一个在手机上的备用网络加速方案。

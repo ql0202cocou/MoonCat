@@ -1,8 +1,8 @@
 # Kryo 兼容样本
 
-节点、分组、订阅和备份都用同一套 Kryo 格式存储：每一层类先写自己的版本号（int），再调用
-`super.serialize`，最后写自己的字段；读取时按版本号走分支（AGENTS.md「Code contracts」里 Kryo 一条）。
-本目录存放**历史提交的实现写出的真实字节**，`app/src/test/java/io/nekohasekai/sagernet/fmt/kryo/` 下的测试
+节点、分组、订阅和备份共用 Kryo 格式。每层先写自己的版本号（int），再调用
+`super.serialize`，最后写自己的字段。读取时按版本号走分支，格式变化只提升对应层的版本并保留旧读法。
+本目录存放**历史提交的实现写出的真实字节**，[兼容性测试](../../java/io/nekohasekai/sagernet/fmt/kryo/)
 用当前实现读取它们，逐字段核对。样本不是当前实现自己写出再读回的。
 
 - `samples/<类名>.json`：每个类一份，`samples` 数组里每个样本记录：
