@@ -185,8 +185,8 @@ func (s *Security) Handshake(ctx context.Context, raw net.Conn) (conn net.Conn, 
 			return
 		}
 	}
-	// metacubex/tls v0.1.9 与 utls v1.8.8 只读 NextProtos 和 ECH 列表，握手时都不再复制（ALPN 在构造时已复制）；
-	// uTLS 会给 cfg.NextProtos 重新赋值但不写入原切片，所以 Config 仍按每次握手新建、不共享。
+	// uTLS 应用模板时可能重新赋值 cfg.NextProtos，因此每次握手都新建 Config。
+	// ALPN 已在构造时复制。这里复用 ALPN 和 ECH 切片，升级依赖时须复核两条握手路径都只读其内容。
 	var echAccepted bool
 	if s.hello == nil {
 		cfg := &tls.Config{ServerName: o.ServerName, NextProtos: o.ALPN, RootCAs: o.Roots,

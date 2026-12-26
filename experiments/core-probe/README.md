@@ -1,8 +1,14 @@
 # 核心探测工具 / Core probes
 
-用于核心升级时复核 Xray 配置检查、SOCKS、TLS / REALITY、XHTTP 和 Vision 的真实连接行为。当前能力约束与升级清单见 [`CoreCapabilities.kt`](../../app/src/main/java/io/nekohasekai/sagernet/fmt/CoreCapabilities.kt)；这些手动工具不属于 Gradle 或 CI 的自动测试。
+升级核心时，逐项复核 [CoreCapabilities.kt 文件头的清单](../../app/src/main/java/io/nekohasekai/sagernet/fmt/CoreCapabilities.kt)。本页说明如何手动运行探针和判读结果。Gradle 和 CI 不会自动执行真实回环。
 
-Manual probes for core upgrades: Xray configuration checks and real SOCKS, TLS / REALITY, XHTTP and Vision connections. They are separate from the Gradle and CI test suites; application contracts live in `CoreCapabilities.kt`.
+Review each item in the `CoreCapabilities.kt` checklist when upgrading a core. This guide covers manual probes and their results. Gradle and CI do not run the real loopback suites.
+
+| 目的 / Goal | 入口与证据范围 / What the result covers |
+| --- | --- |
+| 验证工具 / Test the tools | [本机回归](#tool-tests)检查执行器、判读和探针，无需外核。 Local tests exercise the runners and probes without an external core. |
+| 检查配置 / Check configs | [生成配置并运行检查](#run-probes)，确认目标核心接受或拒绝输入。 A successful configuration check leaves connection behavior unverified. |
+| 验证连接 / Test connections | 使用真实客户端与服务端执行回环或 Vision 矩阵，按[判读规则](#verdicts)区分协议结果与环境错误。 Run the loopback or Vision suites with both peers and check the observed traffic. |
 
 ## 内容 / Contents
 
@@ -19,6 +25,8 @@ Manual probes for core upgrades: Xray configuration checks and real SOCKS, TLS /
 只保留工具和必要输入。生成配置、二进制和运行日志已忽略；结果按需保存到 `results/`，不要把旧结果当成新版本验证。用例 ID 保持稳定；`gen.py` 的 `src` 是最初核实版本的上游源码路径，升级时需重新定位。
 
 Only tools and required inputs are retained. Generated configurations, binaries and logs are ignored. Save new results under `results/`; historical outcomes do not verify a new version. Case IDs remain stable; source paths describe the originally inspected upstream version.
+
+<a id="run-probes"></a>
 
 ## 生成与运行 / Generate and run
 
@@ -58,11 +66,13 @@ sh run-transports.sh
 
 Runner headers list required variables and filters.
 
+<a id="tool-tests"></a>
+
 ## 工具回归测试 / Tool regression tests
 
-在仓库根目录执行以下命令，Go 使用项目要求的 1.26.x（完整补丁版本取 `.github/workflows/libcore.yml`）。测试用临时目录、可控子进程与内存连接，不需要外核、模拟器或固定端口；它们验证判读、TCP 分段读取、HTTP 头边界及中断清理，不替代上面的真实核心矩阵。可通过 `PROBE_TEST_SHELL` 指定本机的其它 shell。
+在仓库根目录[选择 CI 使用的 Go 工具链](../../libcore/README.md#build-environment)，再执行以下命令。测试用临时目录、可控子进程和内存连接验证结果判读、TCP 分段读取、HTTP 头边界及中断清理。可通过 `PROBE_TEST_SHELL` 指定本机其他 shell。
 
-Run these commands from the repository root using Go 1.26.x (the full patch version is pinned in `.github/workflows/libcore.yml`). Tests use temporary directories, controlled processes and in-memory connections, without external cores, an emulator or fixed ports. They cover verdicts, fragmented TCP reads, HTTP header boundaries and interruption cleanup, and do not replace the real-core matrix. Set `PROBE_TEST_SHELL` to test another locally executable shell.
+Run these commands from the repository root with the [CI toolchain](../../libcore/README.md#build-environment). The tests use temporary directories, controlled processes and in-memory connections to check verdicts, fragmented TCP reads, HTTP header boundaries and interruption cleanup. Set `PROBE_TEST_SHELL` to use another local shell.
 
 ```sh
 python3 -m unittest discover -s experiments/core-probe/tests -v
@@ -87,6 +97,8 @@ CORE_PROBE_GENOUT="/absolute/path/to/new-output" \
 `fixtures/pki/gen-pki.sh` 可重建测试证书，仅保留六个必需输入。更换证书或 REALITY 材料后，必须重新导出 Kotlin 样本并运行全部生成器；导出器从当前材料读取公钥与证书指纹。测试材料只用于本机实验。
 
 `fixtures/pki/gen-pki.sh` regenerates certificates and keeps only six required inputs. After changing certificates or REALITY material, re-export Kotlin samples and rerun all generators. The exporter derives the public key and certificate fingerprint from current fixtures. These inputs are for local testing only.
+
+<a id="verdicts"></a>
 
 ## 判读 / Interpretation
 

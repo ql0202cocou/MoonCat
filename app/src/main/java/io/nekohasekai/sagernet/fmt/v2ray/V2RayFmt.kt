@@ -303,11 +303,8 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
     }
 }
 
-// 不确定是谁的格式
+// Kitsunebi 把「加密方式:UUID@地址:端口」编码为 Base64，传输参数和备注在编码段之后的查询串里。
 private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
-    // vmess://YXV0bzo1YWY1ZDBlYy02ZWEwLTNjNDMtOTNkYi1jYTMwMDg1MDNiZGJAMTgzLjIzMi41Ni4xNjE6MTIwMg
-    // ?remarks=*%F0%9F%87%AF%F0%9F%87%B5JP%20-355%20TG@moon365free&obfsParam=%7B%22Host%22:%22183.232.56.161%22%7D&path=/v2ray&obfs=websocket&alterId=0
-
     var result = server.removePrefix("vmess://")
     val indexSplit = result.indexOf("?")
     if (indexSplit > 0) {

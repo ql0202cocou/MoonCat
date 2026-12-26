@@ -37,8 +37,7 @@ class CoreCapabilitiesTest {
     fun `声明的核心版本等于仓库固定的版本`() {
         assertEquals(pinnedInPluginsSh("XRAY_VERSION"), DialCore.XRAY.version)
         // vendored sing-box 的版本声明形如 X.Y.Z-neko-N 或 X.Y.Z-beta.M-neko-N，能力表只记上游版本
-        val goVersion = Regex("""var Version = "([^"]+)"""")
-            .find(repoFile("libcore/sing-box/constant/version.go").readText())!!.groupValues[1]
+        val goVersion = singBoxVersion
         assertTrue(goVersion, Regex("""\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?-neko-\d+""").matches(goVersion))
         assertEquals(goVersion.substringBefore("-neko-"), DialCore.SING_BOX.version)
         // sing-box 取值名单（SingBoxValueSets.kt）按同一个 vendored sing-box 核实
@@ -55,15 +54,36 @@ class CoreCapabilitiesTest {
         }
     }
 
+    // 只读内置核心表的版本列。用途、旧对端实测和兼容层的历史来源都有独立的版本语义。
+    private fun versionsIn(readme: String, core: String): List<String> {
+        val row = readme.lineSequence().dropWhile { it.trim() != "## 内置核心" }.drop(1)
+            .takeWhile { !it.startsWith("## ") }
+            .singleOrNull { it.trimStart().startsWith("| [$core](") }
+            ?: error("README.md 内置核心表需要唯一的 $core 行")
+        val cell = row.split('|')[2]
+        return Regex("""\bv?\d+\.\d+\.\d+(?:[-.+][a-zA-Z0-9]+)*\b""").findAll(cell).map { it.value }.toList()
+    }
+
     @Test
-    fun `README 内置核心表的版本与能力表一致`() {
-        val lines = repoFile("README.md").readLines()
-        fun readmeVersion(link: String): String {
-            val line = lines.single { it.startsWith("| [$link](") }
-            return Regex("""v\d+(\.\d+)+(-(alpha|beta|rc)\.\d+)?""").find(line.split('|')[2])!!.value
+    fun `README 内置核心表与实际核心、补丁和 uTLS 一致`() {
+        val readme = repoFile("README.md").readText()
+        val utls = Regex("""^\s*(?:require\s+)?github\.com/metacubex/utls\s+(\S+)""")
+        val version = repoFile("libcore/go.mod").readLines().mapNotNull { utls.find(it)?.groupValues?.get(1) }.singleOrNull()
+            ?: error("libcore/go.mod 中缺少唯一的 github.com/metacubex/utls 版本")
+        assertEquals("README.md 中的 sing-box 上游版、补丁版、uTLS",
+            listOf("v" + DialCore.SING_BOX.version, singBoxVersion, version), versionsIn(readme, "sing-box"))
+        assertEquals("README.md 中的 Xray", listOf(DialCore.XRAY.version), versionsIn(readme, "Xray-core"))
+    }
+
+    @Test
+    fun `同一行的旧对端版本不能补齐或覆盖当前版本列`() {
+        val row = "| [sing-box](url) | v1.2.3-rc.2（1.2.3-rc.2-neko-4），uTLS v2.0.1 | v0.8.1 |"
+        val doc = "## 内置核心\n$row\n## 历史\n$row"
+        val expected = listOf("v1.2.3-rc.2", "1.2.3-rc.2-neko-4", "v2.0.1")
+        assertEquals(expected, versionsIn(doc, "sing-box"))
+        for (stale in listOf(doc.replace("neko-4", "neko-3"), doc.replace("v2.0.1", "v0.8.1"))) {
+            assertFalse(expected == versionsIn(stale, "sing-box"))
         }
-        assertEquals("v" + DialCore.SING_BOX.version, readmeVersion("sing-box"))
-        assertEquals(DialCore.XRAY.version, readmeVersion("Xray-core"))
     }
 
     @Test

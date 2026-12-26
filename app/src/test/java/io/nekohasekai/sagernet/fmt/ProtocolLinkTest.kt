@@ -14,10 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-// QUALITY-004：有专属分享链接的协议，字段齐全的 bean 导出链接再解析回来，字段逐个相等。
-// 变体、有意不进链接的字段与原因都在 ProtocolLinkCases.kt。链接里的 base64（SS 的 userinfo、VMess 的 v2rayN JSON、
-// 通用链接 sn://）走 android.util.Base64，JVM 上跑不了：SS 与 VMess 把 base64 之外的部分拆成 internal 函数来测，
-// 通用链接的信封见 ProtocolContractTest
+// 专属分享链接导出再解析，按 ProtocolLinkCases 中的变体逐字段核对，包括有意省略的字段。
+// 普通 JVM 无法执行 android.util.Base64。SS 和 VMess 在这里核对编码前后的内容，
+// 完整链接见 ProtocolAndroidContractTest，通用链接的信封见 ProtocolContractTest。
 class ProtocolLinkTest {
 
     // 解析失败的回退链会写日志，JVM 里没有 libcore

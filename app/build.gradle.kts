@@ -77,6 +77,18 @@ android {
             // Robolectric 页面测试要读真实的资源与 manifest
             isIncludeAndroidResources = true
             all { test ->
+                // 这些仓库文件不在单测类路径中。仅改版本说明或补丁清单时也要重跑契约测试。
+                test.inputs.files(
+                    rootProject.file("README.md"),
+                    rootProject.file("libcore/go.mod"),
+                    rootProject.file("libcore/sing-box/go.mod"),
+                    rootProject.file("libcore/sing-box/constant/version.go"),
+                    rootProject.file("libcore/sing-box/NEKO.md"),
+                    rootProject.fileTree("libcore/patches") { include("sing-box-*.diff") },
+                    rootProject.file("buildScript/lib/plugins.sh"),
+                    rootProject.file("buildScript/lib/check_versions.sh"),
+                    rootProject.file(".github/workflows/libcore.yml"),
+                ).withPathSensitivity(PathSensitivity.RELATIVE)
                 // Robolectric 沙箱 + 原生绘图占内存，默认 512 MB 不够
                 test.maxHeapSize = "2g"
                 // CI 默认日志只显示断言位置，完整栈才能定位后台线程的未捕获异常
@@ -143,6 +155,7 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit)
+    testImplementation(libs.asm.commons)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.sqlite.jdbc)
     testImplementation(libs.robolectric)

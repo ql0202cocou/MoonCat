@@ -65,8 +65,7 @@ class ConfigurationAdapter(private val groupFragment: ProfileListFragment) :
     ProfileListViewModel.Host,
     UndoSnackbarManager.Interface<ProxyEntity> {
 
-    // 数据在 ViewModel 里，适配器只管显示。ViewModel 在适配器构造时取一次存着：
-    // 撤销提交等后台回调晚于视图销毁时也不必再经 Fragment 去找它
+    // 撤销提交可能晚于视图销毁，先保存 ViewModel，避免回调再通过 Fragment 取它。
     private val model = groupFragment.profileModel
 
     // 可见列表的可变工作副本（ViewModel 持有），同时就是 differ 持有的那一个实例（ListAdapter 的 currentList 是它的只读视图）。

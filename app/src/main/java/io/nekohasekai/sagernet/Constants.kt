@@ -174,9 +174,9 @@ object Key {
     const val CLASH_API_SECRET = "clashApiSecret"
 }
 
-// 「TUN 实现」的存储值，与 arrays.xml 的 tun_implementation_value 一致。0 在 sing-box 1.15 之前是 gVisor，现在是默认
-// （不写 stack，用 sing-tun 自带的协议栈），存着 0 的老用户因此自动换过去；2 曾是 Mixed，按默认处理。
-// gVisor 只在 1.9.5 的测试版里留作退路，正式版去掉
+// 「TUN 实现」的存储值与 arrays.xml 的 tun_implementation_value 一致。
+// sing-box 1.15 起，旧值 0（原 gVisor）和 2（原 Mixed）都不写 stack，使用默认栈。
+// 显式选择「gVisor（旧）」时写入 3。
 object TunImplementation {
     const val DEFAULT = 0
     const val SYSTEM = 1

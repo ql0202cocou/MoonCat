@@ -1,8 +1,14 @@
 # Neko patches on sing-box
 
+[Current base](#current-base) · [Upstream behavior](#upstream-behavior) · [Local patches](#local-patches) · [Replay and regenerate](#replayable-patch-artifact) · [Upgrade history](#upgrade-history) · [Shared dependencies](#shared-dependencies)
+
+## Current base
+
 This directory is a vendored copy of upstream
 [SagerNet/sing-box](https://github.com/SagerNet/sing-box) **v1.15.0-beta.1** plus the
-NekoBox patch set (`1.15.0-beta.1-neko-3`). The patches originate from
+[current NekoBox patch set](../patches/sing-box-v1.15.0-beta.1-neko-3.diff) (`1.15.0-beta.1-neko-3`).
+[check_versions.sh](../../buildScript/lib/check_versions.sh) pins the tag, upstream commit and patch file.
+Older filenames in the upgrade history identify past revisions. The patches originate from
 `MatsuriDayo/sing-box` (`aed32ee3066cdbc7d471e3e0415c5134088962df`,
 `1.12.19-neko-1`); upstream NekoBox is unmaintained, so this fork maintains and
 rebases the patches itself. When rebasing onto a newer upstream sing-box
@@ -19,9 +25,11 @@ Functional neko commits (on top of the 1.12.x upstream base):
 | ~~`721602a8`~~ | ~~dialer: add DoNotSelectInterface~~ | **removed in 1.15.0-beta.1-neko-2**, together with the neko-2 entry-point checks below: it had become dead code. Upstream's `NewDefault` (`common/dialer/default.go`) only sets a network strategy when `PlatformInterface.UsePlatformNetworkInterfaces()` is true; libcore returns false, so `d.networkStrategy` is always nil and every entry point (`DialContext`, `ListenPacket`, `DialParallelNetwork`, `ListenSerialNetworkPacket`, `ICMPControl`) takes the plain, protected path by its own first condition, even when the config or the caller asks for a strategy. `libcore/box_interface_test.go` `TestBoxInstanceNeverSelectsInterface` pins this through a real box; it fails with "no available network interface" when `UsePlatformNetworkInterfaces` returns true. If it fails after an upgrade, bring the guard back |
 | ~~`0bc13363`~~ | ~~temp fix gvisor close~~ | **removed 2026-08-28**: upstream sing-tun's `GVisor.Close()` already contains the same fix (`Attach(nil)` + `CleanupEndpoints().Abort()`), and the patch's `unsafe.Pointer` field punning no longer matches sing-tun's `GVisor` layout (extra fields), so the punned `stack` was always nil — dead code that would read a garbage pointer on the next layout change |
 | `d294d39b` | outbound/vless: disable flow when mux is enable | still unaddressed upstream as of 1.15.0-beta.1 (`protocol/vless/outbound.go` unchanged since 1.14.7; 1.14.5 only passes `DomainResolver` to the TLS client and skips the TLS dialer when no TLS config is built; the flow / multiplex handling is unchanged) |
-| `44169a9b` | fix needCacheFile | `box.go` creates the cache service only when `experimental.cache_file` is present and enabled; a Clash API configuration alone does not enable it. 1.14.1: upstream itself removed the `|| options.PlatformLogWriter != nil` clause from `needClashAPI` (clash mode separation); the patch now only removes it from `needCacheFile`. 1.14.2-neko-1: the same clause also moved into the condition that creates `trafficcontrol.Manager` + `clashmode.Manager`; libcore always passes `PlatformLogWriter`, so both were always created — one more tracker per connection plus retained closed-connection metadata, though the app only reads them with the Clash API on. The patch drops the clause there too (back to the 1.14.0 condition `needClashAPI \|\| needAPIService`); without a clash mode manager, `clash_mode` rule items simply never match, and the app never emits them. 1.14.3: upstream rewrote `New` / `Start` / `Close` around a lifecycle scope, but both patched conditions are unchanged lines and the hunks applied as they were. 1.14.4: `trafficcontrol.NewManager` lost its `outboundManager` argument on the line after the second patched condition, so that hunk was rejected and re-applied by hand; the condition itself is unchanged upstream. 1.14.5 / 1.14.6 move the outbound / DNS manager initialization and add rule-action validation further down in `New`; both patched conditions and their neighbours are unchanged and the hunks applied as they were. `box.go` is unchanged in 1.14.8. Pinned by `TestBoxInstanceOptionalServicesNeedExplicitConfig` in `libcore/box_test.go` (minimal config registers neither the cache service nor the traffic manager and leaves no `cache.db`; positive controls for `cache_file` / `clash_api`). Mutation check (repeated on 1.14.3): with either clause restored the other box tests still pass and only leave a `cache.db` in the working directory (the cache service then also restores the selector's stored choice on start); the new test fails on it |
+| `44169a9b` | fix needCacheFile | `box.go` creates the cache service only when `experimental.cache_file` is present and enabled; a Clash API configuration alone does not enable it. 1.14.1: upstream itself removed the `\|\| options.PlatformLogWriter != nil` clause from `needClashAPI` (clash mode separation); the patch now only removes it from `needCacheFile`. 1.14.2-neko-1: the same clause also moved into the condition that creates `trafficcontrol.Manager` + `clashmode.Manager`; libcore always passes `PlatformLogWriter`, so both were always created — one more tracker per connection plus retained closed-connection metadata, though the app only reads them with the Clash API on. The patch drops the clause there too (back to the 1.14.0 condition `needClashAPI \|\| needAPIService`); without a clash mode manager, `clash_mode` rule items simply never match, and the app never emits them. 1.14.3: upstream rewrote `New` / `Start` / `Close` around a lifecycle scope, but both patched conditions are unchanged lines and the hunks applied as they were. 1.14.4: `trafficcontrol.NewManager` lost its `outboundManager` argument on the line after the second patched condition, so that hunk was rejected and re-applied by hand; the condition itself is unchanged upstream. 1.14.5 / 1.14.6 move the outbound / DNS manager initialization and add rule-action validation further down in `New`; both patched conditions and their neighbours are unchanged and the hunks applied as they were. `box.go` is unchanged in 1.14.8. Pinned by `TestBoxInstanceOptionalServicesNeedExplicitConfig` in `libcore/box_test.go` (minimal config registers neither the cache service nor the traffic manager and leaves no `cache.db`; positive controls for `cache_file` / `clash_api`). Mutation check (repeated on 1.14.3): with either clause restored the other box tests still pass and only leave a `cache.db` in the working directory (the cache service then also restores the selector's stored choice on start); the new test fails on it |
 
-Accepted upstream behavior (no patch):
+<a id="upstream-behavior"></a>
+
+## Accepted upstream behavior (no patch)
 
 - Doze and WireGuard: since 1.14.1 the WireGuard endpoint only reacts to
   `NetworkPause`/`NetworkWake`, while libcore's `Sleep()` sends `DevicePause`,
@@ -224,7 +232,11 @@ Accepted upstream behavior (no patch):
 The `1.12.x-neko-1` commits only bump `constant/version.go` and carry no code
 changes.
 
-Additional patches maintained by this fork (not from MatsuriDayo):
+<a id="local-patches"></a>
+
+## Additional patches maintained by this fork
+
+These changes were added after the original MatsuriDayo patch set.
 
 | Patch | Notes |
 |---|---|
@@ -285,8 +297,8 @@ fork's `*_test.go` additions) and the `go.mod`/`go.sum` divergence documented
 below. `./run lib check_versions` replays the artifact against a fresh clone
 and fails on any drift.
 
-Regenerate the artifact after EVERY change to this directory (from the repo
-root):
+Regenerate the artifact from the repository root whenever a file covered by the diff changes.
+Edits confined to this excluded management document leave the artifact unchanged.
 
 ```bash
 TMP=$(mktemp -d)
@@ -302,11 +314,16 @@ deterministic (`patch -p1` strips them). `command diff` bypasses shell aliases
 such as `diff --color`, which would leak into the file headers. `diff` exiting 1 just means
 "differences found", which is the expected outcome here.
 
-How to upgrade the base: clone upstream SagerNet/sing-box, merge or rebase the
+## Upgrading the base
+
+Clone upstream SagerNet/sing-box, merge or rebase the
 patches onto the new tag, resolve conflicts, replace this directory with the
 result (without `.git`), regenerate the patch artifact as above (renamed for
-the new tag and patch-set version), and update this file. The 1.13.18 → 1.14.0
-rebase extracted the patch set with `diff -ru` against the upstream tag and
+the new tag and patch-set version), and update this file.
+
+### Upgrade history
+
+The 1.13.18 → 1.14.0 rebase extracted the patch set with `diff -ru` against the upstream tag and
 re-applied it by hand — see git history. The 1.14.0 → 1.14.1 rebase used the
 same `diff -ruN` extraction plus `patch`; only `box.go` (needCacheFile) and
 `route/route.go` (NewTracker closure) needed manual conflict resolution. The
@@ -569,8 +586,8 @@ nothing) and no longer checks the peer public key length itself.
 Upstream changes checked against the app:
 - TUN: sing-tun has its own TCP/IP stack, used when `stack` is empty; the
   `stack` option is deprecated and goes away in 1.17. Since the app's 1.9.5-a3
-  the default writes no `stack`; `system` and, as a way back during the betas,
-  `gvisor` can still be chosen, so `with_gvisor` (now only for the TUN) stays.
+  the default writes no `stack`. The 1.9.5 release kept both `system` and the
+  legacy `gvisor` option, so `with_gvisor` (now only for the TUN) stays.
 - WireGuard endpoints run on sing-tun's stack instead of gVisor; `reserved`
   bytes are only written and cleared when they are not all zero.
 - HTTP outbound: over TLS it defaults to HTTP/2 with a fallback to 1.1. The app
@@ -605,6 +622,8 @@ the artifact was renamed with it (`sing-box-v1.15.0-beta.1-neko-1.diff` →
 `1.15.0-beta.1-neko-3` adds the VMess / VLESS packetaddr dial-order patch and
 the SSH `clientConn` lock (see the table); the artifact was renamed with it
 (`sing-box-v1.15.0-beta.1-neko-2.diff` → `sing-box-v1.15.0-beta.1-neko-3.diff`).
+
+<a id="shared-dependencies"></a>
 
 ## go.mod divergence from upstream
 

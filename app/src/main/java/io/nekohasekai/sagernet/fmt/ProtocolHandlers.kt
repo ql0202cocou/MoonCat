@@ -559,14 +559,12 @@ fun fillSniFromServerAddress(bean: AbstractBean) {
     }
 }
 
-// 强制解析把 serverAddress 改成 IP 之前调用：把空着的传输 Host 补成原来的域名。各核心在 Host 为空时都会退到服务器地址，
-// 改写后就成了 IP（sing-box v1.14.7 transport/v2raywebsocket/client.go 有 TLS 也取服务器地址并带端口，
-// v2rayhttpupgrade/client.go 没有 TLS 时取服务器地址；Xray v26.11.9 的 ws / httpupgrade / xhttp 没有 TLS 时取拨号地址；
-// trojan-go v0.10.6 的 websocket 取 remote_addr），前面有 CDN、按 Host 分流的反代或服务端设了 host 校验时请求会被拒。
-// 只补这几种传输：http（tcp 伪 HTTP 头 / h2）没写 Host 时两个核心都不取服务器地址，补了反而改变行为。
-// httpupgrade 与 xhttp 有 TLS / REALITY 时核心先取 SNI（sing-box v1.15.0-beta.1 transport/v2rayhttpupgrade/client.go，
-// Xray v26.11.9 transport/internet/httpupgrade/dialer.go 与 splithttp/dialer.go），补的是 SNI 而不是服务器地址。
-// 调用前 fillSniFromServerAddress 已把空着的 SNI 补成原域名。ws 两个核心不一致（sing-box 始终取服务器地址），仍补服务器地址
+// 强制解析时，在 fillSniFromServerAddress 之后、服务器地址改成 IP 之前补空 Host，避免按域名分流的反代收到 IP。
+// httpupgrade 和 xhttp 在 TLS / REALITY 下优先取非空 SNI，其余情况取原服务器地址
+// （sing-box 的 transport/v2rayhttpupgrade/client.go，Xray 的 httpupgrade/dialer.go 和 splithttp/dialer.go）。
+// ws 始终补原服务器地址。sing-box 的 v2raywebsocket/client.go 用服务器地址，Xray 有 TLS 时优先用 SNI，
+// 但强制解析时尚未选核，SNI 与服务器域名不同时无法同时保留两者的默认行为。Trojan-Go 的 ws 取 remote_addr。
+// http（TCP 伪 HTTP 头 / h2）留空时两核都不取服务器地址，补写反而会改变行为。
 fun fillHostFromServerAddress(bean: AbstractBean) {
     when (bean) {
         is StandardV2RayBean -> {

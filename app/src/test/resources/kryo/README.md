@@ -1,20 +1,24 @@
 # Kryo 兼容样本
 
-节点、分组、订阅和备份共用 Kryo 格式。每层先写自己的版本号（int），再调用
-`super.serialize`，最后写自己的字段。读取时按版本号走分支，格式变化只提升对应层的版本并保留旧读法。
-本目录存放**历史提交的实现写出的真实字节**，[兼容性测试](../../java/io/nekohasekai/sagernet/fmt/kryo/)
-用当前实现读取它们，逐字段核对。样本不是当前实现自己写出再读回的。
+这里保存历史实现和制样时工作树写出的真实字节，供当前实现逐字段核对。节点、分组、订阅和备份都使用 Kryo。
+每层先写版本号（int），再调用 `super.serialize`，最后写自己的字段。只提升格式有变化的层，保留其旧读法。
+
+**改格式前先[导出旧样本](#upgrade)。** 手写新增字段的预期，禁止用新读取器的结果回填。查看[制样步骤](#make-samples)、[历史覆盖](#coverage)或 [gRPC 的两种布局](#grpc-layouts)。
+
+[registry.json](registry.json) 的 `layers` 登记各层现行版号、已取样版本和缺样原因。[KryoCoverageTest](../../java/io/nekohasekai/sagernet/fmt/kryo/KryoCoverageTest.kt) 核对登记和覆盖，[KryoCompatTest](../../java/io/nekohasekai/sagernet/fmt/kryo/KryoCompatTest.kt) 核对读取结果。
+
+## 样本字段
 
 - `samples/<类名>.json`：每个类一份，`samples` 数组里每个样本记录：
   - `id`：`<类名>/<来源提交前 8 位>/<变体>`；
   - `class`：完整类名；`form`：`storage`（Room 列、备份里的格式）或 `share`（`ProxyGroup` 的分享链接格式，`export = true`）；
-  - `source`：来源提交的完整哈希、所属版本 tag（该提交没有 tag 时是包含它的最早一个 tag；HEAD 尚未发版，为 `null`）、
-    该提交元数据中的 `VERSION_NAME`（当前路径 `gradle/nb4a.properties`；历史路径为根目录 `nb4a.properties`，更早为 `sager.properties`）。部分来源提交可能已在
-    仓库里查不到，tag 记的是生成样本时的状态；样本字节不受影响；
+  - `source` 记录制样时的提交、tag 和应用版本。历史版本字段来自 `gradle/nb4a.properties`、根目录 `nb4a.properties` 或更早的 `sager.properties`。
+    当时没有直接 tag 的提交可记录包含它的最早 tag，尚未发版则为 `null`。工作树样本可能记录 `workingTreeBase` 和空的 `commit`。
+    部分旧提交在当前仓库里已无法查到，仍保留原始来源与字节。
   - `versions`：字节里各层写出的版本号（`AbstractBean` 指 `serialize` 之后的 extraVersion；嵌套的 bean / 订阅也列在内）；
   - `assigned`：生成时旧对象持有的全部字段值（`initializeDefaultValues` 之后再赋样例值；`default` 变体只做前者）；
   - `expected`：当前实现读出后**每个字段**应有的值，嵌套对象写成 `{"class", "fields"}`；
-  - `base64`：字节；`current`：是否为 HEAD 写出的当前版本样本。
+  - `base64` 保存样本字节。样本上的 `current: true` 标记当前格式的往返用例，制样提交可以早于当前检出。
 - `registry.json`：
   - `layers`：每一层的当前版本号（`current`）、有样本的版本（`sampled`）、没有样本的版本及原因（`unsampled`）；
   - `classes`：每个类从叶子到根依次写出的版本层；`skippedClasses`：不在通用 JVM 测试中运行的类及覆盖位置；
@@ -58,7 +62,7 @@ Hysteria v0–v4、Naive v0/v1、Trojan-Go v0（WebSocket）、Tuic v0 和 WireG
 
 ## 期望值的来源
 
-`expected` 由生成脚本按下面的规则逐字段写出，规则来自阅读 HEAD 的 `deserialize` / `initializeDefaultValues`，
+`expected` 由生成脚本按下面的规则逐字段写出，规则来自阅读制样时的 `deserialize` / `initializeDefaultValues`，
 没有运行当前实现：
 
 1. 旧实现**写进字节**、且当前格式仍保存的字段：取旧对象的值，再按当前 `initializeDefaultValues` 规整
@@ -88,13 +92,15 @@ StandardV2Ray 从 6 升到 7（K1）时字节布局只有版本号变，读取�
 在 bean 之外进行（数据库迁移、备份恢复、通用链接导入），bean 层读 v6 及以前的字节时不改任何公开字段，所以 v0–v6 样本的
 `expected` 照旧，不需要改写。
 
+<a id="make-samples"></a>
+
 ## 样本怎么来的
 
 工具不进仓库（一次性），步骤如下，照做可以重新生成同样的字节：
 
 1. **选提交。** 对每一层，用 `git log --follow` 找出写出版本号（`serialize` 里的 `writeInt(<字面量>)`）每次变化的提交 B，
    取 `B^`（该版本最后一次被写出的提交）。同一版本号内布局变过的也单独取（见覆盖表的说明）。另取最早的
-   `9d78e4f2`（全部类）与 HEAD（全部类，当前版本样本）。所有提交都在一条首父链上（这些提交本身不是合并提交）。
+   `9d78e4f2`（全部类）与制样时的工作树（全部类，当时的现行格式）。所有提交都在一条首父链上（这些提交本身不是合并提交）。
 2. **导出并编译那个提交的实现。** 用 `git show <提交>:<路径>` 导出：`fmt/` 与 `moe/matsuri/nb4a/proxy/` 下全部
    `*Bean.java`、`fmt/Serializable.kt`、`fmt/KryoConverters.java`、`ktx/Kryos.kt`、`database/SubscriptionBean.java`。
    序列化路径全部用原文件；只给与写出字节无关的依赖写最小的桩，凡是可能被序列化路径调用的桩一律抛异常，
@@ -124,35 +130,40 @@ Mieru TCP / UDP；Trojan-Go ws / original；Hysteria 1 / 2 与 v5 的「多端�
 `110f3b21`、`aa275d5e`、`bbbdf577`），用核对过校验值的 kryo 5.2.1 重新生成了它们的全部 175 个样本，与入库字节逐个相同。
 grpc 边界样本（来源提交都在这 12 个之内）直接用 5.2.1 写出，再用 5.6.2 写一遍，字节也逐个相同。
 
+<a id="coverage"></a>
+
 ## 覆盖表
 
-「层」是写版本号的那一级；VMessBean、InternalBean 没有自己的版本号。来源提交见 `registry.json` 的 `sources`。
+「层」指实际写入版本号的那一级。VMessBean、InternalBean 没有独立版号。现行版号以 [registry.json](registry.json) 的 `layers.*.current` 为准。
+`NekoBean` 依赖 Android 的 `JSONObject`，登记在 `skippedClasses`，由 [NekoBeanKryoTest](../../java/io/nekohasekai/sagernet/fmt/kryo/NekoBeanKryoTest.kt) 单独验证。
 
-| 层 | 当前 | 有样本的版本（来源提交） | 没有样本的版本及原因 |
-| --- | --- | --- | --- |
-| AbstractBean（extraVersion） | 1 | v1（所有 bean 样本） | v0：早于本仓库历史；读取时不参与分支 |
-| StandardV2RayBean | 8 | v0 布局 A `9d78e4f2`、`a82e5b4f`；v0 布局 B `8e976675`；v0 布局 C `680b362b`；v1 `607afa8c`；v2 `2c3a6164`；v3 布局 a `110f3b21`；v3 布局 b `aa275d5e`；v4 `04da8864`（另有 `bbbdf577` 实体内嵌）；v5 `329572d1`；v6 `dd8f56d3`（含实体内嵌）；v7 `90134fb5`（VMess / Trojan / HTTP / ShadowTLS 各一个全字段与默认值样本，另有 muxType = 3 的 VLESS 与 core = 2、Mux.Cool 的实体内嵌 VMess）、`9d46aca1`（VLESS / VMess / Trojan 的 xhttp 与 splithttp 各一个，旧实现只写 type，host / path 不落库）；v8 HEAD（同 v7 的那一组，另有 VLESS / VMess / Trojan 的 xhttp，带 host / path / mode / extra） | — |
-| TrojanBean | 2 | v2（每个 StandardV2Ray 来源提交、HEAD） | v0、v1：早于本仓库历史（读取分支是 StandardV2Ray 之前的旧布局） |
-| HttpBean | 0 | v0（同上） | — |
-| ShadowTLSBean | 0 | v0（同上） | — |
-| ShadowsocksBean | 3 | v2 `9d78e4f2`、`bbbdf577`（实体内嵌）、`dd8f56d3`（含实体内嵌）；v3 HEAD（Shadowsocks 加 `sUoTVersion`，全字段与默认值各一个） | v0、v1：早于本仓库历史 |
-| SOCKSBean | 2 | v1 `9d78e4f2`；v2 HEAD | v0：早于本仓库历史 |
-| HysteriaBean | 8 | v5 `9d78e4f2`、`814025e9`（含多端口地址）；v6 `eab03deb`；v7 `329572d1`；v8 HEAD | v0–v4：早于本仓库历史 |
-| MieruBean | 1 | v0 `19cb130f`（TCP 不写 mtu、UDP 写）；v1 HEAD | — |
-| NaiveBean | 3 | v2 `9d78e4f2`；v3 HEAD | v0、v1：早于本仓库历史 |
-| SSHBean | 0 | v0 `9d78e4f2`、HEAD | — |
-| TrojanGoBean | 1 | v1 `9d78e4f2`、HEAD | v0：早于本仓库历史 |
-| TuicBean | 4 | v1 `9d78e4f2`、`34a30127`；v2 `329572d1`；v4 HEAD | v0：早于本仓库历史；v3：历史上从未写出（d72b889 由 2 直接改为 4） |
-| WireGuardBean | 3 | v2 `9d78e4f2`、`329572d1`；v3 HEAD | v0、v1：早于本仓库历史 |
-| AnyTLSBean | 5 | v0 `5d74526b`；v1 `329572d1`；v2 `dd8f56d3`；v3 兼容测试接入样本；v4 证书固定、信任与默认值样本；v5 策略来源与本地 SOCKS 覆写样本（1.9.0-a9，工作基点 `0211f811`） | — |
-| ChainBean | 1 | v1 `9d78e4f2`、`bbbdf577`（实体内嵌）、HEAD | v0：早于本仓库历史 |
-| ConfigBean | 0 | v0 `9d78e4f2`、HEAD | — |
-| NekoBean | 0 | v0 `7d9798cc` | Android API 36 上使用该提交的 NekoBean、AbstractBean、KryoConverters 写入方法与 Kryo 5.2.1 生成 `android/NekoBean-v0.bin`。字段赋值见 `NekoBeanKryoTest`，由 Robolectric SDK 35 核对字段与逐字节往返。 |
-| SubscriptionBean | 5 | v1 `9d78e4f2`、`3fac5afe`、`19cb130f`、`629cdae1`；v2 `9220b316`；v4 `3bd39b94`；v5 HEAD | v0：早于本仓库历史；v3：历史上从未写出（57f4507 由 2 直接改为 4） |
-| SubscriptionBean（分享格式） | 0 | v0（每个分组分享格式样本） | — |
-| ProxyEntity | 1 | v0 `9d78e4f2`、`bbbdf577`；v1 `dd8f56d3`（内嵌 Shadowsocks 的是 ShadowsocksBean v2 的旧样本，内嵌链的仍是当前版本样本）、HEAD（内嵌 VMess）；内嵌 Shadowsocks v3 由 ShadowsocksBean 层的当前版本样本覆盖，ProxyEntity 层本身的格式没变 | — |
-| ProxyGroup（存储格式） | 2 | v0 `9d78e4f2`、`3fac5afe`；v1 `19cb130f`；v2 `629cdae1`、`9220b316`、`3bd39b94`、HEAD | — |
-| ProxyGroup（分享格式） | 2 | v0 `9d78e4f2`、`3fac5afe`、`19cb130f`、`629cdae1`；v1 `329572d1`；v2 HEAD | — |
+下表保留取样出处和同版布局差异。`HEAD` 沿用制样时的记法，指当时用于写入的工作树，可能含尚未提交的改动。具体基点见样本的 `source` 和登记表的 `sources`。
+
+| 层 | 有样本的版本与来源 | 没有样本的版本及原因 |
+| --- | --- | --- |
+| AbstractBean（extraVersion） | v1（所有 bean 样本） | v0：早于本仓库历史；读取时不参与分支 |
+| StandardV2RayBean | v0 布局 A `9d78e4f2`、`a82e5b4f`；v0 布局 B `8e976675`；v0 布局 C `680b362b`；v1 `607afa8c`；v2 `2c3a6164`；v3 布局 a `110f3b21`；v3 布局 b `aa275d5e`；v4 `04da8864`（另有 `bbbdf577` 实体内嵌）；v5 `329572d1`；v6 `dd8f56d3`（含实体内嵌）；v7 `90134fb5`（VMess / Trojan / HTTP / ShadowTLS 各一个全字段与默认值样本，另有 muxType = 3 的 VLESS 与 core = 2、Mux.Cool 的实体内嵌 VMess）、`9d46aca1`（VLESS / VMess / Trojan 的 xhttp 与 splithttp 各一个，旧实现只写 type，host / path 不落库）；v8 HEAD（同 v7 的那一组，另有 VLESS / VMess / Trojan 的 xhttp，带 host / path / mode / extra） | — |
+| TrojanBean | v2（每个 StandardV2Ray 来源提交、HEAD） | v0、v1：早于本仓库历史（读取分支是 StandardV2Ray 之前的旧布局） |
+| HttpBean | v0（同上） | — |
+| ShadowTLSBean | v0（同上） | — |
+| ShadowsocksBean | v2 `9d78e4f2`、`bbbdf577`（实体内嵌）、`dd8f56d3`（含实体内嵌）；v3 HEAD（Shadowsocks 加 `sUoTVersion`，全字段与默认值各一个） | v0、v1：早于本仓库历史 |
+| SOCKSBean | v1 `9d78e4f2`；v2 HEAD | v0：早于本仓库历史 |
+| HysteriaBean | v5 `9d78e4f2`、`814025e9`（含多端口地址）；v6 `eab03deb`；v7 `329572d1`；v8 HEAD | v0–v4：早于本仓库历史 |
+| MieruBean | v0 `19cb130f`（TCP 不写 mtu、UDP 写）；v1 HEAD | — |
+| NaiveBean | v2 `9d78e4f2`；v3 HEAD | v0、v1：早于本仓库历史 |
+| SSHBean | v0 `9d78e4f2`、HEAD | — |
+| TrojanGoBean | v1 `9d78e4f2`、HEAD | v0：早于本仓库历史 |
+| TuicBean | v1 `9d78e4f2`、`34a30127`；v2 `329572d1`；v4 HEAD | v0：早于本仓库历史；v3：历史上从未写出（d72b889 由 2 直接改为 4） |
+| WireGuardBean | v2 `9d78e4f2`、`329572d1`；v3 HEAD | v0、v1：早于本仓库历史 |
+| AnyTLSBean | v0 `5d74526b`；v1 `329572d1`；v2 `dd8f56d3`；v3 兼容测试接入样本；v4 证书固定、信任与默认值样本；v5 策略来源与本地 SOCKS 覆写样本（1.9.0-a9，工作基点 `0211f811`） | — |
+| ChainBean | v1 `9d78e4f2`、`bbbdf577`（实体内嵌）、HEAD | v0：早于本仓库历史 |
+| ConfigBean | v0 `9d78e4f2`、HEAD | — |
+| NekoBean | v0 `7d9798cc` | Android API 36 上使用该提交的 NekoBean、AbstractBean、KryoConverters 写入方法与 Kryo 5.2.1 生成 `android/NekoBean-v0.bin`。字段赋值见 `NekoBeanKryoTest`，由 Robolectric SDK 35 核对字段与逐字节往返。 |
+| SubscriptionBean | v1 `9d78e4f2`、`3fac5afe`、`19cb130f`、`629cdae1`；v2 `9220b316`；v4 `3bd39b94`；v5 HEAD | v0：早于本仓库历史；v3：历史上从未写出（57f4507 由 2 直接改为 4） |
+| SubscriptionBean（分享格式） | v0（每个分组分享格式样本） | — |
+| ProxyEntity | v0 `9d78e4f2`、`bbbdf577`；v1 `dd8f56d3`（内嵌 Shadowsocks 的是 ShadowsocksBean v2 的旧样本，内嵌链的仍是当前版本样本）、HEAD（内嵌 VMess）；内嵌 Shadowsocks v3 由 ShadowsocksBean 层的当前版本样本覆盖，ProxyEntity 层本身的格式没变 | — |
+| ProxyGroup（存储格式） | v0 `9d78e4f2`、`3fac5afe`；v1 `19cb130f`；v2 `629cdae1`、`9220b316`、`3bd39b94`、HEAD | — |
+| ProxyGroup（分享格式） | v0 `9d78e4f2`、`3fac5afe`、`19cb130f`、`629cdae1`；v1 `329572d1`；v2 HEAD | — |
 
 「早于本仓库历史」：本仓库的 git 历史从 NekoBox 的首个提交 `7d9798c`（2023-03-15）开始，那时这一层已经写出更高的版本号；
 这些低版本分支是为上游 SagerNet / Matsuri 的旧数据保留的，本仓库里没有写它们的实现，不伪造样本。
@@ -168,6 +179,8 @@ grpc 边界样本（来源提交都在这 12 个之内）直接用 5.2.1 写出�
 - StandardV2Ray v1、v2 的 grpc 一律多写（`e805fe7`–`4326aab^` 之间），v4 起一律只写 path。
 - 其余带条件写出的字段（Mieru v0 的 mtu、SSH 的认证字段、Trojan-Go 的 ws 字段、StandardV2Ray v0–v2 的 ECH 子字段）
   都有取不同分支的样本。
+
+<a id="grpc-layouts"></a>
 
 ## grpc 的两种布局
 
@@ -205,11 +218,13 @@ ECH 开与关在变体间交替（布局 C 覆盖 ECH 块的两种写法）。
 其余条件（allowInsecure 与 mux 的 boolean 检查、预读吞掉异常、两种读法都读不通时维持多写）在寻常取值下没有找到能单独
 暴露它们的节点，只由一次性的随机差分验证覆盖。
 
+<a id="upgrade"></a>
+
 ## 升版本号时怎么补样本
 
 给某一层（例如 `TuicBean`）升版本号、改字段时：
 
-1. **先**在改代码之前，用升级前的实现（当前 HEAD）导出这一层旧版本的样本：照「样本怎么来的」第 2–4 步，或在 JVM 单测里
+1. **先**在改代码之前，用尚未修改的旧写入器导出这一层旧版本的样本：照「样本怎么来的」第 2–4 步，或在 JVM 单测里
    直接用当前实现写出（此时它就是「旧实现」），把字节、`assigned`、`source`（当前提交与版本）记下来；已有的 `current`
    样本就是升级前实现写出的，可以直接把它们的 `current` 改为 `false`，作为旧版本样本保留。
 2. 再改代码：新版本号、新字段的写入，以及 `deserialize` 里旧版本的分支。
@@ -227,7 +242,7 @@ v3 仅在 AnyTLS 层的 enableECH 后追加 compatibilityTest。v0–v2 从未�
 读取分支明确置 false，旧节点不进入兼容路径。旧样本的字节、assigned 和既有字段期望均保留，
 只据此规则为 expected 添加 false；旧 v2 样本改为历史样本。
 2026-11-04 的两个 v3 样本由工作区生产 KryoConverters.serialize 实际写出，分别覆盖普通节点和
-显式测试节点。尚无提交，因此 source.commit 为 null，workingTreeBase 记录基点；所有字段期望按
+显式测试节点。制样时改动尚未提交，`source.commit` 为 `null`，`workingTreeBase` 记录基点。所有字段期望按
 赋值与格式手写，不从反序列化结果回填。
 
 ## AnyTLS 独立证书策略（v4）
@@ -238,7 +253,7 @@ v4 在 compatibilityTest 后追加 certificatePolicy（0 固定、1 信任）。
 
 所有旧样本的字节、assigned、source 与既有字段期望保持不变，只按读取分支为 expected 添加 -1，并取消旧 current 标记。
 2026-11-05 的三个 v4 样本由生产序列化实际写出，分别覆盖固定、信任和默认值；赋值和期望手写，未从反序列化结果回填。
-source.commit 为 null，workingTreeBase 指向本轮工作基点；ProxyEntity 与 AbstractBean 层版本不变。
+`source.commit` 为 `null`，`workingTreeBase` 指向制样时的基点。ProxyEntity 与 AbstractBean 层版本不变。
 
 ## AnyTLS 策略来源与本地 SOCKS 覆写（v5）
 

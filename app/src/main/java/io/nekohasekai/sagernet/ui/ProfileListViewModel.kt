@@ -323,8 +323,7 @@ class ProfileListViewModel(private val handle: SavedStateHandle) : ListViewModel
     }
 
     fun commitMove() {
-        // swap out the pending moves on the main thread: move() adds
-        // to `updated` there while the write below iterates it
+        // 主线程先复制待写集合，后续拖动就不会改到后台正在遍历的集合。
         val updated = HashSet(updated)
         this.updated.clear()
         dragging = false

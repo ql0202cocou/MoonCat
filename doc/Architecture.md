@@ -36,7 +36,7 @@ The UI reads profiles through repositories. Configuration generation captures it
 
 ## 应用代码 / App packages
 
-应用代码主要位于 [`app/src/main/java/io/nekohasekai/sagernet/`](../app/src/main/java/io/nekohasekai/sagernet/)，另有一组代码位于 [`app/src/main/java/`](../app/src/main/java/)。
+应用主包是 [`io/nekohasekai/sagernet/`](../app/src/main/java/io/nekohasekai/sagernet/)。平台回调、sing-box 配置模型和部分协议实现在 [`moe/matsuri/nb4a/`](../app/src/main/java/moe/matsuri/nb4a/)。
 
 | 包 | 职责 | 建议先读 |
 | --- | --- | --- |
@@ -53,9 +53,7 @@ The UI reads profiles through repositories. Configuration generation captures it
 
 ## 构建与验证 / Build and test
 
-环境要求见[根 README](../README.md#构建)。以下命令都在仓库根目录运行。
-
-先在仓库根目录准备不入库的构建产物。建议为绑定工具单独设置 `GOPATH` 和 `GOBIN`。
+环境要求见[根 README](../README.md#构建)。绑定工具如何选择 SDK、设置 Go 版本和生成 AAR 见 [MoonCatCore 构建说明](../libcore/README.md#build-environment)。在仓库根目录准备以下产物，建议为绑定工具单独设置 `GOPATH` 和 `GOBIN`。
 
 Run the three preparation commands from the repository root. Use separate `GOPATH` and `GOBIN` directories for the binding tools.
 
@@ -70,15 +68,19 @@ Run the three preparation commands from the repository root. Use separate `GOPAT
 | 命令 | 作用 |
 | --- | --- |
 | `./gradlew app:assembleOssDebug` | 构建调试包 |
-| `./gradlew app:testOssDebugUnitTest` | JVM 测试，包含 Golden 和截图比较 |
+| `./gradlew app:testOssDebugUnitTest` | JVM 测试，含 Golden、截图、编译后的依赖边界、核心版本和补丁测试包覆盖 |
 | `./gradlew app:lintOssRelease` | Android lint，警告视为错误 |
 | `./run lib test` | libcore 的 Go 测试，不含内嵌的 sing-box 模块 |
 | `./run lib check_versions` | 核对多处固定的版本，并联网比对 sing-box 上游与补丁 |
 | `./run lib govulncheck` | 扫描 Go 依赖漏洞，升级 Go 工具链、核心或依赖后运行 |
-| `python3 -m unittest discover -s buildScript/tests -v` | 构建脚本测试 |
+| `python3 -m unittest discover -s buildScript/tests -v` | 构建脚本测试，含项目维护的 Markdown 相对链接与锚点检查。目标须在 Git 索引中 |
 | `python3 -m unittest discover -s buildScript/golden -v` | Golden 脚本测试 |
 
 完整 Go 验证需把 `NEKO_TEST_GEOIP_DB` 和 `NEKO_TEST_GEOSITE_DB` 指向 `app/src/main/assets/sing-box/` 内两库的绝对路径。libcore 与 sing-box 的竞态测试命令见 [libcore.yml](../.github/workflows/libcore.yml)。
+
+`DependencyBoundaryTest` 从主源码对应的 JVM 类检查界面对 DAO、数据库对后台服务、纯构建对全局状态的直接引用。拆分纯构建文件时同步维护 `pureFiles`。间接调用和运行时行为仍需审查。
+
+The JVM suite checks direct bytecode dependencies, core versions and race package coverage. The Python suite checks repository links in maintained Markdown against the Git index. Run the Go race tests separately.
 
 ## 测试资料 / Test data
 
@@ -93,6 +95,6 @@ The JVM tests compare run, test and export results against the committed fixture
 | 序列化样本 | [kryo/README.md](../app/src/test/resources/kryo/README.md)：历史节点数据的兼容样本 |
 | 数据库迁移 | [SagerDatabaseMigrationTest.kt](../app/src/test/java/io/nekohasekai/sagernet/database/SagerDatabaseMigrationTest.kt)，表结构在 [`app/schemas/`](../app/schemas/) |
 
-`./run golden collect` 会在设备上安装调试包并写入测试数据，只应在可丢弃的模拟器上运行，并用 `ANDROID_SERIAL` 指定设备。使用 `./run golden compare <采集目录>` 比较结果。
+配置变更按[临时采集与比较](../app/src/test/resources/golden/README.md#quick-start)验证。采集会安装调试包并写入测试数据，只对 `ANDROID_SERIAL` 指定的可丢弃模拟器运行。需要观察真实进程启动时，另看[服务实测](../app/src/test/resources/golden/README.md#measure)。
 
-Use a disposable emulator for Golden collection. Compare the output before reviewing any baseline changes. The Go race checks in CI cover both the main module and selected packages in the nested sing-box module.
+Use a disposable emulator for [Golden collection and comparison](../app/src/test/resources/golden/README.md#quick-start). [Service measurements](../app/src/test/resources/golden/README.md#measure) start the service separately. The Go race checks in CI cover both the main module and selected packages in the nested sing-box module.

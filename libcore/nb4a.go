@@ -90,7 +90,6 @@ func InitCore(process, cachePath, internalAssets, externalAssets string,
 	intfBox.Store(if2)
 	useProcfs.Store(if2.UseProcFS())
 
-	// Working dir
 	tmp := filepath.Join(cachePath, "../no_backup")
 	if err := os.MkdirAll(tmp, 0755); err != nil {
 		log.Println("failed to create working dir:", err)
@@ -105,7 +104,6 @@ func InitCore(process, cachePath, internalAssets, externalAssets string,
 	externalAssetsPath.Store(externalAssets)
 	internalAssetsPath.Store(internalAssets)
 
-	// Set up log
 	if maxLogSizeKb < 50 {
 		maxLogSizeKb = 50
 	}
@@ -120,14 +118,12 @@ func InitCore(process, cachePath, internalAssets, externalAssets string,
 	// nekoutils
 	nekoutils.Selector_OnProxySelected = if1.Selector_OnProxySelected
 
-	// Set up some component
 	ready := make(chan struct{})
 	assetsReady.Store(&ready)
 	go func() {
 		defer close(ready)
 		defer device.DeferPanicToError("InitCore-go", nil)
 
-		// certs
 		pem, err := os.ReadFile(filepath.Join(externalAssetsDir(), "ca.pem"))
 		if err == nil {
 			updateRootCACerts(pem)

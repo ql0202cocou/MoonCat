@@ -29,12 +29,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-// QUALITY-004：协议类型 × 转换入口的契约测试。ProtocolInventory.PROTOCOLS 列出全部协议，下面的 EXPECTED 登记表
-// 对每个类型写明它在各入口的状态；测试把登记表和生产代码的真实分派逐项对账，并核对登记表覆盖了 ProxyEntity 里的
-// 每个 TYPE_*。新增协议时：加 TYPE_* 常量、PROTOCOLS 一行、EXPECTED 一行，漏一处这里就失败；
-// 登记表写的是「应该怎样」，实际分派不一致（漏了某个 when 分支）同样失败。
-// 范围：ProtocolHandlers.kt 的各分派、editor 入口、通用链接类型表、Kryo 转换器与登记、构建入口（黄金场景）。
-// 分享链接的导出 / 解析见 ProtocolLinkTest，bean 的 Kryo 往返见本类的 Kryo 部分（历史字节的兼容由 KryoCompatTest 管）
+// 每个 ProxyEntity.TYPE_* 都要在 ProtocolInventory.PROTOCOLS 登记 bean，并在 EXPECTED 独立声明各入口的预期。
+// 逐项核对实际分派，既能发现漏登记，也能发现漏写的 when 分支。覆盖编辑器、通用链接、Kryo 和黄金构建场景。
+// 专属分享链接的往返见 ProtocolLinkTest，历史字节兼容见 KryoCompatTest。
 class ProtocolContractTest {
 
     companion object {

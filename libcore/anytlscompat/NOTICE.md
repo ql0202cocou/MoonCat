@@ -13,6 +13,9 @@
 
 固定来源：[mihomo v1.19.33](https://github.com/MetaCubeX/mihomo/tree/v1.19.33)。
 
-会话库使用 [SagerNet/sing-anytls](https://github.com/SagerNet/sing-anytls/tree/580984e4d8cb10f1c5e88d7ec14cfe4d955d66e6)，提交 `580984e4d8cb10f1c5e88d7ec14cfe4d955d66e6`（GPL-3.0-or-later），通过 Go 模块依赖引用，未复制或修改库源码。
+会话库 [SagerNet/sing-anytls](https://github.com/SagerNet/sing-anytls)（GPL-3.0-or-later）通过 Go 模块依赖引用，未复制或修改库源码。
+TLS 与 uTLS 分别使用 `github.com/metacubex/tls` 和 `github.com/metacubex/utls`，许可证随对应模块提供。
+当前依赖版本和本地替换见 [libcore/go.mod](../go.mod)，校验和见 [libcore/go.sum](../go.sum)。
 
-TLS 与 uTLS 分别依赖 `github.com/metacubex/tls v0.1.9`、`github.com/metacubex/utls v1.8.8`，其许可证随对应模块提供。所有传递依赖与校验和固定于`libcore/go.mod` / `libcore/go.sum`。vendored sing-box 通过本地 `replace` 引用；共同 uTLS 依赖同步升级到 v1.8.8，记录在 `sing-box/NEKO.md`。
+2026-11-04 首次接入时使用 [sing-anytls 提交 `580984e4d8cb`](https://github.com/SagerNet/sing-anytls/tree/580984e4d8cb10f1c5e88d7ec14cfe4d955d66e6)、
+TLS v0.1.9 和 uTLS v1.8.8。后续与内嵌 sing-box 同步升级依赖的记录见 [NEKO.md](../sing-box/NEKO.md)。

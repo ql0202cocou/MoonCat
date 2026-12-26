@@ -1,113 +1,53 @@
-# 配置输出基线（golden）
+# 配置输出基线（Golden）
 
-这里存的是在 Android 模拟器上采集的配置输出基线。之后的每次改动（设置注入、外核生成器改写序列化等）都重跑采集，
-用比较工具与这份基线对照；JVM 黄金测试也以这里的 `input.json` 为输入。产物里的地址、凭据、密钥全部是虚构的
-（见「夹具」一节）。
+这里保存运行、测速、导出三种模式的输入和预期输出。地址、凭据和密钥均为[虚构夹具](#fixtures)。
 
-基线现状与沿用的约定：
+[采集](#quick-start) · [比较](#compare) · [JVM 测试](#jvm) · [核心初始化](#core-init) · [格式](#format) · [场景](#fixtures) · [服务实测](#measure) · [历史变更](#history)
 
-- `manifest.json` 记录移除 mihomo 时（2026-11-05）的采集：sing-box 1.14.4-neko-2、Xray v26.10.21。升级核心时只做对照、
-  不整体重采。
+<a id="quick-start"></a>
+
+## 临时采集与比较
+
+改配置生成时，先用 [JVM 黄金测试](#jvm)检查纯构建，再采集并比较 Android 上的实际产物。采集只编进 debug 包，
+覆盖设置、Room、PackageCache、插件探测和内置 Xray 配置校验。要观察启动和进程行为，请另用 [measure](#measure)。
+
+**只使用可丢弃的模拟器。** 采集会安装调试包、写入夹具，并在结束时清空节点、分组和规则。先按[构建说明](../../../../../doc/Architecture.md#build-and-test)
+准备 AAR、资源和 Xray，确认 `ANDROID_HOME` 指向 SDK。用 `adb devices` 核对序列号，再从仓库根目录运行。
+
+```bash
+# 将 emulator-5554 换成目标模拟器的序列号
+out=$(mktemp -d) &&
+  ANDROID_SERIAL=emulator-5554 ./run golden collect --out "$out" &&
+  ./run golden compare "$out"
+```
+
+**先看差异，再决定哪些预期需要改。** 禁止直接覆盖基线或按实际输出回填[诊断与警告](../golden-jvm/expected-diagnostics.json)。
+`collect` 不指定输出位置时也会新建临时目录。已有采集结果可直接[比较](#compare)。[整体覆盖与清库](#replacement)另有适用条件。
+
+<a id="current"></a>
+
+## 当前约定
+
+可从[三种模式](#modes)查产物范围，或按文件查 [manifest.json](#manifest)、[input.json](#input)、[result.json](#result)。
+
+- AnyTLS 由 sing-box 承载，场景 ID 中的 `mihomo` 沿用历史命名。符合[原生覆写条件](../../../../../libcore/anytlscompat/README.md)的
+  `sb-anytls-native-overrides` 三种模式均成功。私有出站 `neko-anytls` 不支持通用导出，即使只出现在规则目标中也要使整个导出失败。
+  `mihomo-anytls-local-override` 仍带旧本机 SOCKS 覆写，运行、测速、导出均应失败。
+- `manifest.json` 记录移除 mihomo 时（2026-11-05）的采集：sing-box 1.14.4-neko-2、Xray v26.10.21。升级核心时另行采集比较，
+  保留历史清单中的版本信息。
 - 格式 v3：接 Xray 的本机 socks 出站带本次构建的凭据，Xray 各入站（`auth` / `accounts`，关掉 `log.access`）要求同一组
-  凭据；跳实例记录 `localAuth`，凭据登记进 `dynamic.secrets`。四种插件核心的入站不认证，sing-box 接它们的 socks 出站
+  凭据。跳实例记录 `localAuth`，凭据登记进 `dynamic.secrets`。四种插件核心的入站不认证，sing-box 接它们的 socks 出站
   也不带凭据。
 - 测某个核心上的特性或合并配置的场景，夹具手动指定原来的核心（自动选核会换核时只改 `input.json` 的 `core`）。
 - 选择器按分组的用户顺序输出成员，同序按节点 id，多个成员共用的标签只列一次。两个 `multi-selector-*-members` 链场景的运行基线调整了成员顺序，选中项仍作默认值。
-- 局部的有意变化：按审查过的差异修改受影响的文件，再在模拟器上重采集、对照一致；不整体替换基线，`manifest.json`
+- 局部的有意变化：按审查过的差异修改受影响的文件，再在模拟器上重采集、对照一致。`manifest.json`
   保持上一次整体采集。逐次的经过见 git 历史。
-- K2（XHTTP）把 StandardV2Ray 层的 Kryo 版本号升到 8，随后在模拟器上局部重采：全部 `input.json` 的 StandardV2Ray 系 bean
-  （VMess / VLESS / Trojan / HTTP / ShadowTLS）字节里只有这一层的版本号由 7 变 8，`GoldenInputTest` 恢复逐字节检查；新增
-  15 个 `k2-` 场景；`sb-vmess-unknown-transport`、`xray-vless-unknown-transport` 与 `selector-bad-members` 的成员 7
-  原来用 xhttp / splithttp 当「未知传输」，K2 起 xhttp 是支持的传输，三处夹具换成 kcp。`manifest.json` 只更新场景数、
-  计数与校验次数，其余仍是 K1b 那次整体采集。
-- AnyTLS 兼容测试接入（2026-11-04）：63 份 input.json 中的 72 个 AnyTLS 记录只更新 Kryo 字节，
-  AnyTLS 层版本 2 → 3、enableECH 后追加 false。逐条核对长度只增 1、移除新增零字节后其余字节相同；
-  其他输入字段、357 × 3 的所有输出和预期诊断保持原样。原 v0–v2 字节仍在 kryo 历史样本中验证，
-  不涉及用户数据库迁移。采集来自全新临时 Android 37.2 ARM64 / 16 KB 模拟器。
-- 导出不写 Clash API 控制接口（2026-11-30）：导出的配置不带本机 secret，sing-box 遇到空 secret 不做认证，
-  `settings-clash-api` 的 `export/export.txt` 按此删去 `experimental.clash_api`，运行与测速模式不变。
-- IP 字面量判断统一（2026-11-30）：`isIpAddress` / `isIpAddressV6` 的 IPv6 改为严格解析（含 IPv4 内嵌写法），
-  `address/corpus.json` 只有 9 条输入的这两列与 `wrapIPV6Host` 变化（`::ffff:192.0.2.1` 等 4 条变为地址，
-  `[::1]:53`、`2001:db8:::1` 等 5 条不再算地址），在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后替换该文件，
-  其余 368 个场景三种模式的产物与基线一致（同次采集也覆盖 sing-box 1.14.6-neko-1、Xray v26.11.9）。
-- 默认出口显式设置（2026-12-05）：`route.final` 由「只在出口为 endpoint 时设成 `proxy`」改为总是设成 `proxy`。
-  改动前统计全部基线：没设 `final` 的配置 `proxy` 都是首个出站，sing-box 的默认出口不变。833 份产物
-  （导出第 0 段 243、运行 292、测速 298）只在 `route` 里多出 `"final": "proxy"`，按此逐份插入这一行，其余字节不变；
-  自定义 JSON 自带 `route.final` 的场景（`custom-node-config-json` 的 `direct` 等）照旧。在全新临时 Android 37.2
-  ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
-  基线覆盖不到的自定义 JSON 行为随之改变，维护者确认保留：用 `"+outbounds"` 插到最前的出站不再顺带成为默认出口，
-  要改默认出口须在自定义 JSON 里写 `route.final`；节点自定义 JSON 改掉出站 `tag` 后找不到 `proxy`，测速报错
-  （这类配置运行本就不通）。
-- 映射入站先于内置 DNS 劫持（2026-12-05）：映射入站把目的地改写成外核跳的服务器再路由，`port 53` / `protocol dns`
-  两条 `hijack-dns` 排在映射入站规则之前时，服务端口为 53 的外核跳被当成 DNS 截走。改为两条劫持紧接在开头的映射入站
-  规则之后，sniff / resolve 仍在最前，用户规则仍在劫持之后。257 份产物（运行 146、导出第 0 段 111；测速不加内置规则，
-  不变）只有 `route.rules` 里这两条挪位，按此逐份改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上
-  重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
-- 不能映射的外核跳只能最先拨号（2026-12-05）：faketcp 的 Hysteria 1、NekoBean 不经映射，自己直连服务器；放在链中间时
-  本机 SOCKS 出站带 `detour` 到前一跳，前一跳会去连它自己的 127.0.0.1，配置不可用。改为规划时整跳拒绝。
-  `chain-hy1-faketcp-middle` 三种模式由出配置改为报错；`group-dns-hy1-chain` 原本靠 faketcp 中间跳覆盖「别组不映射的跳
-  带 resolver」，这一情形已不存在，中间跳改为 wechat-video（改名 `golden-gdnshy-middle`、服务器
-  `hy1-middle.example.net`），改为覆盖「经映射的别组中间跳不带 resolver、不走分组 DNS」。只有这两个场景变化，在全新临时
-  Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
-- 选择器模式下指向选中成员的规则（2026-12-05）：以前编译成 `proxy`，即选择器本身，连接中切换成员后这条规则跟着换节点。
-  改为用这个成员自己的 tag，与指向其他成员的规则一致；选「代理」的规则仍是 `proxy`。测速与导出不建选择器，不变。
-  这个成员出站随之进入规则统计出站（`ruleTags`），选择器模式每轮多查它，字节记给该成员。
-  只有 `selector-rule-targets/run/sing-box.json` 里这条规则的 `outbound` 由 `proxy` 改为 `golden-selr-vmess`，按此改写、
-  其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
-  （sing-box 1.14.7-neko-2、Xray v26.11.9）。
-- 「解析目标地址」排在映射入站之后（2026-12-05）：全局 `resolve`（策略取 IPv6 模式）以前紧跟 sniff、排在映射入站规则
-  之前，外核跳的服务器地址先按 IPv6 模式解析，与内部核心跳的服务器地址策略不一致，查询失败还会直接拒绝连接。改为插在
-  开头的映射入站规则之后、两条 DNS 劫持之前，sniff 仍在最前。只有 `settings-resolve-destination`、`-ipv6-prefer`、
-  `-ipv6-out-of-range` 三个场景的运行产物与导出第 0 段共 6 份里这条规则后移一位，按此改写、其余字节不变。在全新临时
-  Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-3、Xray v26.11.9）。
-- 外核 ws / httpupgrade 空 Host 补服务器地址（2026-12-05）：Xray（v26.11.9）的 ws / httpupgrade 在 host 为空时依次取
-  TLS 的 serverName、拨号地址，Trojan-Go（v0.10.6）的 websocket 取 `remote_addr`；经映射时拨号地址是 127.0.0.1，发出
-  `Host: 127.0.0.1`。改为 Xray 无 TLS、Trojan-Go 经映射时补上服务器地址（IPv6 带方括号），与直连时核心自己发的相同；
-  Xray 加 TLS 时仍不写，由 serverName 兜底（与 xhttp 原有做法相同）。基线里只有 `xray-vmess-ws` 是无 TLS、空 Host 的
-  ws 节点：运行、测速的 `ext-0.xray-plugin.json` 与导出第 1 段的 `wsSettings` 各多出 `"host": "vmess.example.com"`，
-  按此改写、其余字节不变；httpupgrade 无 TLS 与 Trojan-Go ws 空 Host 没有场景，由 `XrayConfigTest`、`TrojanGoConfigTest`
-  覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box
-  1.14.7-neko-4、Xray v26.11.9）。
-- 不支持的 DNS 地址报错只给 scheme（2026-12-06）：报错原来带完整地址，用户信息、主机、路径里可能有令牌，并会进启动
-  错误与日志。改为 `unsupported DNS server scheme: <scheme>`（scheme 不是可显示的短值时为 `(value not shown)`）。
-  只有 `settings-dns-direct-dhcp` 三种模式与 `settings-dns-unknown-scheme` 的运行、导出共 5 份 `result.json` 的
-  `error.message` 变化（测速不建远程 DNS，`settings-dns-unknown-scheme` 的测速照常出配置），按此改写、其余字节不变。
-- Gson 2.14.0 → 2.15.0（2026-10-24）：解析器在读完键名后更新 JSON 路径（google/gson#3098），自定义出站 JSON 写坏时的
-  报错路径由 `path $.` 变成 `path $.golden-broken`。`custom-outbound-json-invalid` 三种模式的 `result.json` 与
-  `selector-bad-members` 成员 6 的预期按此修改，与早就带键名的 `custom-node-outbound-json-invalid` 一致；报错只多出键名，不含取值。
-- VLESS 的 vision 流控下一律写 xudp（2026-12-09）：以前没选包编码时写空串，sing-box 按原生 UDP 命令发，这条命令不带流控，
-  sing-box 服务端以 `flow mismatch` 拒绝（Xray 服务端放行）；改写 `xudp` 后两种服务端都通。显式选了 packetaddr 的也写 xudp
-  （它走同一条命令，两种服务端都不通；基线里没有这种场景）。
-  只有 `sb-vless-vision-mux` 的三份产物（运行、测速、导出第 0 段）里这个出站的 `"packet_encoding": ""` 改为 `"xudp"`，
-  按此改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
-  （sing-box 1.14.8-neko-1、Xray v26.11.9）。
-- 升级到 sing-box 1.15（2026-12-16）：HTTP 出站在 1.15 带 TLS 时默认先试 HTTP/2，应用写死 `"version": 1` 保持原来的行为。
-  `sb-http`、`sb-https` 的运行、测速、导出第 0 段与 `selector-name-collision` 的运行共 7 份产物里，HTTP 出站各多出这一行。
-  1.15 又新增了整证书固定（只认叶子证书），选核拒绝的说明由 `it only pins public keys` 改为
-  `it only matches the leaf certificate`：`xray-vmess-certpin-quic`、`k1-trojan-certpin-smux`、`k1-vmess-certpin-ech-auto`、
-  `sb-trojan-certpin` 三种模式共 12 份 `result.json` 与 `golden-jvm/expected-diagnostics.json` 的报错文字随之变化，选核结论不变。
-  按这两条改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
-  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
-- TUN 默认改用 sing-box 的默认协议栈（2026-12-16）：「TUN 实现」的存储值 0 由 gVisor 改为默认，不再写 `stack`；旧取值 2
-  （Mixed）按默认处理。533 份产物（运行与导出第 0 段）里 tun 入站的 `"stack": "gvisor"`（531 处）与 `"stack": "mixed"`
-  （2 处，`settings-tun-mixed`）整行删去，`settings-tun-system` 照旧，其余字节不变。新取值 3（gVisor）没有场景，由
-  `TunImplementationTest` 覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
-  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
 
-采集入口只编进 debug 包（`app/src/debug/`）。采集入口与实测入口长期保留：
-JVM 黄金测试（见「JVM 黄金测试」一节）不覆盖 Android 一侧的外壳（DataStore 的默认值、Room 读取事务、
-PackageCache、插件探测）与内置核心对合并配置的校验，这两样只有模拟器重新采集能对照。这份基线不随入口删除。
+<a id="collect"></a>
 
 ## 重新采集
 
-```bash
-export ANDROID_HOME=$HOME/Library/Android/sdk
-ANDROID_SERIAL=emulator-5554 ./run golden collect            # 写到新建的临时目录
-ANDROID_SERIAL=emulator-5554 ./run golden collect --golden   # 写到本目录（保留本 README，其余整体替换）
-ANDROID_SERIAL=emulator-5554 ./run golden collect --out <目录> # 写到指定的空目录
-```
-
-脚本（`buildScript/golden/collect.sh`）依次：核对 `app/executableSo/<abi>/` 下的 Xray 与
+[采集脚本](../../../../../buildScript/golden/collect.sh)依次核对 `app/executableSo/<abi>/` 下的 Xray 与
 `buildScript/lib/plugins.sh` 固定的 sha256 → 构建并安装 oss debug 包（`adb install -r`，保留数据）→
 核对设备 APK 与本地 APK 的 SHA-256，再执行
 
@@ -126,7 +66,7 @@ adb shell content call --uri content://moe.nb4a.debug.golden --method collect \
 命令行会超出长度上限，所以只传总数与前若干条；`PackagedSha256` 取自本次安装的 APK。call 同步返回，`status=ok` 才算成功，失败时 `message`
 给出原因）→ 用
 `adb exec-out run-as moe.nb4a.debug tar -cf - -C files golden-out` 取回 → 写到目标目录。
-其它选项：`--no-build`（不构建，直接装上一次构建的 APK）、`--no-install`（用设备上已装的包）、`--allow-wipe`。
+用 `--no-build` 跳过构建并安装上次的 APK，用 `--no-install` 跳过构建和安装，复用设备上已装的包。
 
 APK 只按 `app/build/outputs/apk/oss/debug/output-metadata.json`（Gradle 每次构建写出的清单）选：取设备 ABI 对应的
 那一项，没有就取 universal，文件名以清单为准，不按目录里的文件名猜（目录里常留着旧版本的 APK）。`--no-build` 与
@@ -147,6 +87,19 @@ APK 只按 `app/build/outputs/apk/oss/debug/output-metadata.json`（Gradle 每�
 - 环境检查：Xray / Trojan-Go / Naive / Mieru / Hysteria 任一插件解析到可信外部提供方时拒绝。Xray 须选中 APK 内可执行的
   `libxray.so`，文件哈希须与脚本使用的 APK 相符。安装前脚本会按当前 ABI 核对包内 Xray 的上游 SHA-256；
   复用曾经剥离符号的旧 APK 时，用项目固定的 NDK 对已核验的上游原件执行相同的 strip，再核对摘要。
+
+<a id="replacement"></a>
+
+### 整体覆盖与清库选项
+
+这两个开关作用于不同位置。常规验证都不需要。
+
+| 选项 | 影响 |
+| --- | --- |
+| `collect --golden` | 覆盖仓库的 `app/src/test/resources/golden/`。脚本只保留根目录的 README.md，与 `--out` 互斥。只有明确决定整体更新基线时才使用，仍须逐项审查差异。 |
+| `--allow-wipe` | 允许采集或实测替换设备上非本工具写入的数据。确认选中了可丢弃的模拟器后再考虑使用。它不能解除另一项任务占用数据库的保护。 |
+
+<a id="compare"></a>
 
 ## 比较
 
@@ -174,6 +127,8 @@ APK 只按 `app/build/outputs/apk/oss/debug/output-metadata.json`（Gradle 每�
 socks 出站中经上述规则确认的凭据）。`input.json` 与 `address/corpus.json` 顶层的 `formatVersion` 不比较。它用来证明加认证的改动只多出
 了认证：两侧可以一侧带认证（v3）、一侧不带（v2）。
 
+<a id="core-init"></a>
+
 ## 内置核心初始化检查
 
 JVM 黄金测试与模拟器采集都只比对产物、逐个试建出站，不会让 sing-box 初始化整份配置，DNS 路由、路由规则这一层的拒绝
@@ -189,6 +144,8 @@ NEKO_TEST_GEOSITE_DB=$PWD/app/src/main/assets/sing-box/geosite.db ./run lib test
 
 没设这两个变量时跳过用到 geo rule-set 的配置；CI 的 Go Test 步骤会设。改了生成器的 DNS、路由等非出站部分，基线更新后
 要跑这一项，它只说明内置核心接受配置，连接是否正常仍要在模拟器上实测。
+
+<a id="jvm"></a>
 
 ## JVM 黄金测试
 
@@ -250,6 +207,8 @@ NEKO_TEST_GEOSITE_DB=$PWD/app/src/main/assets/sing-box/geosite.db ./run lib test
 排序、PackageCache、插件探测与组装前的插件安装确认、`Os.inet_pton`、Conscrypt）与内置核心对每份合并配置的校验
 （`externalChecks`），动到外壳、平台实现或外核配置时仍要重新采集比较。
 
+<a id="format"></a>
+
 ## 目录结构（格式 v3）
 
 ```
@@ -270,6 +229,8 @@ address/corpus.json                                        地址解析语料与
 
 场景 id 只用小写字母、数字和连字符。配置原文按 UTF-8 原样写入，一个字节都不改；其余 JSON 由采集入口
 用 Gson 输出（缩进两格，末尾一个换行）。外核配置都是 JSON。
+
+<a id="modes"></a>
 
 ## 三种模式
 
@@ -301,6 +262,8 @@ address/corpus.json                                        地址解析语料与
 - 临时文件路径（`/data/user/0/moe.nb4a.debug/cache/…`）带应用的数据目录。
 - 设备语言只影响 Toast 文案，不进任何产物；`manifest.json` 记下了 `system.locale`。
 
+<a id="manifest"></a>
+
 ## manifest.json
 
 | 字段 | 内容 |
@@ -318,6 +281,8 @@ address/corpus.json                                        地址解析语料与
 | `scenarios` / `counts` | 场景数与各模式成功 / 失败的数量 |
 | `externalChecks` | run / test 模式里启动前校验的次数（每组 Xray 合并配置一次）：`checked`、`failed`、`inconclusive`（超时、被信号杀掉、进程起不来，照常继续）的总数，`byPlugin` 按插件 id 分开计（另有 `passed`），`problems` 逐条列出没过与没有结论的场景、模式、插件与原因。基线全部场景的合并配置（Xray 217 份）都应被校验且全部通过 |
 | `collectedAt` | 采集时间（UTC） |
+
+<a id="input"></a>
 
 ## input.json
 
@@ -358,6 +323,8 @@ socks 出站与入站都没有；同一份 sing-box 配置里本机凭据只有�
 取值约束（各级键的必填 / 可选 / 点名禁用，出站按协议），以后加协议只改表。范围是全部场景 run / test 的 `ext-*` 配置与
 `export.txt` 里的 Xray 段。这是独立于基线的一层：
 重新采集基线时新增的键会被一起接受，却过不了这里。生成器侧的同一套检查与反例在 `ExternalCoreInvariantsTest`。
+
+<a id="result"></a>
 
 ## result.json
 
@@ -414,6 +381,8 @@ socks 出站与入站都没有；同一份 sing-box 配置里本机凭据只有�
 另含 `auto`、DNS 域名及 IPv6 DNS 的裸地址、方括号与 UDP / TLS / HTTPS URI；URI 在这些底层地址助手中
 按原字符串检查，DNS 生成器会另外解析协议，不把这里的 `isServerAddress=false` 当作 DNS 配置无效。
 
+<a id="fixtures"></a>
+
 ## 场景与夹具
 
 场景表在 `app/src/debug/java/io/nekohasekai/sagernet/golden/collect/GoldenScenarios.kt`，按类别分组：
@@ -469,12 +438,15 @@ JVM 黄金测试靠试建语料 `golden-jvm/singbox-trial-corpus.json` 让这些
 Go 测试 `TestTrialCorpus` 用真实的 vendored sing-box 逐条核对，不从 JVM 输出回填；`kind` / `json` 由
 `GoldenTrialCorpusRegenerateTest`（设了环境变量才跑）按 `server` 从构建发出的试建 JSON 里回填，生成器改了试建 JSON 时重新回填。
 `GoldenJvmBuildTest` 跑完全部场景后核对语料的每一条都被查中过（「正好是这些」）；`TestTrialGoldenOutbounds` 另在主机上核对基线里
-每个出站 / 端点都能通过试建，等于验证「语料之外一律通过」的回退。这 12 个场景的产物取自 JVM 黄金管线，待模拟器重采确认。
+每个出站 / 端点都能通过试建，等于验证「语料之外一律通过」的回退。
 
-`multi-` 场景专门覆盖「一次构建里同一种外核（Xray）有多个节点」，也就是 K0 把同核心节点合进一份配置、
-一个进程时要改变的情形；在 K0 之前采集，记下每个节点各占一个进程、各有一份配置的旧输出。来路包括：选择器分组里
+这 12 个场景最初由 JVM 生成基线。[2026-12-16 的全量复采记录](#dec16)覆盖当时全部 368 个场景的运行、测速和导出，
+其中包括这 12 个场景。该记录仅说明当时的配置产物与审查后的基线一致，后续实现变更仍须重新比较。
+
+`multi-` 场景覆盖一次构建中的多个 Xray 跳。K0 合并前每个节点各有一份配置，当前同一计划内的 Xray 跳共享一份配置和一个进程。
+场景包括选择器分组里
 多个 Xray 成员（分别选中内核、Xray 成员）、路由规则指向多个外核节点、一条链里有多个同核心节点、
-同一个外核节点出现在两条链里（都不是最先拨号的一跳；顺序相同与相反各一个）、选择器的前置与落地各是外核节点（落地在
+同一个外核节点出现在两条链里（都不是最先拨号的一跳；顺序相同与相反各一个）、选择器的前置走 Xray、落地走 AnyTLS（落地在
 每个成员的链里各出现一次）、选择器成员本身是链、外核节点与 Trojan-Go / Naive / Mieru 混在同一条链里（含选择器成员
 是这类链）、分组前置是外核链、规则目标所在分组带外核前置。节点用各自的服务器域名与 SNI，便于在合并后的配置里分辨。
 
@@ -485,15 +457,17 @@ Go 测试 `TestTrialCorpus` 用真实的 vendored sing-box 逐条核对，不从
 （含 Clash API secret 的固定假值）。采集入口在每种模式后核对设置表、每个场景结束时核对数据库，发现被构建
 改写就让整次采集失败。
 
+<a id="measure"></a>
+
 ## K0 实测（measure）
 
-K0（每种核心一个进程）动手前后的对照数据：用一个外核节点很多的选择器分组启动服务，记录外核进程数随时间的变化、
-系统对 phantom process 的清理、应用重启外核的日志、内存与冷启动耗时。只测量，不改变任何运行行为；结果不进仓库。
+**此命令会实际启动服务。** 在可丢弃的模拟器上用选择器分组测量 Xray 合并前后的进程数、系统对 phantom process 的清理、
+外核重启、内存和冷启动耗时。输出单独保存，不作为配置基线。先看[实测入口的约束](#measure-constraints)。
 
 ```bash
-export ANDROID_HOME=$HOME/Library/Android/sdk
-ANDROID_SERIAL=emulator-5554 ./run golden measure --out <空目录>            # 默认：38 Xray + 2 sing-box，取样 120 秒
-ANDROID_SERIAL=emulator-5554 ./run golden measure --xray 8 --out <空目录>   # 低于 32 个上限的对照
+# 把序列号换成目标模拟器。两次运行分别输出到新建的临时目录。
+ANDROID_SERIAL=emulator-5554 ./run golden measure           # 默认 38 个 Xray 节点和 2 个 sing-box 节点，取样 120 秒
+ANDROID_SERIAL=emulator-5554 ./run golden measure --xray 8  # 对照组
 ```
 
 选项：`--xray` / `--singbox <N>`（各类节点个数，默认 38 / 2，两类合计 1 至 600 个）、`--duration <秒>`（默认 120）、
@@ -522,6 +496,8 @@ ANDROID_SERIAL=emulator-5554 ./run golden measure --xray 8 --out <空目录>   #
 7. `measureFinish`：发 `Action.CLOSE` 广播停止服务（与通知栏停止按钮同一路径），等到 `Stopped`（30 秒），移除本次实测标记的主界面任务，再清空节点 /
    分组 / 规则三张表、按标记文件恢复设置。没停下来时不清夹具，脚本 `am force-stop` 后再调一次。脚本退出（含失败、
    Ctrl-C）时总会走这一步。之后再取一次进程表核对外核残留，取回 `neko.log`，汇总。
+
+<a id="measure-constraints"></a>
 
 ### 实测入口的约束
 
@@ -578,10 +554,35 @@ raw/             原始数据：device.txt、host.txt、prepare/start/finish(.tx
   `external cores: <已就绪数>/<总数> local inbounds ready in <毫秒> ms`；汇总不解析它们。K0b 起就绪等待对内置 Xray 的每个入站做带用户名 / 密码的 SOCKS5
   握手（凭据取自运行计划）；Xray 配置关掉了访问日志（`log.access` 为 `none`），探测与正常连接都不再留 accepted 行。
 
-## 2026-11-05 AnyTLS 正式支持与默认 sing-box
+<a id="history"></a>
+
+## 基线变更记录
+
+以下为各次变更时的处理与核对范围。当前判据见[当前约定](#current)，操作步骤见[临时采集与比较](#quick-start)。
+
+### XHTTP 与早期格式变更
+
+- K2（XHTTP）把 StandardV2Ray 层的 Kryo 版本号升到 8，随后在模拟器上局部重采：全部 `input.json` 的 StandardV2Ray 系 bean
+  （VMess / VLESS / Trojan / HTTP / ShadowTLS）字节里只有这一层的版本号由 7 变 8，`GoldenInputTest` 恢复逐字节检查；新增
+  15 个 `k2-` 场景；`sb-vmess-unknown-transport`、`xray-vless-unknown-transport` 与 `selector-bad-members` 的成员 7
+  原来用 xhttp / splithttp 当「未知传输」，K2 起 xhttp 是支持的传输，三处夹具换成 kcp。`manifest.json` 只更新场景数、
+  计数与校验次数，其余仍是 K1b 那次整体采集。
+- Gson 2.14.0 → 2.15.0（2026-10-24）：解析器在读完键名后更新 JSON 路径（google/gson#3098），自定义出站 JSON 写坏时的
+  报错路径由 `path $.` 变成 `path $.golden-broken`。`custom-outbound-json-invalid` 三种模式的 `result.json` 与
+  `selector-bad-members` 成员 6 的预期按此修改，与早就带键名的 `custom-node-outbound-json-invalid` 一致；报错只多出键名，不含取值。
+- AnyTLS 兼容测试接入（2026-11-04）：63 份 input.json 中的 72 个 AnyTLS 记录只更新 Kryo 字节，
+  AnyTLS 层版本 2 → 3、enableECH 后追加 false。逐条核对长度只增 1、移除新增零字节后其余字节相同；
+  其他输入字段、357 × 3 的所有输出和预期诊断保持原样。原 v0–v2 字节仍在 kryo 历史样本中验证，
+  不涉及用户数据库迁移。采集来自全新临时 Android 37.2 ARM64 / 16 KB 模拟器。
+
+<a id="anytls-history"></a>
+
+### 2026-11-05 AnyTLS
+
+#### 移除 mihomo 前的中间状态
 
 普通自动 AnyTLS（包括 certificates、证书指纹与 chrome120）使用内部 `neko-anytls`，支持整证书固定与首张 PEM
-固定；私有扩展配置拒绝作为通用 sing-box 配置导出，固定策略可改选 mihomo。选择器的自动 AnyTLS 成员也走内部出站。
+固定。私有扩展配置拒绝作为通用 sing-box 配置导出，当时固定策略还可改选 mihomo。选择器的自动 AnyTLS 成员也走内部出站。
 原有 mihomo 生成器专用场景显式指定 mihomo（含选择器的坏证书成员），只改输入 core，保留原配置输出和错误校验。
 `chrome_psk` 等既有兼容实现拒绝的指纹不再退回旧原生实现，未知指纹诊断隐藏取值；冲突按 sing-box 优先排列。
 `sb-anytls` 原 ECH 值只是占位字节，换为结构合法的公开测试配置，确保运行/测速正例通过真实 trial。
@@ -603,10 +604,89 @@ raw/             原始数据：device.txt、host.txt、prepare/start/finish(.tx
 `sb-anytls-native-overrides` 覆盖迁移后使用原生 JSON 的信任策略节点。运行、测速和导出均应生成 `anytls`，
 保留 `idle_session_timeout`、`min_idle_session`、`tls.fragment`、`tls.min_version` 和信任证书。原有 358 个场景输出不变。
 
-2026-11-05 的迁移复验增加 `mihomo-anytls-local-override`。旧 mihomo 节点在 AUTO 下的运行、测速与导出均将
+迁移复验增加 `mihomo-anytls-local-override`。当时旧 mihomo 节点在 AUTO 下的运行、测速与导出都将
 `network: tcp` 写入本机 SOCKS 跳。已有 65 份输入中的 74 条 AnyTLS 记录升级到 Kryo v5，逐条核对只增加策略来源和覆写目标字段。
 
-移除 mihomo 后复核：`k1-vmess-manual-mihomo`、`k1-trojan-manual-mihomo` 继续保留手动 `core=3` 的输入。
+#### 移除 mihomo 后的预期
+
+`mihomo-anytls-local-override` 沿用旧场景 ID 和覆写目标标记。本机 SOCKS 跳已不存在，三种模式都应明确拒绝，
+防止把旧覆写误用到 AnyTLS 协议出站。判定见 [AnyTLSCompatibilityTest](../../java/io/nekohasekai/sagernet/fmt/AnyTLSCompatibilityTest.kt)。
+
+`k1-vmess-manual-mihomo`、`k1-trojan-manual-mihomo` 继续保留手动 `core=3` 的输入。
 11→12 迁移只规范 AnyTLS，不会把 VMess / Trojan 的旧核心值改成自动；这两个负例的 RUN / TEST / EXPORT
 必须全部以 `CORE_VALUE_UNKNOWN` 拒绝，无配置产物、无跳过诊断。只更新这两个场景及 manifest 的结果计数，
 并由 `GoldenJvmBuildTest` 单独断言原核心值与失败原因，防止通过修改输入将负例变成正例。
+
+### 2026-11-30 至 12-09
+
+- 导出不写 Clash API 控制接口（2026-11-30）：导出的配置不带本机 secret，sing-box 遇到空 secret 不做认证，
+  `settings-clash-api` 的 `export/export.txt` 按此删去 `experimental.clash_api`，运行与测速模式不变。
+- IP 字面量判断统一（2026-11-30）：`isIpAddress` / `isIpAddressV6` 的 IPv6 改为严格解析（含 IPv4 内嵌写法），
+  `address/corpus.json` 只有 9 条输入的这两列与 `wrapIPV6Host` 变化（`::ffff:192.0.2.1` 等 4 条变为地址，
+  `[::1]:53`、`2001:db8:::1` 等 5 条不再算地址），在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后替换该文件，
+  其余 368 个场景三种模式的产物与基线一致（同次采集也覆盖 sing-box 1.14.6-neko-1、Xray v26.11.9）。
+- 默认出口显式设置（2026-12-05）：`route.final` 由「只在出口为 endpoint 时设成 `proxy`」改为总是设成 `proxy`。
+  改动前统计全部基线：没设 `final` 的配置 `proxy` 都是首个出站，sing-box 的默认出口不变。833 份产物
+  （导出第 0 段 243、运行 292、测速 298）只在 `route` 里多出 `"final": "proxy"`，按此逐份插入这一行，其余字节不变；
+  自定义 JSON 自带 `route.final` 的场景（`custom-node-config-json` 的 `direct` 等）照旧。在全新临时 Android 37.2
+  ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
+  基线覆盖不到的自定义 JSON 行为随之改变，维护者确认保留：用 `"+outbounds"` 插到最前的出站不再顺带成为默认出口，
+  要改默认出口须在自定义 JSON 里写 `route.final`；节点自定义 JSON 改掉出站 `tag` 后找不到 `proxy`，测速报错
+  （这类配置运行本就不通）。
+- 映射入站先于内置 DNS 劫持（2026-12-05）：映射入站把目的地改写成外核跳的服务器再路由，`port 53` / `protocol dns`
+  两条 `hijack-dns` 排在映射入站规则之前时，服务端口为 53 的外核跳被当成 DNS 截走。改为两条劫持紧接在开头的映射入站
+  规则之后，sniff / resolve 仍在最前，用户规则仍在劫持之后。257 份产物（运行 146、导出第 0 段 111；测速不加内置规则，
+  不变）只有 `route.rules` 里这两条挪位，按此逐份改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上
+  重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
+- 不能映射的外核跳只能最先拨号（2026-12-05）：faketcp 的 Hysteria 1、NekoBean 不经映射，自己直连服务器；放在链中间时
+  本机 SOCKS 出站带 `detour` 到前一跳，前一跳会去连它自己的 127.0.0.1，配置不可用。改为规划时整跳拒绝。
+  `chain-hy1-faketcp-middle` 三种模式由出配置改为报错；`group-dns-hy1-chain` 原本靠 faketcp 中间跳覆盖「别组不映射的跳
+  带 resolver」，这一情形已不存在，中间跳改为 wechat-video（改名 `golden-gdnshy-middle`、服务器
+  `hy1-middle.example.net`），改为覆盖「经映射的别组中间跳不带 resolver、不走分组 DNS」。只有这两个场景变化，在全新临时
+  Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-2、Xray v26.11.9）。
+- 选择器模式下指向选中成员的规则（2026-12-05）：以前编译成 `proxy`，即选择器本身，连接中切换成员后这条规则跟着换节点。
+  改为用这个成员自己的 tag，与指向其他成员的规则一致；选「代理」的规则仍是 `proxy`。测速与导出不建选择器，不变。
+  这个成员出站随之进入规则统计出站（`ruleTags`），选择器模式每轮多查它，字节记给该成员。
+  只有 `selector-rule-targets/run/sing-box.json` 里这条规则的 `outbound` 由 `proxy` 改为 `golden-selr-vmess`，按此改写、
+  其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.14.7-neko-2、Xray v26.11.9）。
+- 「解析目标地址」排在映射入站之后（2026-12-05）：全局 `resolve`（策略取 IPv6 模式）以前紧跟 sniff、排在映射入站规则
+  之前，外核跳的服务器地址先按 IPv6 模式解析，与内部核心跳的服务器地址策略不一致，查询失败还会直接拒绝连接。改为插在
+  开头的映射入站规则之后、两条 DNS 劫持之前，sniff 仍在最前。只有 `settings-resolve-destination`、`-ipv6-prefer`、
+  `-ipv6-out-of-range` 三个场景的运行产物与导出第 0 段共 6 份里这条规则后移一位，按此改写、其余字节不变。在全新临时
+  Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box 1.14.7-neko-3、Xray v26.11.9）。
+- 外核 ws / httpupgrade 空 Host 补服务器地址（2026-12-05）：Xray（v26.11.9）的 ws / httpupgrade 在 host 为空时依次取
+  TLS 的 serverName、拨号地址，Trojan-Go（v0.10.6）的 websocket 取 `remote_addr`；经映射时拨号地址是 127.0.0.1，发出
+  `Host: 127.0.0.1`。改为 Xray 无 TLS、Trojan-Go 经映射时补上服务器地址（IPv6 带方括号），与直连时核心自己发的相同；
+  Xray 加 TLS 时仍不写，由 serverName 兜底（与 xhttp 原有做法相同）。基线里只有 `xray-vmess-ws` 是无 TLS、空 Host 的
+  ws 节点：运行、测速的 `ext-0.xray-plugin.json` 与导出第 1 段的 `wsSettings` 各多出 `"host": "vmess.example.com"`，
+  按此改写、其余字节不变；httpupgrade 无 TLS 与 Trojan-Go ws 空 Host 没有场景，由 `XrayConfigTest`、`TrojanGoConfigTest`
+  覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致（sing-box
+  1.14.7-neko-4、Xray v26.11.9）。
+- 不支持的 DNS 地址报错只给 scheme（2026-12-06）：报错原来带完整地址，用户信息、主机、路径里可能有令牌，并会进启动
+  错误与日志。改为 `unsupported DNS server scheme: <scheme>`（scheme 不是可显示的短值时为 `(value not shown)`）。
+  只有 `settings-dns-direct-dhcp` 三种模式与 `settings-dns-unknown-scheme` 的运行、导出共 5 份 `result.json` 的
+  `error.message` 变化（测速不建远程 DNS，`settings-dns-unknown-scheme` 的测速照常出配置），按此改写、其余字节不变。
+- VLESS 的 vision 流控下一律写 xudp（2026-12-09）：以前没选包编码时写空串，sing-box 按原生 UDP 命令发，这条命令不带流控，
+  sing-box 服务端以 `flow mismatch` 拒绝（Xray 服务端放行）；改写 `xudp` 后两种服务端都通。显式选了 packetaddr 的也写 xudp
+  （它走同一条命令，两种服务端都不通；基线里没有这种场景）。
+  只有 `sb-vless-vision-mux` 的三份产物（运行、测速、导出第 0 段）里这个出站的 `"packet_encoding": ""` 改为 `"xudp"`，
+  按此改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.14.8-neko-1、Xray v26.11.9）。
+
+<a id="dec16"></a>
+
+### 2026-12-16 核心与 TUN
+
+- 升级到 sing-box 1.15（2026-12-16）：HTTP 出站在 1.15 带 TLS 时默认先试 HTTP/2，应用写死 `"version": 1` 保持原来的行为。
+  `sb-http`、`sb-https` 的运行、测速、导出第 0 段与 `selector-name-collision` 的运行共 7 份产物里，HTTP 出站各多出这一行。
+  1.15 又新增了整证书固定（只认叶子证书），选核拒绝的说明由 `it only pins public keys` 改为
+  `it only matches the leaf certificate`：`xray-vmess-certpin-quic`、`k1-trojan-certpin-smux`、`k1-vmess-certpin-ech-auto`、
+  `sb-trojan-certpin` 三种模式共 12 份 `result.json` 与 `golden-jvm/expected-diagnostics.json` 的报错文字随之变化，选核结论不变。
+  按这两条改写、其余字节不变。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
+- TUN 默认改用 sing-box 的默认协议栈（2026-12-16）：「TUN 实现」的存储值 0 由 gVisor 改为默认，不再写 `stack`；旧取值 2
+  （Mixed）按默认处理。533 份产物（运行与导出第 0 段）里 tun 入站的 `"stack": "gvisor"`（531 处）与 `"stack": "mixed"`
+  （2 处，`settings-tun-mixed`）整行删去，`settings-tun-system` 照旧，其余字节不变。新取值 3（gVisor）没有场景，由
+  `TunImplementationTest` 覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
+  （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。

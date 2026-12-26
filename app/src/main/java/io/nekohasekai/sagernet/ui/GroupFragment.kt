@@ -275,8 +275,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         GroupViewModel.Host,
         UndoSnackbarManager.Interface<ProxyGroup> {
 
-        // 数据在 ViewModel 里，适配器只管显示。ViewModel 在适配器构造时取一次存着：
-        // 撤销提交等后台回调晚于视图销毁时也不必再经 Fragment 去找它
+        // 撤销提交可能晚于视图销毁，先保存 ViewModel，避免回调再通过 Fragment 取它。
         private val model = groupModel
 
         // 当前列表的可变工作副本（ViewModel 持有），同时就是 differ 持有的那一个实例（ListAdapter 的 currentList 是它的只读视图）。
@@ -361,8 +360,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         }
 
         fun commitMove() {
-            // swap out the pending moves on the main thread: move() adds
-            // to `updated` there while the write below iterates it
+            // 主线程先复制待写集合，后续拖动就不会改到后台正在遍历的集合。
             val updated = HashSet(updated)
             this.updated.clear()
             val deferredReload = model.endDrag()

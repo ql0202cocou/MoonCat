@@ -42,8 +42,6 @@ object GroupManager {
         suspend fun onUpdateSuperseded(group: ProxyGroup)
     }
 
-    // copy-on-write: iteration walks a snapshot, so a listener may add or
-    // remove listeners while being notified
     private val listeners = CopyOnWriteArrayList<Listener>()
     var userInterface: Interface? = null
 
@@ -57,7 +55,6 @@ object GroupManager {
         listeners.remove(listener)
     }
 
-    // Same SQLException handling as ProfileManager.getProfile.
     fun getGroup(groupId: Long): ProxyGroup? = guardedRead(null) {
         SagerDatabase.groupDao.getById(groupId)
     }
@@ -74,8 +71,7 @@ object GroupManager {
     }
 
     fun rearrange(groupId: Long) {
-        // userOrder only: a full-row @Update would roll back status/ping/tx/rx that
-        // TrafficLooper and URL tests persist between the read and the write
+        // 只写排序列，避免整行更新覆盖读取后写入的测速结果和流量。
         SagerDatabase.instance.runInTransaction {
             SagerDatabase.proxyDao.getByGroup(groupId).forEachIndexed { index, entity ->
                 SagerDatabase.proxyDao.updateOrder(entity.id, (index + 1).toLong())
@@ -83,8 +79,7 @@ object GroupManager {
         }
     }
 
-    // Same column-only, single-transaction write as rearrange, for orders the
-    // user dragged into place rather than ones derived from the row order.
+    // 按拖动后的顺序整批写入，只改分组排序列。
     fun updateUserOrders(groups: Collection<ProxyGroup>) {
         if (groups.isEmpty()) return
         SagerDatabase.instance.runInTransaction {
@@ -166,7 +161,6 @@ object GroupManager {
         SagerDatabase.groupDao.deleteGroup(group)
     }
 
-    // deleteRows removes the group rows themselves inside the transaction.
     private suspend fun deleteGroups(groupIds: List<Long>, deleteRows: () -> Unit) {
         SagerDatabase.instance.runInTransaction {
             deleteRows()
@@ -199,8 +193,6 @@ object GroupManager {
     // 只读设置、不建分组，在 completePending 持锁重放或 PublicDatabase 事务内调用也安全
     private fun rawSelectedGroup() = DataStore.configurationStore.getLong(Key.PROFILE_GROUP, -1)
 
-    // Trusts any positive selection without a lookup (callers that need the
-    // row use currentGroup()); otherwise falls back like currentGroup().
     @Synchronized
     fun currentGroupId(): Long {
         val currentSelected = rawSelectedGroup()
@@ -276,8 +268,8 @@ object GroupManager {
 
 }
 
-// 单个 listener 失败只记日志：异常会顺着通知传回 UI 调用方造成崩溃，而节点 /
-// 分组 / 规则变更此时已经落库，也不该中断其余 listener 的通知
+// 分组、节点和规则的监听器都用 CopyOnWriteArrayList，回调内增删监听器不影响本轮遍历。
+// 单个回调失败只记日志，避免中断其余通知或让界面崩溃。协程取消仍向上传播。
 internal suspend fun <L> Iterable<L>.notifyEach(what: suspend L.() -> Unit) {
     for (listener in this) {
         try {

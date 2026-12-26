@@ -1,20 +1,7 @@
 package io.nekohasekai.sagernet.database
 
-// 界面层访问分组数据的入口：转发 GroupManager 与分组 DAO；线程契约与节点侧相同，见 ProfileRepository。
-//
-// 线程：非 suspend 的读取（getGroup、getAllGroups、currentGroup、currentGroupId、preferredImportGroupId）
-// 与 updateUserOrders 是阻塞调用，只能在后台线程调用（SagerDatabase 不开 allowMainThreadQueries）；
-// suspend 方法不自行换调度器。currentGroup / currentGroupId 在没有选中分组时会
-// 回退到第一个可见分组、必要时新建 ungrouped 分组，并把结果写回 DataStore.selectedGroup。
-// userInterface 只是一个引用，不查库。
-//
-// 事务：updateUserOrders 整批一个事务；deleteGroups 把删分组、删分组内节点、修正悬挂的前置 / 落地
-// 引用放在一个事务里；clearGroup 把清空节点与修正悬挂引用放在一个事务里。监听器通知都在提交之后。
-//
-// 通知：createGroup 发 groupAdd；updateGroup 与 postUpdate 发 groupUpdated(group)；updateSortOrder 改了行才发；
-// deleteGroup(s) 逐个 groupRemoved；clearGroup 与 postReload 发 groupUpdated(groupId)；
-// updateUserOrders 只写 userOrder 列，不通知。
-// getGroup 与 GroupManager.getGroup 同一语义：库打不开抛 IOException，其它 SQLException 记日志后返回 null。
+// 分组读写会阻塞，由调用方切到后台。GroupManager 在提交后通知监听器。
+// 删除或清空分组时，删除节点与修正悬挂的前置、落地引用在同一事务中完成。
 object GroupRepository {
 
     fun addListener(listener: GroupManager.Listener) = GroupManager.addListener(listener)
@@ -28,9 +15,10 @@ object GroupRepository {
             GroupManager.userInterface = value
         }
 
-    // 按 id 读一行，不存在返回 null；异常语义见文件头
+    // 分组不存在时返回 null，查询异常由 guardedRead 处理。
     fun getGroup(groupId: Long): ProxyGroup? = GroupManager.getGroup(groupId)
 
+    // 读取列表时可能修复并列的排序号，写入失败仍返回原列表。
     fun getAllGroups(): List<ProxyGroup> = readWithDistinctOrders(SagerDatabase.groupDao::allGroups, ProxyGroup::userOrder) { group, order ->
         SagerDatabase.groupDao.updateUserOrder(group.id, order)
         group.userOrder = order
@@ -39,10 +27,10 @@ object GroupRepository {
     // 只在后台线程调用。分组列表、配置页签与选中分组的回退共用这一判定。
     fun isEmptyUngrouped(group: ProxyGroup): Boolean = GroupManager.isEmptyUngrouped(group)
 
-    // 当前选中的分组 id；没有选中时按 currentGroup 回退并写回选择
+    // 设置中读到正数 id 就直接返回，不核对分组是否仍存在。其余情况走 currentGroup 的回退路径。
     fun currentGroupId(): Long = GroupManager.currentGroupId()
 
-    // 选中的分组已不存在时回退到第一个可见分组，没有分组就新建 ungrouped 分组。
+    // 查不到选中行时回退并写回选择。优先取首个可见分组，空库才新建未分组。
     fun currentGroup(): ProxyGroup = GroupManager.currentGroup()
 
     // 新建页只预选已有普通分组，真正保存时由 importProfiles 复查或补建。
@@ -55,8 +43,10 @@ object GroupRepository {
     ) =
         GroupManager.updateGroup(group, preserveSubscriptionRuntime, editorDefaults)
 
+    // 更改组内排序方式时，只有更新成功才重读分组并通知。
     suspend fun updateSortOrder(groupId: Long, order: Int) = GroupManager.updateSortOrder(groupId, order)
 
+    // 拖动分组只批量写入 userOrder，不发通知。
     fun updateUserOrders(groups: Collection<ProxyGroup>) = GroupManager.updateUserOrders(groups)
 
     suspend fun deleteGroup(groupId: Long) = GroupManager.deleteGroup(groupId)
@@ -68,6 +58,7 @@ object GroupRepository {
     // 重读这一行再发 groupUpdated(group)；行已不存在时什么都不发
     suspend fun postUpdate(groupId: Long) = GroupManager.postUpdate(groupId)
 
+    // 与 clearGroup 一样，按 id 通知整组重载，不重读分组行。
     suspend fun postReload(groupId: Long) = GroupManager.postReload(groupId)
 
 }

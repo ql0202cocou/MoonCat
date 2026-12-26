@@ -38,9 +38,7 @@ import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
-// QUALITY-004 契约测试共用的清单：协议类型 -> bean 类，以及按公开字段做的反射比较与填充。
-// 新增协议时：ProxyEntity 加 TYPE_* 常量后，ProtocolContractTest 会因为这里没有对应条目而失败，
-// 按提示补 PROTOCOLS 与 ProtocolContractTest 里的登记表
+// 协议测试共用类型与 bean 的映射，并按公开字段填充和比较样本。新增协议还需登记 ProtocolContractTest.EXPECTED。
 
 /** 一种协议类型：名字（报错用）、类型常量、bean 类、JVM 上能不能构造 bean（NekoBean 的字段初始化用 org.json）。 */
 class Proto(val name: String, val type: Int, val beanClass: Class<out AbstractBean>, val constructible: Boolean = true) {

@@ -3,22 +3,20 @@ package io.nekohasekai.sagernet.fmt
 import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_SING_BOX
 import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 
-// K1 能力表：两个能替节点拨号的核心，各自对节点每项要求的声明，以及组合规则。
-// 选核（CoreSelection.kt）只读这里；节点的要求由 CoreRequirements.kt 提取。
+// K1 选核先由 CoreRequirements.kt 提取节点要求，再由本文件的 coreConflicts 对照 CoreCapabilityTable.kt
+// 中的 CAPABILITY_TABLE 和 COMBINATION_RULES 判定冲突。CoreSelection.kt 的 decideCore 据此选核。
+// 查核心版本从下方 DialCore 开始。仅有行为差异、无需拦截的情形见 CoreKnownDifferences.kt。
 //
-// 核实依据是固定版本源码、run -test 与真实核心回环；可复用工具在 experiments/core-probe/。
-// 当前行为及源码位置直接写在本表、组合规则、已知差异和相关测试中。
-// 测试配置生成成功不等于核心回环通过；MISMATCH / ANY 的判读边界见工具 README。
+// 升级复核清单按顺序分为 Xray（1–15）、sing-box（16–18）、Clash 导入（19）、XHTTP（20）和 Vision（21）。
+// 升级任一核心都要逐项复核。按对应项目检查固定版本源码、run -test 和真实回环结果，配置通过不代表连接可用。
+// 探测步骤和 MISMATCH / ANY 的判读见 experiments/core-probe/README.md。
+// 结论写回能力表、组合规则、已知差异、生成器和相关测试。CoreCapabilitiesTest 核对 DialCore.version
+// 与 buildScript/lib/plugins.sh 固定的 Xray 版本、仓内 sing-box 的上游版本是否一致。
+//
 // sing-box 1.15.0-beta.1-neko-3：上游 1.14.5 起 REALITY 不再去掉 X25519MLKEM768，randomized uTLS 首包同时提供混合组与密钥，协议名单沿用 1.14.4；
 // 1.15.0-beta.1 的 REALITY 客户端只改了验证失败后的回退请求，uTLS 版本与指纹名单、VMess / VLESS / Trojan 出站未变，sing-shadowsocks2 与
 // sing-vmess 未变，sing-quic 的 TUIC 拥塞控制名单未变；AnyTLS 与 HTTP 出站、HTTP/2 与 gRPC 传输换了实现，接受的取值不变。版本以 vendored libcore/sing-box、NEKO.md 与 libcore/go.mod 为准；生成器以 buildSingBoxOutbound*、
 // buildXrayOutbound 及其测试为准。uTLS 指纹名单、VLESS flow、ws early data 的上游源码位置写在各常量上。
-//
-// 升级任何一个核心都要回到这里逐条复核：DialCore.version 与 buildScript/lib/plugins.sh、vendored sing-box 的版本
-// 由单测绑定，不改表测试就不过（CoreCapabilitiesTest）。
-//
-// 升级核心时必须重测的条目（用 run -test 与本机回环验证，结论写回本表、组合规则、已知差异
-// CoreKnownDifferences.kt 与相关生成器）：
 //
 // Xray：
 //  1. Trojan 出站的写法：servers 与扁平写法、写 flow 被拒绝、只许一个 server、弃用警告不影响退出码。

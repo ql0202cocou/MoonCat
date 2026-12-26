@@ -128,7 +128,6 @@ class VpnService : BaseVpnService(),
         }
         builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
 
-        // route
         if (DataStore.bypassLan) {
             resources.getStringArray(R.array.bypass_private_route).forEach {
                 val subnet = Subnet.fromString(it)!!
@@ -147,11 +146,10 @@ class VpnService : BaseVpnService(),
             }
         }
 
-        // app route
         val packageName = packageName
         val proxyApps = DataStore.proxyApps
         var bypass = DataStore.bypass
-        // read once: proxy is cleared on the main thread during shutdown
+        // 关停时主线程会清空 data.proxy，这里只读一次，后续使用同一实例。
         val proxy = data.proxy ?: error("proxy not started")
         // faketcp 插件以 root（su -c）运行，链里任一位置出现都要放行 root uid（构建时算好）
         val needBypassRootUid = proxy.config.needsRootUidBypass

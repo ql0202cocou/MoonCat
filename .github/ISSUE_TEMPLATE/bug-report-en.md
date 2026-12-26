@@ -21,9 +21,10 @@ Actual behavior:
 
 ## How to reproduce
 
-Provide helpful screenshots, videos, text descriptions, etc. This repository is public: remove subscription links,
-server addresses, UUIDs and passwords before posting.
+List the steps to reproduce the problem. Include screenshots or a video if helpful.
 
 ## Log
 
-If you have logs, please upload them: Logs page, top-right menu → "Export debug information".
+To share logs, open the top-right menu on the Logs page and select "Export debug information".
+
+This repository is public. Remove subscription links, server addresses, UUIDs and passwords from your report, screenshots, videos and exported logs before posting.

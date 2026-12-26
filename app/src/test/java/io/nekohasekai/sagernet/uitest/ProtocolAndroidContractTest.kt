@@ -1,6 +1,8 @@
 package io.nekohasekai.sagernet.uitest
 
+import android.net.Uri
 import android.os.Parcel
+import android.util.Base64
 import io.nekohasekai.sagernet.bg.proto.BoxInstanceLifecycleTest.ShadowLifecycleLibcore
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.fmt.*
@@ -36,6 +38,26 @@ class ProtocolAndroidContractTest : UiTestBase() {
                     ProtocolInventory.diff(case.id, bean, parsed, spec.neverInLink.keys))
             }
         }
+    }
+
+    @Test
+    fun `Kitsunebi 的 VMess 链接分开读取编码段和 WebSocket 查询参数`() {
+        val uuid = "00000000-0000-4000-8000-000000000001"
+        val endpoint = "auto:$uuid@node.example.org:8443"
+        val encoded = Base64.encodeToString(endpoint.toByteArray(), Base64.NO_WRAP or Base64.NO_PADDING)
+        val host = Uri.encode("""{"Host":"cdn.example.org"}""")
+        val link = "vmess://$encoded?remarks=Test%20WS&obfs=websocket&obfsParam=$host&path=%2Fws&alterId=3"
+
+        val bean = ui.bg { parseProxies(link) { false }.single() } as VMessBean
+        assertEquals("node.example.org", bean.serverAddress)
+        assertEquals(8443, bean.serverPort)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("auto", bean.encryption)
+        assertEquals(3, bean.alterId)
+        assertEquals("Test WS", bean.name)
+        assertEquals("ws", bean.type)
+        assertEquals("cdn.example.org", bean.host)
+        assertEquals("/ws", bean.path)
     }
 
     @Test

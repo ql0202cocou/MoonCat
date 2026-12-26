@@ -9,9 +9,6 @@ import java.io.File
 import java.net.InetAddress
 import java.util.Collections
 
-// 一次配置构建的全部输入：设置、数据快照与平台能力。只用纯 Kotlin 类型，JVM 单测可以直接构造。
-// Android 上由外壳采集（ConfigInputAndroid.kt）；四类输入在不同时刻取得，不是跨数据源的原子快照（见 ConfigInput）
-
 /** 构建模式，对应外壳 buildConfig 的 forTest / forExport。 */
 enum class ConfigBuildMode {
     RUN,
@@ -325,10 +322,8 @@ class ConfigSnapshot private constructor(
 }
 
 /**
- * 构建要用的平台能力。每次构建新建一个实例（Android 实现见 ConfigInputAndroid.kt），JVM 测试给假实现。
- * 插件状态在构建中按需查询，分两种：外部插件 app（[pluginExternalAuthority]）与插件可用性（[pluginError]）。
- * ConfigBuild 按插件分别记住两种查询的结果，同一次构建里同一插件的同一种查询只做一次；hysteria 插件两种都会用到，
- * 各查一次。
+ * 每次构建独享的平台能力。Hysteria 插件可能同时需要 [pluginExternalAuthority] 和 [pluginError]，
+ * 两种查询的结果由 [PluginQueries] 分别缓存。
  */
 interface ConfigPlatform {
     /** 一个空闲的本机端口：外核跳实例的 socks 入站、映射入站各一个。 */
@@ -360,9 +355,9 @@ interface ConfigPlatform {
 }
 
 /**
- * 一次构建的输入。main 是调用方传入节点的记录，构建从它新建主节点、不改调用方的对象；data 只能是快照，
- * 不能是 DAO。设置、Room 数据、包名 UID、插件状态在不同时刻取得（设置在 Room 事务之前，UID 在事务之后，
- * 插件在构建中），这与以前逐项读取的语义相同，不是跨数据源的原子快照。
+ * 纯构建从 [main] 新建主节点，只从 [data] 快照查询关联数据，不改调用方的对象。
+ * 设置、Room 数据、包名 UID 与插件状态不保证来自同一时刻。采集顺序见 ConfigInputAndroid.kt。
+ * JVM 测试可直接构造输入并提供 [ConfigPlatform] 的替代实现。
  */
 class ConfigInput(
     val mode: ConfigBuildMode,

@@ -24,36 +24,18 @@ class GroupDeletion internal constructor(
     }
 }
 
-// 界面层访问节点数据的入口：转发 ProfileManager 与节点 DAO，不做缓存。
-//
-// 线程：本类不切线程，调用方沿用各自的调度器（runOnDefaultDispatcher 等）。
-// - 非 suspend 的读取（getProfile、getProfiles、getProfilesByGroup、countProfilesByGroup）是阻塞查询，
-//   只能在后台线程调用：SagerDatabase 不开 allowMainThreadQueries，主线程调用会被 Room 拒绝（抛 IllegalStateException）。
-// - suspend 方法不自行换调度器，在调用方协程里完成读写库，随后在同一协程里逐个通知监听器；
-//   同样只能在后台调度器上调用。
-// - 非 suspend 的写入（updateUserOrders、clearGroupTraffic）同样是阻塞调用，应在后台线程调用。
-// - liveTraffic 是内存里的表，不查库，任意线程可读。
-//
-// 事务：批量写入（createProfiles、updateUserOrders、updateTestResults、clearGroupTraffic、clearTestResults、
-// deleteProfiles）整批在一个 Room 事务里；监听器通知一律在事务提交之后。
-//
-// 通知（写操作是否通知监听器）：
-// - 通知：createProfile(s) 逐个 onAdd，updateProfile、moveProfile 与 postUpdate 发 onUpdated（postUpdate(id) 读不到这一行或库打不开时不发），
-//   deleteProfile(s) 逐个 onRemoved。
-// - 不通知：updateUserOrders、updateTestResults、clearGroupTraffic、clearTestResults 只写列，由调用方
-//   自己整组刷新（例如 GroupManager.postReload）。
-// - getProfile / getProfiles 只读，与 ProfileManager 同一语义：id 为 0 直接返回 null 不查库；库打不开抛
-//   IOException；其它 SQLException 记日志后当作「没有这一行」（null / 空列表），调用方按节点已删除处理。
+// 节点读写不缓存实体，阻塞的 Room 操作由调用方放到后台，suspend 方法也不自动切线程。
+// 批量增删在同一事务中完成，提交后逐个通知。排序、测速结果和流量清零由调用方刷新，不发逐行通知。
 object ProfileRepository {
 
     fun addListener(listener: ProfileManager.Listener) = ProfileManager.addListener(listener)
 
     fun removeListener(listener: ProfileManager.Listener) = ProfileManager.removeListener(listener)
 
-    // 主进程收到的最近一次实时流量，见 ProfileManager.liveTraffic
+    // 主进程收到的最近一次实时流量，直接读内存，任意线程均可访问。
     val liveTraffic get() = ProfileManager.liveTraffic
 
-    // 按 id 读一行，不存在返回 null；异常语义见文件头
+    // id 为 0 时直接返回 null。查询失败的处理见 guardedRead。
     fun getProfile(profileId: Long): ProxyEntity? = ProfileManager.getProfile(profileId)
 
     // 同一事务读这一行与数据世代（只在从备份恢复节点时变）；不存在返回 null
@@ -71,7 +53,7 @@ object ProfileRepository {
             }
     }
 
-    // 按 id 读多行，缺失的省略；异常语义见文件头
+    // 结果省略缺失的 id，查询异常按 guardedRead 处理。
     fun getProfiles(profileIds: List<Long>): List<ProxyEntity> = ProfileManager.getProfiles(profileIds)
 
     // 组内有同号的 userOrder 时先在事务里重编号（只写排序列、不通知），同分组与规则，见 readWithDistinctOrders
@@ -94,7 +76,7 @@ object ProfileRepository {
         beans: List<AbstractBean>, preferredGroupId: Long = DataStore.selectedGroup, core: Int = 0,
     ): List<ProxyEntity> = ProfileManager.createProfiles(preferredGroupId, beans, core, forImport = true)
 
-    // 返回 false：这一行已不在库里，什么都没写（见 ProfileManager.updateProfile）
+    // 行已删除时返回 false。写入成功后重读当前行，仍存在才发 onUpdated。
     suspend fun updateProfile(profile: ProxyEntity): Boolean = ProfileManager.updateProfile(profile)
 
     // 跨组时在事务内追加到目标组末尾；同组保留顺序，节点已不存在时返回 null。
@@ -116,7 +98,7 @@ object ProfileRepository {
 
     suspend fun postUpdate(profile: ProxyEntity) = ProfileManager.postUpdate(profile)
 
-    // 重读这一行再发 onUpdated；行已不存在时什么都不发
+    // 只为发通知而重读。行已删除或库打不开时跳过本次通知。
     suspend fun postUpdate(profileId: Long) = ProfileManager.postUpdate(profileId)
 
     // 选中的节点（DataStore.selectedProxy）换了之后刷新新旧两行：列表的选中标记在行绑定时读 selectedProxy，
@@ -129,6 +111,7 @@ object ProfileRepository {
     // 实时流量推送：记进 liveTraffic 再发 onUpdated(TrafficData)，不读库
     suspend fun postUpdate(data: TrafficData) = ProfileManager.postUpdate(data)
 
+    // 返回清零时的成员和旧值，供调用方刷新界面并通知后台同步清零版本。
     fun clearGroupTraffic(groupId: Long): List<ProxyEntity> = SagerDatabase.proxyDao.clearGroupTraffic(groupId)
 
     fun clearTestResults(groupId: Long): Int = SagerDatabase.proxyDao.clearTestResults(groupId)

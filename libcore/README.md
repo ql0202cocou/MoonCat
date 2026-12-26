@@ -27,17 +27,28 @@ This directory contains the Go component of MoonCat. It packages sing-box, local
 
 Each replacement has its own Go module. Check the patch notes before changing a vendored tree. Regenerate the sing-box patch after editing its source and verify that it replays against the recorded upstream commit.
 
+<a id="build-environment"></a>
+
 ## 构建 / Build
 
 在仓库根目录运行 [`./run lib core`](../buildScript/lib/core.sh)。[初始化](../buildScript/lib/core/init.sh)调用 [init.sh](init.sh) 安装绑定工具，[编译入口](../buildScript/lib/core/build.sh)调用 [build.sh](build.sh) 生成 `libcore/libcore.aar` 并复制到 `app/libs/libcore.aar`。[应用](../app/build.gradle.kts)从 `fileTree("libs")` 加载依赖，目录内只保留一份绑定。
 
 Run `./run lib core` from the repository root. The script installs `gomobile-matsuri` and `gobind-matsuri`, builds the AAR here and copies it to the Android module. Use a separate checkout and isolated Go tool directories for concurrent builds.
 
-- Go 补丁版本取 [CI](../.github/workflows/libcore.yml)。[绑定工具](gomobile/go.mod)依赖 `godebug gotypesalias=0`。系统 Go 较新时设置 `GOTOOLCHAIN=go1.26.12`。
+- [绑定工具](gomobile/go.mod)依赖 `godebug gotypesalias=0`。使用 [CI](../.github/workflows/libcore.yml) 中 `go-version` 指定的完整 Go 1.26.x 版本。
 - JDK 的 `javac`、`jar` 应在 `PATH` 中。设置 `ANDROID_HOME` 并安装 [env_ndk.sh](../buildScript/init/env_ndk.sh) 固定的 NDK。当前 [SDK 查找逻辑](gomobile/internal/sdkpath/sdkpath.go)在符合要求的整数平台中选择最高版本。仅有 `android-37.0` 时还需为绑定工具准备整数平台，例如 `android-36`。应用的 compileSdk 仍由 [Helpers.kt](../buildSrc/src/main/kotlin/Helpers.kt) 决定。
 - [env_gobin.sh](../buildScript/init/env_gobin.sh) 优先用 `GOBIN`，否则使用首个 `GOPATH` 的 `bin`。初始化会重建 GOPATH 中的 gomobile 工具目录，编译会写入本地 `.build/`。不要提交 AAR、工具或中间文件。
 
-Use the Go version pinned in CI, the project NDK and a JDK with `javac` and `jar` on the path. The current binding tool looks for integer SDK directory names. Keep an integer platform such as `android-36` available alongside the app's SDK if your SDK uses the directory name `android-37.0`.
+Use the Go version pinned in CI, the project NDK and a JDK with `javac` and `jar` on the path. The binding tool selects the highest eligible integer SDK directory. Keep a platform such as `android-36` alongside the app's `android-37.0`.
+
+系统 Go 较新时，在仓库根目录为当前终端选择 CI 使用的工具链，再运行构建或测试命令。
+If your installed Go is newer, run this from the repository root before building or testing in the same shell.
+
+```sh
+GO_VERSION=$(grep -oE "go-version: '?[0-9.]+" .github/workflows/libcore.yml | grep -oE '[0-9][0-9.]*' | sort -u)
+export GOTOOLCHAIN="go$GO_VERSION"
+go version
+```
 
 [build_tags.sh](build_tags.sh) 为绑定、Go 测试和漏洞检查提供同一组标签。
 
@@ -81,11 +92,12 @@ NEKO_TEST_GEOSITE_DB="$PWD/app/src/main/assets/sing-box/geosite.db" \
 - [版本检查](../buildScript/lib/check_versions.sh)联网核对补丁、依赖和工具链。[升级检查](../buildScript/lib/check_core_releases.sh)和 [Golden 采集](../buildScript/golden/collect.sh)读取 sing-box 版本。Go 工具链、内核或依赖改变后用 [漏洞检查](../buildScript/lib/govulncheck.sh)覆盖两种 ABI。
 - `./run lib test` 不含嵌套模块和竞态检查。[CI](../.github/workflows/libcore.yml)另跑 libcore 和 sing-box 的两组 `go test -race`，后者使用 `with_utls`。补丁新增回归测试时同步维护包清单。
 
-The main Go tests read Android fixtures. CI runs separate race tests for the main module and selected packages in the nested sing-box module. The following Kotlin tests also read Go source directly.
+The main Go tests read Android fixtures. CI runs separate race tests for the main module and selected packages in the nested sing-box module. The Kotlin tests below check Go sources, the current patch and CI configuration.
 
-| Kotlin 测试 / Test | 读取的文件 / Go source |
+| Kotlin 测试 / Test | 核对范围 / Coverage |
 |---|---|
-| [CoreCapabilitiesTest](../app/src/test/java/io/nekohasekai/sagernet/fmt/CoreCapabilitiesTest.kt) | [sing-box 版本](sing-box/constant/version.go)和[依赖版本](sing-box/go.mod) |
+| [CoreCapabilitiesTest](../app/src/test/java/io/nekohasekai/sagernet/fmt/CoreCapabilitiesTest.kt) | [核心表](../README.md#内置核心)的上游版本、[补丁版](sing-box/constant/version.go)、[uTLS](go.mod) 和 [Xray](../buildScript/lib/plugins.sh)，以及[取值名单的依赖版本](sing-box/go.mod) |
+| `SingBoxPatchTest` | [当前补丁](sing-box/NEKO.md#current-base)与版本脚本一致。核对补丁涉及的测试包是否在 [CI](../.github/workflows/libcore.yml) 的 sing-box 竞态命令中，包括 `/...` 递归范围 |
 | [SingBoxTrialCategoryWireTest](../app/src/test/java/io/nekohasekai/sagernet/fmt/SingBoxTrialCategoryWireTest.kt) | [试建错误类别与路径](outbound_trial.go) |
 | [AnyTLSCompatFingerprintWireTest](../app/src/test/java/io/nekohasekai/sagernet/fmt/AnyTLSCompatFingerprintWireTest.kt) | [指纹与 ECH 名单](anytlscompat/fingerprint.go) |
 

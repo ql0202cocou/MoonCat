@@ -227,8 +227,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
     inner class RuleAdapter : ListAdapter<RuleRow, RuleAdapter.RuleHolder>(syncDifferConfig(RuleDiff)),
         RouteViewModel.Host, UndoSnackbarManager.Interface<RuleEntity> {
 
-        // 数据在 ViewModel 里，适配器只管显示。ViewModel 在适配器构造时取一次存着：
-        // 撤销提交等后台回调晚于视图销毁时也不必再经 Fragment 去找它
+        // 撤销提交可能晚于视图销毁，先保存 ViewModel，避免回调再通过 Fragment 取它。
         private val model = routeModel
 
         // 主线程上的工作副本，是列表内容的唯一来源（ViewModel 持有，旋转后新的适配器接着用）；ListAdapter 的
@@ -297,8 +296,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         fun commitMove() {
-            // swap out the pending moves on the main thread: move() adds
-            // to `updated` there while the write below iterates it
+            // 主线程先复制待写集合，后续拖动就不会改到后台正在遍历的集合。
             val updated = HashSet(updated)
             this.updated.clear()
             if (updated.isEmpty()) return

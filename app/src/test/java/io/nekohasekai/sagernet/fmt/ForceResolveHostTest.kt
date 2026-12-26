@@ -5,8 +5,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-// 强制解析把 serverAddress 改成 IP（GroupUpdater.rewriteAddress）：先 fillSniFromServerAddress、fillHostFromServerAddress，
-// 再改地址。空着的传输 Host 要留住原来的域名，否则各核心退到服务器地址，Host 就成了 IP
+// 模拟 GroupUpdater 强制解析的顺序，区分传输层 Host 取原域名、优先取 SNI 和保留显式值的情况。
 class ForceResolveHostTest {
 
     private fun rewrite(bean: AbstractBean, ip: String = "192.0.2.10") {
@@ -27,7 +26,7 @@ class ForceResolveHostTest {
     }
 
     @Test
-    fun `ws、httpupgrade、xhttp 的空 Host 保留原域名，有无 TLS 都一样`() {
+    fun `未指定 SNI 时，ws、httpupgrade、xhttp 的空 Host 都保留原域名`() {
         for (type in listOf("ws", "httpupgrade", "xhttp", "websocket", "splithttp")) {
             for (security in listOf("none", "tls")) {
                 val bean = vmess(type, security)

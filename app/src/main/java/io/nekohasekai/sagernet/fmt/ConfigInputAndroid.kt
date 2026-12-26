@@ -24,18 +24,14 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketException
 
-// 配置构建外壳的 Android 一侧：从 DataStore、Room、PackageCache 采集 ConfigInput，并提供每次构建新建的平台适配
-// 对象。纯构建（ConfigBuild）只经 ConfigInput 取这些，不直接碰这里的任何数据源
-
 /**
- * 按 buildConfig(proxy, …) 的模式采集一次构建的输入，先后次序是契约的一部分：
- * 1. 设置，含 Clash API secret 的生成与写回：它持 RestoreJournal 的跨进程文件锁，必须在 Room 事务之外；
- * 2. 在同一个非独占事务里采引用闭包（[ConfigSnapshot.collect]）。其它连接仍能查询；
- *    事务里只做同步 DAO 查询与字节化；
- * 3. 事务结束后，启用的规则带应用时才等 PackageCache（首次可能阻塞），解析这些包名的 UID；
- * 4. 新建本次构建的平台适配对象，插件状态由构建按需查询。
- * 四类输入在不同时刻取得，不是跨数据源的原子快照，与以前构建中逐项读取的语义相同。
- * proxy 是调用方的对象：只取它的记录（不回读数据库），之后不再碰它。
+ * 按以下顺序为一次构建采集 [ConfigInput]，避免在 Room 事务内等待文件锁或应用列表。
+ *
+ * 1. 先读设置。生成并写回 Clash API secret 需要 RestoreJournal 的跨进程文件锁。
+ * 2. 主节点取自调用方的 [proxy]，不回读数据库。关联数据由 [ConfigSnapshot.collect] 在同一个
+ *    非独占事务内采集，只做同步 DAO 查询与序列化，其他连接仍可查询。
+ * 3. 事务结束后，仅在启用的规则引用应用时等待 PackageCache 并解析 UID。首次加载可能阻塞。
+ * 4. 为本次构建新建平台适配对象，插件状态在构建时按需查询。
  */
 internal fun captureConfigInput(proxy: ProxyEntity, mode: ConfigBuildMode): ConfigInput {
     val settings = ConfigSettings.fromDataStore(mode)
@@ -127,8 +123,6 @@ private object RoomConfigDataSource : ConfigDataSource {
     override fun enabledRules(): List<RuleEntity> = SagerDatabase.rulesDao.enabledRules()
 }
 
-// Android 上的平台能力，每次构建新建一个。插件查询每次都是一轮 IPC；ConfigBuild 按插件分别记住两种查询的结果，
-// 同一插件的同一种查询在一次构建里只做一次
 private class AndroidConfigPlatform : ConfigPlatform {
 
     override fun newPort(): Int = mkPort()

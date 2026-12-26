@@ -23,8 +23,7 @@ import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-// A database that cannot be opened is an I/O failure for the caller; any
-// other SQL failure is logged and reads as "no such row".
+// 无法打开数据库时向调用方抛 IOException。其他 SQL 错误记日志，按查无记录返回调用方指定的空值。
 internal inline fun <T> guardedRead(fallback: T, read: () -> T): T = try {
     read()
 } catch (ex: SQLiteCantOpenDatabaseException) {
@@ -53,8 +52,6 @@ object ProfileManager {
         suspend fun onCleared()
     }
 
-    // copy-on-write: iteration walks a snapshot, so a listener may add or
-    // remove listeners while being notified
     private val listeners = CopyOnWriteArrayList<Listener>()
     private val ruleListeners = CopyOnWriteArrayList<RuleListener>()
 
@@ -150,9 +147,6 @@ object ProfileManager {
         return current
     }
 
-    // Snapshot-safe partial writes: the entity may have been read at VPN/test
-    // start, so only the columns this caller owns go back to the DB.
-
     private fun readTrafficEpochs(ids: Collection<Long>): Map<Long, Long> =
         SagerDatabase.proxyDao.getTrafficEpochs(ids.toList()).associate { it.id to it.trafficEpoch }
 
@@ -223,8 +217,7 @@ object ProfileManager {
         }
     }
 
-    // 拖拽排好的 userOrder 落库：只写这一列，整批一个事务（同
-    // GroupManager.updateUserOrders），逐行独立提交会产生 N 次 commit
+    // 拖动期间节点可能已更新。整批只写 userOrder，避免旧快照覆盖配置、测速结果或流量。
     fun updateUserOrders(profiles: Collection<ProxyEntity>) {
         if (profiles.isEmpty()) return
         SagerDatabase.instance.runInTransaction {
@@ -287,10 +280,7 @@ object ProfileManager {
         return guardedRead(listOf()) { SagerDatabase.proxyDao.getEntities(profileIds) }
     }
 
-    // postUpdate: post to listeners, don't change the DB
-
-    // 只发通知，重读失败不该让调用方崩溃：库打不开时 getProfile 抛 IOException（guardedRead 契约），
-    // 记日志后放弃这次通知，与「这一行已不在」同样处理
+    // 只为通知重读节点，打开数据库失败也不应让调用方崩溃。
     suspend fun postUpdate(profileId: Long) {
         val profile = try {
             getProfile(profileId)
@@ -390,8 +380,6 @@ object ProfileManager {
         // 等锁期间前一个调用也可能建到一半失败（标记未置），去重判据用锁内的
         // 最新快照，否则把别人已建的规则再建一遍
         val rules = SagerDatabase.rulesDao.allRules()
-        // A previous attempt may have crashed midway through creation;
-        // skip the default rules it already created instead of duplicating them.
         suspend fun createDefaultRule(rule: RuleEntity, post: Boolean = true) {
             val exists = rules.any {
                 it.port == rule.port && it.network == rule.network &&
@@ -417,7 +405,6 @@ object ProfileManager {
         )
         val fuckedCountry = mutableListOf("cn:中国")
         if (Locale.getDefault().country != Locale.CHINA.country) {
-            // 非中文用户
             fuckedCountry += "ir:Iran"
             fuckedCountry += "ru:Russia"
         }
@@ -446,7 +433,7 @@ object ProfileManager {
                 ), false
             )
         }
-        // mark only after all default rules were created successfully
+        // 全部写完才标记完成，中途失败后下次读取仍能补齐。
         DataStore.rulesFirstCreate = true
     }
 

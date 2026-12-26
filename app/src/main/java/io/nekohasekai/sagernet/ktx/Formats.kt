@@ -69,8 +69,6 @@ fun JSONObject.getBool(name: String): Boolean? {
     }
 }
 
-
-// 重名了喵
 fun JSONObject.getIntNya(name: String): Int? {
     return try {
         getInt(name)
@@ -79,12 +77,9 @@ fun JSONObject.getIntNya(name: String): Int? {
     }
 }
 
-
 fun String.decodeBase64UrlSafe(): String {
     return String(Util.b64Decode(this))
 }
-
-// Sub
 
 class SubscriptionFoundException(val link: String) : RuntimeException()
 
