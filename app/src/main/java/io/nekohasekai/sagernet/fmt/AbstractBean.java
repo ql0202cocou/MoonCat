@@ -20,8 +20,6 @@ public abstract class AbstractBean extends Serializable {
 
     public String name;
 
-    //
-
     public String customOutboundJson;
     public String customConfigJson;
 

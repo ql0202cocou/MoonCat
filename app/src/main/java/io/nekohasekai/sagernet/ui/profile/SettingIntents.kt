@@ -29,7 +29,7 @@ fun settingActivityOf(type: Int): Class<out Activity> = when (type) {
     else -> throw IllegalArgumentException()
 }
 
-// Moved from ProxyEntity so the database package no longer depends on ui.
+// 放在 ui 包而不是 ProxyEntity 上：database 包不依赖 ui
 fun ProxyEntity.settingIntent(ctx: Context): Intent =
     Intent(ctx, settingActivityOf(type)).apply {
         putExtra(ProfileSettingsActivity.EXTRA_PROFILE_ID, id)

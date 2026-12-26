@@ -151,7 +151,6 @@ func (r *httpRequest) doH3Direct() (HTTPResponse, error) {
 
 			t := f.name
 
-			// 执行HTTP请求
 			rsp, err := f.fn(reqCtx)
 			if rsp == nil || err != nil {
 				// 服务器已经用一次跳转作答，只是目标不被接受：与状态码一样是确定答案，不必再等 h3
@@ -174,7 +173,6 @@ func (r *httpRequest) doH3Direct() (HTTPResponse, error) {
 				return
 			}
 
-			// 处理 HTTP 状态码
 			if rsp.StatusCode != http.StatusOK {
 				err = fmt.Errorf("%s: %w", t, httpStatusError(rsp))
 				mu.Lock()

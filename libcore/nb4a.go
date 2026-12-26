@@ -115,7 +115,6 @@ func InitCore(process, cachePath, internalAssets, externalAssets string,
 		log.Println("SetupLog:", err)
 	}
 
-	// nekoutils
 	nekoutils.Selector_OnProxySelected = if1.Selector_OnProxySelected
 
 	ready := make(chan struct{})
@@ -129,7 +128,6 @@ func InitCore(process, cachePath, internalAssets, externalAssets string,
 			updateRootCACerts(pem)
 		}
 
-		// bg
 		if isBg {
 			extractAssets()
 		}

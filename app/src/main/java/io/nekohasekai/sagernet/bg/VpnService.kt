@@ -121,7 +121,6 @@ class VpnService : BaseVpnService(),
             .setMtu(DataStore.mtu)
         val ipv6Mode = DataStore.ipv6Mode
 
-        // address
         builder.addAddress(PRIVATE_VLAN4_CLIENT, 30)
         if (ipv6Mode != IPv6Mode.DISABLE) {
             builder.addAddress(PRIVATE_VLAN6_CLIENT, 126)

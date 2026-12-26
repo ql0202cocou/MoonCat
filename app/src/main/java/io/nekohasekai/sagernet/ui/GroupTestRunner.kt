@@ -48,8 +48,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 private val runningTest = AtomicBoolean(false)
 
 /**
- * 配置页的 TCP ping / URL 测试调度（从 ConfigurationFragment 拆出，逻辑与协程作用域不变）。
- * 由 ConfigurationFragment 的字段持有，只存 fragment 引用，生命周期与原先这些方法写在 fragment 里一致；
+ * 配置页的 TCP ping / URL 测试调度。
+ * 由 ConfigurationFragment 的字段持有，只存 fragment 引用，生命周期随 fragment；
  * 测试任务（startGroupTest）跑在 appScope，设计上可比界面活得久，捕获的仍是同一个 fragment；
  * 入口处读当前分组的 runGroupTest 是页面内的读取，跑在 fragment 的视图作用域里
  */

@@ -174,8 +174,6 @@ if [ "$WRAPPER_JAR_ACTUAL" != "$WRAPPER_JAR_SHA256" ]; then
   fail "gradle-wrapper.jar sha256 is $WRAPPER_JAR_ACTUAL but check_versions.sh pins $WRAPPER_JAR_SHA256"
 fi
 
-####
-
 if [ $FAILED -ne 0 ]; then
   echo ">> version consistency check FAILED" >&2
   exit 1

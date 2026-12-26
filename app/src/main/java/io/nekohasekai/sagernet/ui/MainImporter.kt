@@ -28,15 +28,11 @@ import io.nekohasekai.sagernet.ktx.userMessage
 import moe.matsuri.nb4a.utils.Util
 
 /**
- * 深链与应用内导入的订阅 / 节点确认流程（从 MainActivity 拆出，逻辑与调用顺序不变）。
- * 由 MainActivity 的字段持有宿主，随它一起销毁；跑在 appScope 的协程捕获的仍是同一个 Activity，
- * 与这些方法原先直接写在 MainActivity 里时一致
+ * 深链与应用内导入的订阅和节点确认流程。
+ * appScope 中的导入可能在原 Activity 销毁后才完成。此时 [onLiveActivity] 会跳过弹窗和页面跳转，
+ * 已写入数据库的结果不受影响。
  */
 class MainImporter(private val activity: MainActivity) {
-
-    // 导入链跑在 appScope（深链、配置页的剪贴板 / 文件导入都会进来），解析期间
-    // 旋转或退出后 Activity 已销毁：再弹窗会 BadTokenException，提交 Fragment 会抛
-    // "Activity has been destroyed"。这时放弃界面部分（activity.onLiveActivity），已写库的导入不受影响
 
     suspend fun importSubscription(uri: Uri) {
         val group: ProxyGroup

@@ -463,8 +463,7 @@ internal fun parseCsvVMess(csv: String): VMessBean {
             // Quantumult 的 CSV 行带不了 XHTTP 的参数
             it.startsWith("obfs=") -> bean.type = requireV2RayTransportWithoutXhttp(it.substringAfter("="))
             it.startsWith("obfs-path=") || it.contains("Host:") -> {
-                // each marker guarded on its own: substringAfter() without a match
-                // returns the whole field, which used to land in host/path
+                // 同一字段可能同时包含 obfs-path 和 Host，提取路径后仍要检查 Host。
                 if (it.startsWith("obfs-path=")) {
                     bean.path = it.substringAfter("obfs-path=\"").substringBefore("\"obfs")
                 }
@@ -565,7 +564,6 @@ private fun StandardV2RayBean.exportedSni(): String =
     if (sni.isBlank() && host.isNotBlank()) serverAddress else sni
 
 fun StandardV2RayBean.toUriVMessVLESSTrojan(isTrojan: Boolean): String {
-    // VMess
     if (this is VMessBean && !isVLESS) {
         return toV2rayN()
     }

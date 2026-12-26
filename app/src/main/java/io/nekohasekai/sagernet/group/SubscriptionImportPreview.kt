@@ -24,7 +24,7 @@ fun truncateForDisplay(text: String, max: Int): String {
 enum class SubscriptionPreset { PROXY_SERVER_NAMESERVER, FORCE_RESOLVE, CUSTOM_USER_AGENT }
 
 // 深链可以预设的、会改变订阅行为的字段：只列出相对默认值有设置的项，
-// 值已截断。没有任何预设时返回空列表，确认框与原先一致
+// 值已截断。没有任何预设时返回空列表
 fun subscriptionPresets(
     proxyServerNameserver: String?,
     forceResolve: Boolean?,

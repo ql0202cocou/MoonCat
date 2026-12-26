@@ -35,7 +35,6 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        // layout
         toolbar.setTitle(R.string.menu_dashboard)
         toolbar.inflateMenu(R.menu.yacd_menu)
         toolbar.setOnMenuItemClickListener(this)
@@ -50,7 +49,6 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         hostMainScrollable(binding.webviewContainer, consume = true, nestedScrolling = false)
         webviewContainer = binding.webviewContainer
 
-        // webview
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         setupWebView(binding.webview)
         loadPanel(binding.webview)

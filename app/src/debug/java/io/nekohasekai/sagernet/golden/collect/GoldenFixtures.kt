@@ -252,7 +252,7 @@ fun <T : StandardV2RayBean> T.tls(
     certificateFingerprint = pin
 }
 
-// insecure：节点的 allowInsecure（REALITY 下不起作用）；不开时不写这个字段，字节与以前相同
+// insecure：节点的 allowInsecure（REALITY 下不起作用）；不开时不写这个字段
 fun <T : StandardV2RayBean> T.reality(
     sni: String = "www.example.com",
     publicKey: String = Fx.REALITY_PUBLIC_KEY,

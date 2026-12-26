@@ -18,8 +18,7 @@ enum class ConfigBuildMode {
 
     companion object {
         /**
-         * forTest 与 forExport 不能同时为真：没有调用方这样用，测速与导出的语义也合不到一起（旧代码会得到一份
-         * 两头都不是的配置），直接拒绝。
+         * forTest 与 forExport 不能同时为真：没有调用方这样用，测速与导出的语义也合不到一起，直接拒绝。
          */
         fun of(forTest: Boolean, forExport: Boolean): ConfigBuildMode {
             require(!(forTest && forExport)) { "a config build is either a test or an export, not both" }
@@ -95,7 +94,7 @@ data class ConfigSettings(
         else -> domainStrategyServer
     }
 
-    /** 外核生成器与启动参数读到的设置；ipv6Mode 是原值（测速也一样，同以前组装时再读 DataStore）。 */
+    /** 外核生成器与启动参数读到的设置；ipv6Mode 是原值（测速也一样）。 */
     val externalCore: ExternalCoreSettings
         get() = ExternalCoreSettings(logLevel = logLevel, ipv6Mode = ipv6Mode, globalAllowInsecure = globalAllowInsecure)
 

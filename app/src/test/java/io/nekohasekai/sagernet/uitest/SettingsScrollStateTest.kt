@@ -9,9 +9,8 @@ import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 
 /**
- * 设置一级页的滚动状态：从一级页进入二级页面前记下，放在 [io.nekohasekai.sagernet.ui.MainViewModel]（SavedStateHandle）里，
- * 不再是 Activity 字段。
- * - 设置 → 分类页 → 在分类页上旋转 → 返回：一级页的滚动位置仍在（原先登记在 KnownUiGaps 里）；
+ * 设置一级页的滚动状态：从一级页进入二级页面前记下，放在 [io.nekohasekai.sagernet.ui.MainViewModel]（SavedStateHandle）里。
+ * - 设置 → 分类页 → 在分类页上旋转 → 返回：一级页的滚动位置仍在；
  * - 同样的流程换成进程重建：状态经 SavedStateHandle 带回；
  * - 状态只取一次：取走之后再进一级页从顶部开始。
  * 一级页要能滚动，所以窗口压到 300dp 高。不截图，所有平台都跑。

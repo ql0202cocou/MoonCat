@@ -18,7 +18,7 @@ package io.nekohasekai.sagernet.fmt
 // libcore/sing-box/go.mod（SING_BOX_VALUE_SET_MODULES）；CoreCapabilitiesTest 把两者与仓库里的版本绑定，升级
 // sing-box 或这些模块时测试先红，要回来逐项复核。名单都区分大小写（上游按字符串原样比较）。
 // 检查的是 bean 里的值：自定义出站 JSON（customOutboundJson）到序列化时才合并，它覆盖同名键后的值不算。这类节点
-// （bean 的值不在名单里、自定义 JSON 改成了合法值）此前能跑，现在会被拒或跳过。
+// （bean 的值不在名单里、自定义 JSON 改成了合法值）会被拒或跳过。
 // 这些取值本身不是凭据，但畸形链接可能把别的字段错放进来（v2rayN 形式的 ss:// 漏了 method 时，密码会落进
 // method），所以报错只回显形如 ^[A-Za-z0-9._+-]{1,64}$ 的取值，其余写 (value not shown)，不暴露长度。
 

@@ -152,11 +152,11 @@ class GuardedProcessPool(private val onFatal: suspend (IOException) -> Unit) : C
             } finally {
                 // 先标记放弃再清理（清理最长要等几秒）：就绪等待据此知道不会再重启
                 state.onAbandoned()
-                if (running) withContext(NonCancellable) {  // 清理不可取消
-                    process.destroy()                       // 杀掉进程
+                if (running) withContext(NonCancellable) {
+                    process.destroy()
                     if (Build.VERSION.SDK_INT >= 26) {
                         if (withTimeoutOrNull(1000) { exitChannel.receive() } != null) return@withContext
-                        process.destroyForcibly()           // 进程还活着就强杀
+                        process.destroyForcibly() // 进程还活着就强杀
                     }
                     // 进程不理会 destroy() 时不能永远挂着
                     withTimeoutOrNull(5000) { exitChannel.receive() }

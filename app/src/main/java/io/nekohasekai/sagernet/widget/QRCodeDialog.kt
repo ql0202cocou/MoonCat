@@ -58,7 +58,6 @@ class QRCodeDialog() : DialogFragment() {
         val displayName = arguments?.getString(KEY_NAME).orEmpty()
 
         return try {
-            // 取屏幕尺寸
             val displayMetrics = resources.displayMetrics
             val pixelMin = (minOf(displayMetrics.heightPixels, displayMetrics.widthPixels) * 0.8).roundToInt()
             val size = if (pixelMin > 0) pixelMin else resources.getDimensionPixelSize(R.dimen.qrcode_size)
@@ -68,11 +67,9 @@ class QRCodeDialog() : DialogFragment() {
             // 宽高传 0 得到每个模块 1 像素（含留白）的最小矩阵，放大交给 ImageView
             val qrBits = MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, 0, 0, hints)
             LinearLayout(context).apply {
-                // 布局
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
 
-                // 二维码图片
                 addView(ImageView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(size, size)
                     // 按屏幕尺寸编码要在主线程上填几十万像素；这里只填模块数的平方，
@@ -85,7 +82,6 @@ class QRCodeDialog() : DialogFragment() {
                     setImageDrawable(bitmap.toDrawable(resources).apply { isFilterBitmap = false })
                 })
 
-                // 名称文字
                 addView(TextView(context).apply {
                     gravity = Gravity.CENTER
                     layoutParams = ViewGroup.LayoutParams(

@@ -338,7 +338,7 @@ func exchangeQUIC(ctx context.Context, address string, query *mDNS.Msg) (*mDNS.M
 	if len(ips) == 0 {
 		return nil, errors.New("no address for DNS over QUIC server")
 	}
-	// 与原先的 net.ResolveUDPAddr 一致，有 IPv4 先用 IPv4：这里只拨一个地址、没有
+	// 与 net.ResolveUDPAddr 一致，有 IPv4 先用 IPv4：这里只拨一个地址、没有
 	// Happy Eyeballs，有 v6 路由但 v6 不通的网络上 IPv6 在前会白等到超时
 	ip := ips[0]
 	for _, a := range ips {

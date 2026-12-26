@@ -171,7 +171,7 @@ class ExternalRunPlan(val hops: List<ExternalHop>) {
         /**
          * 从构建结果得到计划：按 externalChains 的顺序（链的顺序，链内按跳的顺序），本机端口、拨号目标、
          * 本机 socks 凭据与解析服务器都取构建登记的值（凭据与 sing-box 一侧的 socks 出站同一个；核心要认证而登记里没有时
-         * 建计划即抛错）。没有外核条目的节点（NekoBean）跳过、不占序号，与以前一致。
+         * 建计划即抛错）。没有外核条目的节点（NekoBean）跳过、不占序号。
          */
         fun from(result: ConfigBuildResult): ExternalRunPlan {
             val hops = ArrayList<ExternalHop>()

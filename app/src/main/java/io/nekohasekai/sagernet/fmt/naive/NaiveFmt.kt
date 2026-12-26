@@ -87,7 +87,6 @@ fun NaiveBean.buildNaiveConfig(port: Int, target: ExternalDialTarget, settings: 
         val wrappedServer = serverAddress.wrapIPV6Host()
         var address = target.dialAddress(this@buildNaiveConfig).orEmpty().wrapIPV6Host()
 
-        // process sni
         if (sni.isNotBlank()) {
             this["host-resolver-rules"] = "MAP $sni $address"
             address = sni

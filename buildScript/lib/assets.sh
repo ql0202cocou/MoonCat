@@ -48,18 +48,15 @@ download_verified() {
   rm -f "$file.sha256sum"
 }
 
-####
 GEOIP_VERSION=$(latest_tag SagerNet/sing-geoip)
 echo VERSION_GEOIP=$GEOIP_VERSION
 echo -n "$GEOIP_VERSION" > geoip.version.txt
 download_verified SagerNet/sing-geoip "$GEOIP_VERSION" geoip.db
 
-####
 GEOSITE_VERSION=$(latest_tag SagerNet/sing-geosite)
 echo VERSION_GEOSITE=$GEOSITE_VERSION
 echo -n "$GEOSITE_VERSION" > geosite.version.txt
 download_verified SagerNet/sing-geosite "$GEOSITE_VERSION" geosite.db
 
-####
 cd "$OLDPWD"
 bash buildScript/lib/replace-assets.sh "$TMP" "$DIR"

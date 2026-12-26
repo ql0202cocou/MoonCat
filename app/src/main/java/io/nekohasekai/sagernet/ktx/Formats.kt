@@ -48,7 +48,6 @@ inline fun JSONArray.forEach(action: (Int, Any) -> Unit) {
     }
 }
 
-// wtf hutool
 fun JSONObject.getStr(name: String): String? {
     val obj = this.opt(name) ?: return null
     if (obj is String) {

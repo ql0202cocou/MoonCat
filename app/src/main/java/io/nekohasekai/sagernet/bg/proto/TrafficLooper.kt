@@ -217,7 +217,6 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
 
             if (countingOnly) return
 
-            // speed
             val speed = SpeedDisplayData(
                 round.txRateProxy,
                 round.rxRateProxy,
@@ -249,7 +248,6 @@ class TrafficLooper(private val data: BaseService.Data, private val owner: Proxy
                 posts.endRound(emptySet())
             }
 
-            // ServiceNotification
             data.notification?.apply {
                 if (listenPostSpeed) postNotificationSpeedUpdate(speed)
             }

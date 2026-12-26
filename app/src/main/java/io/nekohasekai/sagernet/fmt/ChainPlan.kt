@@ -311,19 +311,19 @@ internal class ChainPlan(val entity: ProxyEntity, val hops: List<HopPlan>)
  * 规划一条链：只展开一次链（[resolveChain]），做整链检查（[requireBuildableChain]），再按跳的顺序（从出口起）逐跳
  * 规划（[planHop]，内部核心跳在其中试建）。对构建状态是纯的：不分配端口、不生成凭据、不定 tag，不写任何输出（插件查询与 sing-box 试建的记忆表、probedHops 除外，三者只做记忆、不进输出）。
  *
- * 检查类报错的次序与以前相同：展开链（含前置 / 落地）、整链检查，然后逐跳，每跳先 planHop、再 checkHop；逐跳的
+ * 检查类报错的次序：展开链（含前置 / 落地）、整链检查，然后逐跳，每跳先 planHop、再 checkHop；逐跳的
  * 报错经 withProfileName 包上该跳的节点名。分端口与生成凭据不在此列：它们在提交里，整条链规划通过之后才做，所以
- * 一条链里既有检查不过的跳、分端口或生成凭据又会失败时，现在报的是检查。checkHop 是选择器成员与路由规则目标
+ * 一条链里既有检查不过的跳、分端口或生成凭据又会失败时，报的是检查。checkHop 是选择器成员与路由规则目标
  * 另做的检查（试生成外核配置、确认插件可用），在每跳规划之后、下一跳之前调用；主节点不传。
  *
- * 最后一跳（最先拨号）已作为全局出站建过时，提交会复用它、不再写它，这里照样规划与检查。选择器成员与路由规则目标
- * 以前的预检也检查它；主节点的链复用的那一跳与第一次建它时出自快照里同一条记录，检查只取决于节点内容、设置与记住的
+ * 最后一跳（最先拨号）已作为全局出站建过时，提交会复用它、不再写它，这里照样规划与检查。
+ * 主节点的链复用的那一跳与第一次建它时出自快照里同一条记录，检查只取决于节点内容、设置与记住的
  * 插件查询、试建结论，第一次已经通过，结果相同。
  */
 internal fun planChain(entity: ProxyEntity, context: ChainPlanContext, checkHop: (HopPlan) -> Unit = {}): ChainPlan {
     val globalAllowInsecure = context.globalAllowInsecure
     val profileList = entity.resolveChain(context.data, context.mainGroupId, context.mainGroup, context.warn)
-    // 每个跳实例的选核判定只算这一次；算的次序与以前整链检查里逐个判断外核的次序相同
+    // 每个跳实例的选核判定只算这一次
     val choices = profileList.map { HopCoreChoice.of(it, globalAllowInsecure) }
     requireBuildableChain(entity, profileList, choices)
     // 链上已有内部核心跳带了多路复用（见 planHop）

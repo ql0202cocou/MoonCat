@@ -33,7 +33,7 @@ abstract class HostedViewModel<H : Any> : ViewModel() {
 
     /**
      * 仓库回调跑在调用方线程：改列表一律投回主线程。用 Dispatchers.Main（不是 immediate），
-     * 与原先的 view.post 一样总是排到主线程消息队列里，不会在回调线程就是主线程时插队
+     * 总是排到主线程消息队列里，不会在回调线程就是主线程时插队
      */
     protected fun postToMain(block: () -> Unit) {
         viewModelScope.launch(Dispatchers.Main) { block() }

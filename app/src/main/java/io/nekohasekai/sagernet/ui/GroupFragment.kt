@@ -75,8 +75,7 @@ private fun ProxyGroup.cardState(): GroupCardState {
     )
 }
 
-// 身份按 id；内容按卡片显示的字段。getChangePayload 不覆盖：内容变了就整卡重绑（null payload），
-// 与原来 groupUpdated 的 notifyItemChanged(index) 一致
+// 身份按 id；内容按卡片显示的字段。getChangePayload 不覆盖：内容变了就整卡重绑（null payload）
 private val GROUP_DIFF = object : DiffUtil.ItemCallback<ProxyGroup>() {
     override fun areItemsTheSame(oldItem: ProxyGroup, newItem: ProxyGroup) = oldItem.id == newItem.id
 
@@ -395,7 +394,6 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             // 进程级：撤销窗口到期的分组删除落库；其后的 reload 在 ViewModel 作用域里，页面真正关闭时什么也不做
             runOnDefaultDispatcher {
                 GroupRepository.deleteGroups(groups)
-                // 删完刷新列表
                 model.reload()
             }
         }

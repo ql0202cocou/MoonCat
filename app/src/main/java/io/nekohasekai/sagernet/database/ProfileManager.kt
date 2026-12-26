@@ -411,7 +411,7 @@ object ProfileManager {
         for (c in fuckedCountry) {
             val country = c.substringBefore(":")
             val displayCountry = c.substringAfter(":")
-            //
+
             if (country == "cn") createDefaultRule(
                 RuleEntity(
                     name = app.getString(R.string.route_play_store, displayCountry),

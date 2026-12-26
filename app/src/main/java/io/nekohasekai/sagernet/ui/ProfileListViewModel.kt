@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicLong
  * 放在同一个对象里，一起放进、一起替换、一起删掉，不会出现「实例换了、键还是旧的」。键在节点进缓存时算一次
  * （整组重读、新增、单行更新在回调线程算好再回主线程，撤销插回复用缓存），之后每次按键只是每个节点一次
  * `contains`、不再分配。实时流量只改实例上的 tx/rx，与搜索无关，键不用跟着变。取不到 bean 的坏行不缓存键，
- * 匹配时照旧现算（与原先一样在 displayName 处抛）。
+ * 匹配时现算（在 displayName 处抛）。
  */
 class ProfileListViewModel(private val handle: SavedStateHandle) : ListViewModel<ProfileListViewModel.Host>(),
     ProfileManager.Listener,
@@ -99,8 +99,7 @@ class ProfileListViewModel(private val handle: SavedStateHandle) : ListViewModel
     // 同一个 post 里成对更新。取不到说明是陈旧回调（latestEntity 返回 null），而不是在主线程同步读库兜底
     private val configurationList = HashMap<Long, CachedProfile>()
 
-    // every id in group order, unaffected by filter(): the HashMap's key
-    // order used to scramble search results
+    // 分组内全部 id 的顺序，不受 filter() 影响：按 HashMap 的键序遍历会打乱搜索结果
     private val allProfileIds = mutableListOf<Long>()
 
     // Derived, not tracked: the visible list is always a subsequence of
@@ -218,7 +217,6 @@ class ProfileListViewModel(private val handle: SavedStateHandle) : ListViewModel
     private fun visibleItems(): List<ProxyEntity> =
         allProfileIds.mapNotNull { id -> configurationList[id]?.takeIf { matchesQuery(it) }?.entity }
 
-    // 与原先对名称、类型、地址三者各做一次 contains(query, ignoreCase = true) 结果相同（见 searchFold）
     private fun matchesQuery(cached: CachedProfile) = query.isEmpty() ||
             (cached.searchKey ?: cached.entity.searchKey()).contains(queryKey)
 
@@ -605,9 +603,8 @@ class ProfileListViewModel(private val handle: SavedStateHandle) : ListViewModel
 private const val SEARCH_KEY_SEPARATOR = 'A'
 
 /**
- * 逐字符折叠成 toLowerCase(toUpperCase(c))。String.regionMatches(ignoreCase = true) 判两个字符相等的条件
- * 就是折叠后相等，所以「折叠后的文本 contains 折叠后的搜索词」与「文本 contains(搜索词, ignoreCase = true)」结果相同；
- * 直接用 lowercase() 则不同（如 ſ 与 s、词尾的 ς 与 σ 原先算相等）。长度不变，逐字符对应
+ * 每个 Char 先转大写再转小写，使 ſ 与 s、ς 与 σ 分别匹配，并保持字符串长度不变。
+ * UTF-16 代理对会被分开处理，补充平面字母的匹配结果可能与 `contains(ignoreCase = true)` 不同。
  */
 internal fun searchFold(text: String): String {
     val out = CharArray(text.length)
@@ -615,9 +612,9 @@ internal fun searchFold(text: String): String {
     return String(out)
 }
 
-/** 名称、类型、地址三段的搜索键；分开成一个函数是为了让测试能对照原先的三次 contains */
+/** 名称、类型、地址三段的搜索键；分开成一个函数是为了让测试能对照三次 contains(ignoreCase = true) */
 internal fun searchKey(name: String, type: String, address: String): String =
     searchFold(name) + SEARCH_KEY_SEPARATOR + searchFold(type) + SEARCH_KEY_SEPARATOR + searchFold(address)
 
-// 取不到 bean 时与原先一样在 displayName 处抛
+// 取不到 bean 时在 displayName 处抛
 private fun ProxyEntity.searchKey(): String = searchKey(displayName(), displayType(), displayAddress())

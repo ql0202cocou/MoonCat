@@ -154,8 +154,6 @@ public class SingBoxOptions {
 
         public String default_mode;
 
-        // Generate note: option type:  public List<String> ModeList;
-
     }
 
     public static class SelectorOutboundOptions extends SingBoxOption {
@@ -210,8 +208,6 @@ public class SingBoxOptions {
 
         public Boolean timestamp;
 
-        // Generate note: option type:  public Boolean DisableColor;
-
     }
 
     public static class DebugOptions extends SingBoxOption {
@@ -237,7 +233,6 @@ public class SingBoxOptions {
 
     public static class DirectInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -248,8 +243,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -258,7 +251,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -266,10 +258,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public String network;
 
@@ -281,7 +269,6 @@ public class SingBoxOptions {
 
     public static class DirectOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -304,13 +291,9 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
         public String override_address;
 
@@ -333,7 +316,6 @@ public class SingBoxOptions {
 
         public DNSFakeIPOptions fakeip;
 
-        // Generate note: nested type DNSClientOptions
         public String strategy;
 
         public Boolean disable_cache;
@@ -341,8 +323,6 @@ public class SingBoxOptions {
         public Boolean disable_expire;
 
         public Boolean independent_cache;
-
-        // End of public DNSClientOptions ;
 
     }
 
@@ -427,7 +407,6 @@ public class SingBoxOptions {
 
     public static class HysteriaInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -438,8 +417,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -448,7 +425,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -456,10 +432,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public String up;
 
@@ -489,7 +461,6 @@ public class SingBoxOptions {
 
         public String name;
 
-        // Generate note: Base64 String
         public String auth;
 
         public String auth_str;
@@ -498,7 +469,6 @@ public class SingBoxOptions {
 
     public static class HysteriaOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -521,20 +491,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String up;
 
@@ -546,7 +509,6 @@ public class SingBoxOptions {
 
         public String obfs;
 
-        // Generate note: Base64 String
         public String auth;
 
         public String auth_str;
@@ -569,7 +531,6 @@ public class SingBoxOptions {
 
     public static class Hysteria2InboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -580,8 +541,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -590,7 +549,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -598,10 +556,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public Integer up_mbps;
 
@@ -637,7 +591,6 @@ public class SingBoxOptions {
 
     public static class Hysteria2OutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -660,20 +613,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public Integer up_mbps;
 
@@ -699,38 +645,6 @@ public class SingBoxOptions {
         public String type;
 
         public String tag;
-
-        // Generate note: option type:  public TunInboundOptions TunOptions;
-
-        // Generate note: option type:  public RedirectInboundOptions RedirectOptions;
-
-        // Generate note: option type:  public TProxyInboundOptions TProxyOptions;
-
-        // Generate note: option type:  public DirectInboundOptions DirectOptions;
-
-        // Generate note: option type:  public SocksInboundOptions SocksOptions;
-
-        // Generate note: option type:  public HTTPMixedInboundOptions HTTPOptions;
-
-        // Generate note: option type:  public HTTPMixedInboundOptions MixedOptions;
-
-        // Generate note: option type:  public ShadowsocksInboundOptions ShadowsocksOptions;
-
-        // Generate note: option type:  public VMessInboundOptions VMessOptions;
-
-        // Generate note: option type:  public TrojanInboundOptions TrojanOptions;
-
-        // Generate note: option type:  public NaiveInboundOptions NaiveOptions;
-
-        // Generate note: option type:  public HysteriaInboundOptions HysteriaOptions;
-
-        // Generate note: option type:  public ShadowTLSInboundOptions ShadowTLSOptions;
-
-        // Generate note: option type:  public VLESSInboundOptions VLESSOptions;
-
-        // Generate note: option type:  public TUICInboundOptions TUICOptions;
-
-        // Generate note: option type:  public Hysteria2InboundOptions Hysteria2Options;
 
     }
 
@@ -758,8 +672,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -768,7 +680,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -777,13 +688,10 @@ public class SingBoxOptions {
 
         public String domain_strategy;
 
-        // End of public InboundOptions ;
-
     }
 
     public static class NaiveInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -794,8 +702,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -804,7 +710,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -812,10 +717,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<User> users;
 
@@ -833,14 +734,10 @@ public class SingBoxOptions {
 
         public Boolean write_to_system;
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
 
-        // End of public ServerOptions ;
-
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -863,13 +760,9 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
     }
 
@@ -879,40 +772,6 @@ public class SingBoxOptions {
         public String type;
 
         public String tag;
-
-        // Generate note: option type:  public DirectOutboundOptions DirectOptions;
-
-        // Generate note: option type:  public SocksOutboundOptions SocksOptions;
-
-        // Generate note: option type:  public HTTPOutboundOptions HTTPOptions;
-
-        // Generate note: option type:  public ShadowsocksOutboundOptions ShadowsocksOptions;
-
-        // Generate note: option type:  public VMessOutboundOptions VMessOptions;
-
-        // Generate note: option type:  public TrojanOutboundOptions TrojanOptions;
-
-        // Generate note: option type:  public WireGuardOutboundOptions WireGuardOptions;
-
-        // Generate note: option type:  public HysteriaOutboundOptions HysteriaOptions;
-
-        // Generate note: option type:  public TorOutboundOptions TorOptions;
-
-        // Generate note: option type:  public SSHOutboundOptions SSHOptions;
-
-        // Generate note: option type:  public ShadowTLSOutboundOptions ShadowTLSOptions;
-
-        // Generate note: option type:  public ShadowsocksROutboundOptions ShadowsocksROptions;
-
-        // Generate note: option type:  public VLESSOutboundOptions VLESSOptions;
-
-        // Generate note: option type:  public TUICOutboundOptions TUICOptions;
-
-        // Generate note: option type:  public Hysteria2OutboundOptions Hysteria2Options;
-
-        // Generate note: option type:  public SelectorOutboundOptions SelectorOptions;
-
-        // Generate note: option type:  public URLTestOutboundOptions URLTestOptions;
 
     }
 
@@ -939,8 +798,6 @@ public class SingBoxOptions {
         public Boolean tcp_multi_path;
 
         public Boolean udp_fragment;
-
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
 
         public String domain_strategy;
 
@@ -976,15 +833,12 @@ public class SingBoxOptions {
 
         public String action;
 
-        // Generate note: Listable
         public List<String> dns_search_domain_match;
 
-        // Generate note: Listable
         public List<String> dns_server_address_match;
 
         public String interface_type_match;
 
-        // Generate note: Listable
         public List<String> ssid_match;
 
         public String probe_url;
@@ -994,7 +848,6 @@ public class SingBoxOptions {
 
     public static class RedirectInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1005,8 +858,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1015,7 +866,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1023,16 +873,11 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
     }
 
     public static class TProxyInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1043,8 +888,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1053,7 +896,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1061,10 +903,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public String network;
 
@@ -1099,10 +937,6 @@ public class SingBoxOptions {
 
         public String type;
 
-        // Generate note: option type:  public DefaultRule DefaultOptions;
-
-        // Generate note: option type:  public LogicalRule LogicalOptions;
-
     }
 
     public static class RuleSet extends SingBoxOption {
@@ -1121,63 +955,44 @@ public class SingBoxOptions {
 
     public static class DefaultRule extends SingBoxOption {
 
-        // Generate note: Listable
         public List<String> inbound;
 
         public Integer ip_version;
 
-        // Generate note: Listable
         public List<String> network;
 
-        // Generate note: Listable
         public List<String> auth_user;
 
-        // Generate note: Listable
         public List<String> protocol;
 
-        // Generate note: Listable
         public List<String> domain;
 
-        // Generate note: Listable
         public List<String> domain_suffix;
 
-        // Generate note: Listable
         public List<String> domain_keyword;
 
-        // Generate note: Listable
         public List<String> domain_regex;
 
-        // Generate note: Listable
         public List<String> source_ip_cidr;
 
-        // Generate note: Listable
         public List<String> ip_cidr;
 
-        // Generate note: Listable
         public List<Integer> source_port;
 
-        // Generate note: Listable
         public List<String> source_port_range;
 
-        // Generate note: Listable
         public List<Integer> port;
 
-        // Generate note: Listable
         public List<String> port_range;
 
-        // Generate note: Listable
         public List<String> process_name;
 
-        // Generate note: Listable
         public List<String> process_path;
 
-        // Generate note: Listable
         public List<String> package_name;
 
-        // Generate note: Listable
         public List<String> user;
 
-        // Generate note: Listable
         public List<Integer> user_id;
 
         public String clash_mode;
@@ -1193,77 +1008,52 @@ public class SingBoxOptions {
 
         public String type;
 
-        // Generate note: option type:  public DefaultDNSRule DefaultOptions;
-
-        // Generate note: option type:  public LogicalDNSRule LogicalOptions;
-
     }
 
     public static class DefaultDNSRule extends SingBoxOption {
 
-        // Generate note: Listable
         public List<String> inbound;
 
         public Integer ip_version;
 
-        // Generate note: Listable
         public List<String> query_type;
 
-        // Generate note: Listable
         public List<String> network;
 
-        // Generate note: Listable
         public List<String> auth_user;
 
-        // Generate note: Listable
         public List<String> protocol;
 
-        // Generate note: Listable
         public List<String> domain;
 
-        // Generate note: Listable
         public List<String> domain_suffix;
 
-        // Generate note: Listable
         public List<String> domain_keyword;
 
-        // Generate note: Listable
         public List<String> domain_regex;
 
-        // Generate note: Listable
         public List<String> geosite;
 
-        // Generate note: Listable
         public List<String> source_ip_cidr;
 
-        // Generate note: Listable
         public List<Integer> source_port;
 
-        // Generate note: Listable
         public List<String> source_port_range;
 
-        // Generate note: Listable
         public List<Integer> port;
 
-        // Generate note: Listable
         public List<String> port_range;
 
-        // Generate note: Listable
         public List<String> process_name;
 
-        // Generate note: Listable
         public List<String> process_path;
 
-        // Generate note: Listable
         public List<String> package_name;
 
-        // Generate note: Listable
         public List<String> user;
 
-        // Generate note: Listable
         public List<Integer> user_id;
 
-        // Generate note: Listable
         public List<String> outbound;
 
         public String clash_mode;
@@ -1280,7 +1070,6 @@ public class SingBoxOptions {
 
     public static class ShadowsocksInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1291,8 +1080,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1301,7 +1088,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1309,10 +1095,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public String network;
 
@@ -1340,18 +1122,14 @@ public class SingBoxOptions {
 
         public String password;
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
     }
 
     public static class ShadowsocksOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1374,20 +1152,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String method;
 
@@ -1407,7 +1178,6 @@ public class SingBoxOptions {
 
     public static class ShadowsocksROutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1430,20 +1200,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String method;
 
@@ -1463,7 +1226,6 @@ public class SingBoxOptions {
 
     public static class ShadowTLSInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1474,8 +1236,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1484,7 +1244,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1492,10 +1251,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public Integer version;
 
@@ -1521,14 +1276,10 @@ public class SingBoxOptions {
 
     public static class ShadowTLSHandshakeOptions extends SingBoxOption {
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
 
-        // End of public ServerOptions ;
-
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1551,19 +1302,14 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
     }
 
     public static class ShadowTLSOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1586,20 +1332,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public Integer version;
 
@@ -1611,7 +1350,6 @@ public class SingBoxOptions {
 
     public static class SocksInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1622,8 +1360,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1632,7 +1368,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1640,10 +1375,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<User> users;
 
@@ -1651,7 +1382,6 @@ public class SingBoxOptions {
 
     public static class HTTPMixedInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -1662,8 +1392,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -1672,7 +1400,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -1680,10 +1407,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<User> users;
 
@@ -1695,7 +1418,6 @@ public class SingBoxOptions {
 
     public static class SocksOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1718,20 +1440,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String version;
 
@@ -1747,7 +1462,6 @@ public class SingBoxOptions {
 
     public static class HTTPOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1770,20 +1484,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String username;
 
@@ -1799,7 +1506,6 @@ public class SingBoxOptions {
 
     public static class SSHOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1822,20 +1528,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String user;
 
@@ -1847,10 +1546,8 @@ public class SingBoxOptions {
 
         public String private_key_passphrase;
 
-        // Generate note: Listable
         public List<String> host_key;
 
-        // Generate note: Listable
         public List<String> host_key_algorithms;
 
         public String client_version;
@@ -1865,22 +1562,18 @@ public class SingBoxOptions {
 
         public Boolean insecure;
 
-        // Generate note: Listable
         public List<String> alpn;
 
         public String min_version;
 
         public String max_version;
 
-        // Generate note: Listable
         public List<String> cipher_suites;
 
-        // Generate note: Listable
         public List<String> certificate;
 
         public String certificate_path;
 
-        // Generate note: Listable
         public List<String> key;
 
         public String key_path;
@@ -1909,14 +1602,12 @@ public class SingBoxOptions {
 
         public Boolean insecure;
 
-        // Generate note: Listable
         public List<String> alpn;
 
         public String min_version;
 
         public String max_version;
 
-        // Generate note: Listable
         public List<String> cipher_suites;
 
         public String certificate;
@@ -1939,7 +1630,6 @@ public class SingBoxOptions {
 
         public String private_key;
 
-        // Generate note: Listable
         public List<String> short_id;
 
         public Long max_time_difference;
@@ -1948,14 +1638,10 @@ public class SingBoxOptions {
 
     public static class InboundRealityHandshakeOptions extends SingBoxOption {
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
 
-        // End of public ServerOptions ;
-
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -1978,13 +1664,9 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
     }
 
@@ -1992,7 +1674,6 @@ public class SingBoxOptions {
 
         public Boolean enabled;
 
-        // Generate note: Listable
         public List<String> key;
 
         public String key_path;
@@ -2003,7 +1684,6 @@ public class SingBoxOptions {
 
         public Boolean enabled;
 
-        // Generate note: Listable
         public List<String> config;
 
         public String config_path;
@@ -2030,7 +1710,6 @@ public class SingBoxOptions {
 
     public static class InboundACMEOptions extends SingBoxOption {
 
-        // Generate note: Listable
         public List<String> domain;
 
         public String data_directory;
@@ -2063,7 +1742,6 @@ public class SingBoxOptions {
 
     public static class TorOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2086,13 +1764,9 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
         public String executable_path;
 
@@ -2106,7 +1780,6 @@ public class SingBoxOptions {
 
     public static class TrojanInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2117,8 +1790,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -2127,7 +1798,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2135,10 +1805,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<TrojanUser> users;
 
@@ -2162,7 +1828,6 @@ public class SingBoxOptions {
 
     public static class TrojanOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2185,20 +1850,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String password;
 
@@ -2214,7 +1872,6 @@ public class SingBoxOptions {
 
     public static class TUICInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2225,8 +1882,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -2235,7 +1890,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2243,10 +1897,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<TUICUser> users;
 
@@ -2274,7 +1924,6 @@ public class SingBoxOptions {
 
     public static class TUICOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2297,20 +1946,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -2338,47 +1980,34 @@ public class SingBoxOptions {
 
         public Integer mtu;
 
-        // Generate note: Listable
         public List<String> inet4_address;
 
-        // Generate note: Listable
         public List<String> inet6_address;
 
         public Boolean auto_route;
 
         public Boolean strict_route;
 
-        // Generate note: Listable
         public List<String> inet4_route_address;
 
-        // Generate note: Listable
         public List<String> inet6_route_address;
 
-        // Generate note: Listable
         public List<String> include_interface;
 
-        // Generate note: Listable
         public List<String> exclude_interface;
 
-        // Generate note: Listable
         public List<Integer> include_uid;
 
-        // Generate note: Listable
         public List<String> include_uid_range;
 
-        // Generate note: Listable
         public List<Integer> exclude_uid;
 
-        // Generate note: Listable
         public List<String> exclude_uid_range;
 
-        // Generate note: Listable
         public List<Integer> include_android_user;
 
-        // Generate note: Listable
         public List<String> include_package;
 
-        // Generate note: Listable
         public List<String> exclude_package;
 
         public Boolean endpoint_independent_nat;
@@ -2389,7 +2018,6 @@ public class SingBoxOptions {
 
         public TunPlatformOptions platform;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2397,8 +2025,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
 
     }
 
@@ -2412,12 +2038,9 @@ public class SingBoxOptions {
 
         public Boolean enabled;
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
     }
 
@@ -2455,19 +2078,10 @@ public class SingBoxOptions {
 
         public String type;
 
-        // Generate note: option type:  public V2RayHTTPOptions HTTPOptions;
-
-        // Generate note: option type:  public V2RayWebsocketOptions WebsocketOptions;
-
-        // Generate note: option type:  public V2RayQUICOptions QUICOptions;
-
-        // Generate note: option type:  public V2RayGRPCOptions GRPCOptions;
-
     }
 
     public static class V2RayHTTPOptions extends SingBoxOption {
 
-        // Generate note: Listable
         public List<String> host;
 
         public String path;
@@ -2505,13 +2119,10 @@ public class SingBoxOptions {
 
         public Boolean permit_without_stream;
 
-        // Generate note: option type:  public Boolean ForceLite;
-
     }
 
     public static class VLESSInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2522,8 +2133,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -2532,7 +2141,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2540,10 +2148,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<VLESSUser> users;
 
@@ -2565,7 +2169,6 @@ public class SingBoxOptions {
 
     public static class VLESSOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2588,20 +2191,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -2621,7 +2217,6 @@ public class SingBoxOptions {
 
     public static class VMessInboundOptions extends SingBoxOption {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2632,8 +2227,6 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public Long udp_timeout;
 
         public Boolean proxy_protocol;
@@ -2642,7 +2235,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2650,10 +2242,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<VMessUser> users;
 
@@ -2675,7 +2263,6 @@ public class SingBoxOptions {
 
     public static class VMessOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2698,20 +2285,13 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -2737,7 +2317,6 @@ public class SingBoxOptions {
 
     public static class WireGuardOutboundOptions extends SingBoxOption {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -2760,37 +2339,28 @@ public class SingBoxOptions {
 
         public Boolean udp_fragment;
 
-        // Generate note: option type:  public Boolean UDPFragmentDefault;
-
         public String domain_strategy;
 
         public Long fallback_delay;
-
-        // End of public DialerOptions ;
 
         public Boolean system_interface;
 
         public String interface_name;
 
-        // Generate note: Listable
         public List<String> local_address;
 
         public String private_key;
 
         public List<WireGuardPeer> peers;
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String peer_public_key;
 
         public String pre_shared_key;
 
-        // Generate note: Base64 String
         public String reserved;
 
         public Integer workers;
@@ -2803,21 +2373,16 @@ public class SingBoxOptions {
 
     public static class WireGuardPeer extends SingBoxOption {
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String public_key;
 
         public String pre_shared_key;
 
-        // Generate note: Listable
         public List<String> allowed_ips;
 
-        // Generate note: Base64 String
         public String reserved;
 
     }
@@ -2828,50 +2393,36 @@ public class SingBoxOptions {
 
         public Integer mtu;
 
-        // Generate note: Listable
         public List<String> address;
 
-        // Generate note: Listable
         public List<String> inet4_address;
 
-        // Generate note: Listable
         public List<String> inet6_address;
 
         public Boolean auto_route;
 
         public Boolean strict_route;
 
-        // Generate note: Listable
         public List<String> inet4_route_address;
 
-        // Generate note: Listable
         public List<String> inet6_route_address;
 
-        // Generate note: Listable
         public List<String> include_interface;
 
-        // Generate note: Listable
         public List<String> exclude_interface;
 
-        // Generate note: Listable
         public List<Integer> include_uid;
 
-        // Generate note: Listable
         public List<String> include_uid_range;
 
-        // Generate note: Listable
         public List<Integer> exclude_uid;
 
-        // Generate note: Listable
         public List<String> exclude_uid_range;
 
-        // Generate note: Listable
         public List<Integer> include_android_user;
 
-        // Generate note: Listable
         public List<String> include_package;
 
-        // Generate note: Listable
         public List<String> exclude_package;
 
         public Boolean endpoint_independent_nat;
@@ -2882,7 +2433,6 @@ public class SingBoxOptions {
 
         public TunPlatformOptions platform;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2891,13 +2441,10 @@ public class SingBoxOptions {
 
         public String domain_strategy;
 
-        // End of public InboundOptions ;
-
     }
 
     public static class Inbound_DirectOptions extends Inbound {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2917,7 +2464,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2925,10 +2471,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public String network;
 
@@ -2940,7 +2482,6 @@ public class SingBoxOptions {
 
     public static class Inbound_MixedOptions extends Inbound {
 
-        // Generate note: nested type ListenOptions
         public String listen;
 
         public Integer listen_port;
@@ -2960,7 +2501,6 @@ public class SingBoxOptions {
 
         public String detour;
 
-        // Generate note: nested type InboundOptions
         public Boolean sniff;
 
         public Boolean sniff_override_destination;
@@ -2968,10 +2508,6 @@ public class SingBoxOptions {
         public Long sniff_timeout;
 
         public String domain_strategy;
-
-        // End of public InboundOptions ;
-
-        // End of public ListenOptions ;
 
         public List<User> users;
 
@@ -2983,7 +2519,6 @@ public class SingBoxOptions {
 
     public static class Outbound_SocksOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3011,14 +2546,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String version;
 
@@ -3034,7 +2564,6 @@ public class SingBoxOptions {
 
     public static class Outbound_HTTPOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3062,14 +2591,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String username;
 
@@ -3087,7 +2611,6 @@ public class SingBoxOptions {
 
     public static class Outbound_ShadowsocksOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3115,14 +2638,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String method;
 
@@ -3142,7 +2660,6 @@ public class SingBoxOptions {
 
     public static class Outbound_VMessOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3170,14 +2687,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -3203,7 +2715,6 @@ public class SingBoxOptions {
 
     public static class Outbound_TrojanOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3231,14 +2742,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String password;
 
@@ -3262,7 +2768,6 @@ public class SingBoxOptions {
 
     public static class Endpoint_WireGuardOptions extends Endpoint {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3290,13 +2795,10 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
         public Boolean system;
 
         public String name;
 
-        // Generate note: Listable
         public List<String> address;
 
         public String private_key;
@@ -3323,7 +2825,6 @@ public class SingBoxOptions {
 
         public String pre_shared_key;
 
-        // Generate note: Listable
         public List<String> allowed_ips;
 
         public Integer persistent_keepalive_interval;
@@ -3334,7 +2835,6 @@ public class SingBoxOptions {
 
     public static class Outbound_HysteriaOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3362,14 +2862,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String up;
 
@@ -3381,7 +2876,6 @@ public class SingBoxOptions {
 
         public String obfs;
 
-        // Generate note: Base64 String
         public String auth;
 
         public String auth_str;
@@ -3404,7 +2898,6 @@ public class SingBoxOptions {
 
     public static class Outbound_SSHOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3432,14 +2925,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String user;
 
@@ -3451,10 +2939,8 @@ public class SingBoxOptions {
 
         public String private_key_passphrase;
 
-        // Generate note: Listable
         public List<String> host_key;
 
-        // Generate note: Listable
         public List<String> host_key_algorithms;
 
         public String client_version;
@@ -3463,7 +2949,6 @@ public class SingBoxOptions {
 
     public static class Outbound_ShadowTLSOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3491,14 +2976,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public Integer version;
 
@@ -3510,7 +2990,6 @@ public class SingBoxOptions {
 
     public static class Outbound_VLESSOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3538,14 +3017,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -3565,7 +3039,6 @@ public class SingBoxOptions {
 
     public static class Outbound_TUICOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3593,14 +3066,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public String uuid;
 
@@ -3625,7 +3093,6 @@ public class SingBoxOptions {
 
     public static class Outbound_Hysteria2Options extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3653,14 +3120,9 @@ public class SingBoxOptions {
 
         public Long fallback_delay;
 
-        // End of public DialerOptions ;
-
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
-
-        // End of public ServerOptions ;
 
         public Integer up_mbps;
 
@@ -3691,30 +3153,22 @@ public class SingBoxOptions {
 
     public static class Rule_DefaultOptions extends Rule {
 
-        // Generate note: Listable
         public List<String> inbound;
 
         public Integer ip_version;
 
-        // Generate note: Listable
         public List<String> network;
 
-        // Generate note: Listable
         public List<String> auth_user;
 
-        // Generate note: Listable
         public List<String> protocol;
 
-        // Generate note: Listable
         public List<String> domain;
 
-        // Generate note: Listable
         public List<String> domain_suffix;
 
-        // Generate note: Listable
         public List<String> domain_keyword;
 
-        // Generate note: Listable
         public List<String> domain_regex;
 
         public List<String> rule_set;
@@ -3723,37 +3177,26 @@ public class SingBoxOptions {
 
         public Boolean ip_is_private;
 
-        // Generate note: Listable
         public List<String> source_ip_cidr;
 
-        // Generate note: Listable
         public List<String> ip_cidr;
 
-        // Generate note: Listable
         public List<Integer> source_port;
 
-        // Generate note: Listable
         public List<String> source_port_range;
 
-        // Generate note: Listable
         public List<Integer> port;
 
-        // Generate note: Listable
         public List<String> port_range;
 
-        // Generate note: Listable
         public List<String> process_name;
 
-        // Generate note: Listable
         public List<String> process_path;
 
-        // Generate note: Listable
         public List<String> package_name;
 
-        // Generate note: Listable
         public List<String> user;
 
-        // Generate note: Listable
         public List<Integer> user_id;
 
         public String clash_mode;
@@ -3768,68 +3211,48 @@ public class SingBoxOptions {
 
     public static class DNSRule_DefaultOptions extends DNSRule {
 
-        // Generate note: Listable
         public List<String> inbound;
 
         public Integer ip_version;
 
-        // Generate note: Listable
         public List<String> query_type;
 
-        // Generate note: Listable
         public List<String> network;
 
-        // Generate note: Listable
         public List<String> auth_user;
 
-        // Generate note: Listable
         public List<String> protocol;
 
-        // Generate note: Listable
         public List<String> domain;
 
-        // Generate note: Listable
         public List<String> domain_suffix;
 
-        // Generate note: Listable
         public List<String> domain_keyword;
 
-        // Generate note: Listable
         public List<String> domain_regex;
 
         public List<String> rule_set;
 
-        // Generate note: Listable
         public List<String> source_ip_cidr;
 
-        // Generate note: Listable
         public List<Integer> source_port;
 
-        // Generate note: Listable
         public List<String> source_port_range;
 
-        // Generate note: Listable
         public List<Integer> port;
 
-        // Generate note: Listable
         public List<String> port_range;
 
-        // Generate note: Listable
         public List<String> process_name;
 
-        // Generate note: Listable
         public List<String> process_path;
 
-        // Generate note: Listable
         public List<String> package_name;
 
-        // Generate note: Listable
         public List<String> user;
 
-        // Generate note: Listable
         public List<Integer> user_id;
 
-        // Generate note: Listable
         public List<String> outbound;
 
         public String clash_mode;
@@ -3855,7 +3278,6 @@ public class SingBoxOptions {
 
     public static class V2RayTransportOptions_HTTPOptions extends V2RayTransportOptions {
 
-        // Generate note: Listable
         public List<String> host;
 
         public String path;
@@ -3909,7 +3331,6 @@ public class SingBoxOptions {
 
     public static class Outbound_AnyTLSOptions extends Outbound {
 
-        // Generate note: nested type DialerOptions
         public String detour;
 
         public String bind_interface;
@@ -3942,12 +3363,10 @@ public class SingBoxOptions {
 
         public String fallback_delay;
 
-        // Generate note: nested type ServerOptions
         public String server;
 
         public Integer server_port;
 
-        // Generate note: nested type OutboundTLSOptionsContainer
         public OutboundTLSOptions tls;
 
         public String password;

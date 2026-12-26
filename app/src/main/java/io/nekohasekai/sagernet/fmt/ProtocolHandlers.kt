@@ -630,7 +630,7 @@ fun tlsFields(bean: AbstractBean): TlsFields? = when (bean) {
 }
 
 // 由插件二进制承载的节点的外核：用哪个插件、跳实例怎样写进配置、怎样启动（外核运行计划见
-// ExternalRunPlan.kt，按 ExternalRunPlan.assemble 组装）。没有条目的节点（NekoBean）由调用方跳过，与以前一致。
+// ExternalRunPlan.kt，按 ExternalRunPlan.assemble 组装）。没有条目的节点（NekoBean）由调用方跳过。
 // 设置经 settings 传入，没有默认值：生产上是构建时采集的那份（ConfigBuildResult.externalCoreSettings），测试传固定值
 sealed class ExternalCore(
     val pluginId: String,

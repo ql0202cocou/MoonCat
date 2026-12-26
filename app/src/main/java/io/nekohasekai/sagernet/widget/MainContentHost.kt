@@ -14,15 +14,8 @@ import io.nekohasekai.sagernet.BuildConfig
 import java.util.WeakHashMap
 
 /*
- * MainActivity 托管的页面怎么放一个滚动视图：只走 [hostMainScrollable]。
- *
- * 主界面的 Dock、连接按钮、状态卡片悬浮在全屏的 fragment_holder 之上，列表本来就画到它们下面，
- * 所以每个页面的滚动视图都要做同样的三件事：
- * 1. 底部让开系统栏 + Dock + 状态卡片（padForSystemBars 的 bottomExtra，clipToPadding = false，
- *    内容滚进留白区、画在悬浮层后面）；
- * 2. 顶部栏随滚动抬升（页面里没有 CoordinatorLayout，只能手动驱动，见 AppBarLift.kt）；
- * 3. 嵌套滚动一路传到外层，Dock 与状态卡片才会随列表收起。
- * 以前九个页面各写一遍，现在收在这一处（[MainContentHost]）。
+ * Dock、连接按钮和状态卡片悬浮在页面内容上方。MainActivity 托管的页面通过 hostMainScrollable
+ * 统一处理底部留白、顶部栏抬升和嵌套滚动。
  */
 
 /** 持有 [MainContentHost] 的宿主（MainActivity）。页面经它找到托管入口，不依赖具体的 Activity 类 */
@@ -153,9 +146,8 @@ private fun View.reapplyIfAttached() {
  * 当前宿主不是 [MainContentHostOwner]（选节点页、通知里的切换对话框：没有 Dock）时只做留白为 0 的
  * 系统栏适配和抬升，不登记。没有 Dock 的页面本来就该直接用 padForSystemBars / liftOnScrollOf。
  *
- * 唯一的例外是 Dashboard（WebviewFragment）：它传入的是 WebView 的外层容器，WebView 不发嵌套滚动，
- * 状态卡片在该页收不起（open-issues 已记，已定保持例外）。这种页面显式传 `nestedScrolling = false`：
- * 不开嵌套滚动、不断言类型。
+ * 控制面板的 WebView 不发送嵌套滚动事件，托管其外层容器时用 `nestedScrolling = false` 跳过类型检查。
+ * 在该页滚动时，Dock 和状态卡片不会随之收起。
  */
 fun Fragment.hostMainScrollable(
     scroll: View,

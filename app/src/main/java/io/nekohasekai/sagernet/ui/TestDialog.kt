@@ -84,8 +84,6 @@ class TestDialog(fragment: ConfigurationFragment) {
             if (!fragment.isAdded) return@runOnMainDispatcher
             val context = fragment.requireContext()
 
-            // refresh dialog
-
             var profileStatusText: String? = null
             var profileStatusColor = 0
 

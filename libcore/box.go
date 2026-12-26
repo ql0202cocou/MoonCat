@@ -83,7 +83,6 @@ func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *Box
 	// opens rule-sets and dials; see assetsReady
 	waitAssetsReady()
 
-	// create box context
 	ctx, cancel := context.WithCancel(context.Background())
 	// Cancel unless we hand the context off to a BoxInstance; covers every error return.
 	defer func() {
@@ -100,14 +99,12 @@ func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *Box
 	service.MustRegister[adapter.PlatformInterface](ctx, boxPlatformInterfaceInstance)
 	registerNoNetworkPauseManager(ctx)
 
-	// parse options
 	var options option.Options
 	err = options.UnmarshalJSONContext(ctx, []byte(config))
 	if err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
 
-	// create box
 	instance, err := box.New(box.Options{
 		Options:           options,
 		Context:           ctx,
@@ -187,7 +184,6 @@ func (b *BoxInstance) Close() (err error) {
 	}
 	mainInstanceAccess.Unlock()
 
-	// close box
 	b.cancel()
 	return b.Box.Close()
 }

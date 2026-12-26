@@ -4,10 +4,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.SearchView
 
 /**
- * 配置页工具栏的搜索接线：搜索框的监听、失焦收起、返回键先收起搜索框，以及按关键字过滤各分组页
- * （从 ConfigurationFragment 拆出，逻辑不变）。
- * 由 ConfigurationFragment 的字段持有，只存 fragment 引用，生命周期与原先这些代码写在 fragment 里一致；
- * 返回键回调仍挂在 fragment 的 viewLifecycleOwner 上
+ * 管理配置页搜索框的收起和分组列表的过滤。
+ * 返回键回调会捕获 [SearchView]。视图销毁时回调会注销，但 [searchViewBackCallback] 仍保留对它的引用。
  */
 class ConfigurationSearch(private val fragment: ConfigurationFragment) : SearchView.OnQueryTextListener {
 

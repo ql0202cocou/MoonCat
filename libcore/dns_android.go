@@ -98,7 +98,6 @@ func init() {
 		return &buf
 	}}
 
-	// set rawQueryFunc
 	rawQueryFunc = func(ctx context.Context, networkHandle int64, request []byte) ([]byte, error) {
 		fd, err := callAndroidResNSend(uint64(networkHandle), request)
 		if err != nil {

@@ -269,7 +269,6 @@ class ConfigurationHolder(
         var rx = proxyEntity.rx
         var tx = proxyEntity.tx
         if (trafficData != null) {
-            // use new data
             tx = trafficData.tx
             rx = trafficData.rx
         }

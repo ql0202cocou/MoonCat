@@ -141,7 +141,7 @@ fun SingBoxOptions.Rule_DefaultOptions.checkEmpty(): Boolean {
     if (domain_regex?.isNotEmpty() == true) return false
     if (domain_keyword?.isNotEmpty() == true) return false
     if (user_id?.isNotEmpty() == true) return false
-    //
+
     if (port?.isNotEmpty() == true) return false
     if (port_range?.isNotEmpty() == true) return false
     if (source_port?.isNotEmpty() == true) return false
@@ -149,7 +149,7 @@ fun SingBoxOptions.Rule_DefaultOptions.checkEmpty(): Boolean {
     if (source_ip_cidr?.isNotEmpty() == true) return false
     if (network?.isNotEmpty() == true) return false
     if (protocol?.isNotEmpty() == true) return false
-    //
+
     if (!_hack_custom_config.isNullOrBlank()) return false
     return true
 }

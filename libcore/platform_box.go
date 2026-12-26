@@ -80,7 +80,7 @@ func (w *boxPlatformInterfaceWrapper) OpenInterface(options *tun.Options, platfo
 	if err != nil {
 		return nil, fmt.Errorf("F_DUPFD_CLOEXEC: %w", err)
 	}
-	//
+
 	options.FileDescriptor = int(tunFd)
 	tunStack, err := tun.New(*options)
 	if err != nil {

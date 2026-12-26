@@ -234,8 +234,8 @@ inline fun <T> withProfileName(bean: AbstractBean, block: () -> T): T = try {
 }
 
 // 构建的外壳：从设置、数据库与包名采集输入（captureConfigInput，见 ConfigInputAndroid.kt），连同本次构建的平台适配
-// 对象交给纯构建入口；插件状态不在这里采集，由构建经平台按需查询。完整配置节点照旧先直接返回、不采集；
-// 之后才检查 forTest / forExport 不能同时为真（ConfigBuildMode.of），顺序与以前一致。
+// 对象交给纯构建入口；插件状态不在这里采集，由构建经平台按需查询。完整配置节点先直接返回、不采集；
+// 之后才检查 forTest / forExport 不能同时为真（ConfigBuildMode.of）。
 // diagnostics 是诊断收集器：构建抛异常时调用方仍能从中拿到已收集的部分，
 // 成功时 ConfigBuildResult.diagnostics 是同样的内容。newLocalAuth 生成本次构建的本机 socks 凭据，
 // 只在第一个需要它的跳实例处调用一次（见 ConfigBuildResult.localAuth）；测试可传固定的生成方式
@@ -529,7 +529,6 @@ private class ConfigBuild(
         outbounds = mutableListOf()
         endpoints = mutableListOf()
 
-        // 初始化路由对象
         route = RouteOptions().apply {
             auto_detect_interface = true
             // 默认出口显式指向 proxy，不依赖出站顺序（sing-box 未指定时取首个普通出站，端点不在其中）。
@@ -620,7 +619,7 @@ private class ConfigBuild(
     }
 
     // 外核跳的端口与凭据，内部核心跳为 null。凭据与本机 DNS 入站的端口整次构建只各要一次，在第一个需要它的跳实例处；
-    // 出错时同以前一样包上这一跳的节点名。一跳之内的次序：本机 socks 端口 → 凭据 → 本机 DNS 入站端口 → 映射端口
+    // 出错时包上这一跳的节点名。一跳之内的次序：本机 socks 端口 → 凭据 → 本机 DNS 入站端口 → 映射端口
     //（后两者不会同在一跳）
     private fun allocateSockets(hop: HopPlan): HopSockets? {
         val core = hop.core as? HopCore.External ?: return null
@@ -913,7 +912,6 @@ private class ConfigBuild(
     private fun ChainPlan.trafficList() = (hops.map { it.entity } + entity).distinctBy { it.id }
 
     private fun MyOptions.buildOutbounds() {
-        // 构建出站
         val selectorGroup = selectorGroup
         if (selectorGroup != null) {
             val list = data.profilesByGroup(selectorGroup.id)
@@ -1202,7 +1200,6 @@ private class ConfigBuild(
                 source_ip_cidr = listOf("224.0.0.0/3", "ff00::/8")
                 action = "reject"
             })
-            // FakeDNS 对象
             if (useFakeDns) {
                 dns.servers.add(DNSServerOptions().apply {
                     type = "fakeip"

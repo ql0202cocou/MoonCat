@@ -31,9 +31,8 @@ object SendLog {
         logFile.writeText(report)
 
         try {
-            // destroy() in a finally: "logcat -d" exits on its own, but the
-            // Process still holds its stderr/stdin fds until it is destroyed,
-            // and every log export used to leak one set
+            // destroy() 放在 finally 里："logcat -d" 会自己退出，但 Process 在销毁之前
+            // 一直占着 stderr / stdin 的 fd，不销毁的话每次导出日志泄漏一组
             val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d"))
             try {
                 process.inputStream.use(FileOutputStream(logFile, true))

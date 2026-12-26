@@ -22,7 +22,7 @@ import org.robolectric.android.controller.ActivityController
 /**
  * 配置页的页面级状态：[io.nekohasekai.sagernet.ui.ConfigurationViewModel]（tab 列表、搜索词、入场已播的分组、待写出的导出内容）
  * 与每个分组页的 [ProfileListViewModel]（节点列表、载入标志、仓库监听）。
- * - 旋转：不重读库、同一份列表、滚动位置保留（原先登记在 KnownUiGaps 里）、入场不重播（同上）、搜索词和选中的分组保留；
+ * - 旋转：不重读库、同一份列表、滚动位置保留、入场不重播、搜索词和选中的分组保留；
  * - 进程重建：选中的分组与选中的节点、滚动位置、搜索词恢复，分组 id 来自 Fragment arguments，onResume 不崩；
  * - 监听器：旋转不重复、离开配置页摘干净；
  * - 选择模式下用户翻到的分组随旋转和进程重建保留。
@@ -146,7 +146,7 @@ class ConfigPageStateTest : UiBehaviorBase() {
         assertEquals(before + added.displayName(), page.names())
     }
 
-    // ---------------------------------------------------------------- 旋转 / 重建：入场不重播、列表位置保留（原先的已知缺口）
+    // ---------------------------------------------------------------- 旋转 / 重建：入场不重播、列表位置保留
 
     @Test
     fun rotationDoesNotReplayEnterAnimation() {

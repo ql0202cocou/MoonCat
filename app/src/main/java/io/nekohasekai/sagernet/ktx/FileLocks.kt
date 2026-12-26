@@ -10,7 +10,7 @@ import java.util.concurrent.locks.ReentrantLock
 // fcntl 锁不可重入：同进程对同一文件重叠加锁会抛
 // OverlappingFileLockException（持锁期间的代码再次加同一把锁时）。按 canonical path
 // 包一层 JVM 内可重入锁：同线程重入直接执行，不再重复加 fcntl 锁；
-// 同 JVM 其他线程在 guard 上排队等待（此前是直接抛异常），语义与
+// 同 JVM 其他线程在 guard 上排队等待，语义与
 // 跨进程的阻塞等待对齐。
 private val lockGuards = ConcurrentHashMap<String, ReentrantLock>()
 

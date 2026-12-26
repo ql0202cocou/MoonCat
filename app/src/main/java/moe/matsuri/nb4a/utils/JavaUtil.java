@@ -71,7 +71,7 @@ public class JavaUtil {
 
     @RequiresApi(api = Build.VERSION_CODES.P)
     private static void tryLockOrRecreateFile(File file) {
-        // try-with-resources: the RandomAccessFile used to stay open until the finalizer
+        // try-with-resources：不关的话 RandomAccessFile 要等到 finalizer 才释放
         try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
             FileLock tryLock = raf.getChannel().tryLock();
             if (tryLock != null) {

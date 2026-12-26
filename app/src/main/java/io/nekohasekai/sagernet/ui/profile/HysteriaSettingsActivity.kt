@@ -114,18 +114,18 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
                 // preference 同时写进 EditorCache
                 protocol.value = "${HysteriaBean.PROTOCOL_UDP}"
                 authPayload.isVisible = true
-                //
+
                 authType.isVisible = false
                 protocol.isVisible = false
                 alpn.isVisible = false
-                //
+
                 findPreference<EditTextPreference>(Key.SERVER_STREAM_RECEIVE_WINDOW)!!.isVisible =
                     false
                 findPreference<EditTextPreference>(Key.SERVER_CONNECTION_RECEIVE_WINDOW)!!.isVisible =
                     false
                 findPreference<SwitchPreferenceCompat>(Key.SERVER_DISABLE_MTU_DISCOVERY)!!.isVisible =
                     false
-                //
+
                 authPayload.title = resources.getString(R.string.password)
             } else {
                 authType.isVisible = true
@@ -134,14 +134,14 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
                 authPayload.isVisible = authType.value != "${HysteriaBean.TYPE_NONE}"
                 protocol.isVisible = true
                 alpn.isVisible = true
-                //
+
                 findPreference<EditTextPreference>(Key.SERVER_STREAM_RECEIVE_WINDOW)!!.isVisible =
                     true
                 findPreference<EditTextPreference>(Key.SERVER_CONNECTION_RECEIVE_WINDOW)!!.isVisible =
                     true
                 findPreference<SwitchPreferenceCompat>(Key.SERVER_DISABLE_MTU_DISCOVERY)!!.isVisible =
                     true
-                //
+
                 authPayload.title = resources.getString(R.string.hysteria_auth_payload)
             }
         }

@@ -86,7 +86,7 @@ class ProfileListFragment : Fragment() {
     private var emptyObserverAdapter: ConfigurationAdapter? = null
 
     // 适配器是 ListAdapter：整表刷新由 DiffUtil 拆成范围事件（插入 / 删除 / 变更 / 移动）发出，
-    // 不再是一条 onChanged，所以五类事件都要接住。变更与移动不改条数，但载入完成、入场动画触发
+    // 不是一条 onChanged，所以五类事件都要接住。变更与移动不改条数，但载入完成、入场动画触发
     // 与顶部栏抬升的判断仍照旧跑一遍（都是幂等的）
     private val emptyObserver = object : RecyclerView.AdapterDataObserver() {
         override fun onChanged() = onListChanged()

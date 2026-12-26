@@ -12,9 +12,8 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import kotlinx.coroutines.launch
 
 /**
- * 配置页菜单里对当前分组的维护操作：清除流量、清除测试结果、删除不可用、去重
- * （从 ConfigurationFragment 拆出，逻辑与协程作用域不变）。
- * 由 ConfigurationFragment 的字段持有，只存 fragment 引用，生命周期与原先这些代码写在 fragment 里一致。
+ * 配置页菜单里对当前分组的维护操作：清除流量、清除测试结果、删除不可用、去重。
+ * 由 ConfigurationFragment 的字段持有，只存 fragment 引用，生命周期随 fragment。
  * 两类协程：清除流量 / 清除测试结果 / 确认后的删除是必须做完的写入，留在 appScope（不碰界面）；
  * 删除不可用 / 去重的「读库后弹确认框」是页面内的读取，跑在 fragment 的视图作用域里，
  * 页面销毁就取消，不会在页面离开后弹框

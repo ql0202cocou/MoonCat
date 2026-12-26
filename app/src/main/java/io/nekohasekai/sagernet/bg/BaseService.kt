@@ -150,9 +150,8 @@ class BaseService {
 
         // 停止完成后要重放的启动意图：stopRunner(restart) 的显式重启，以及
         // Stopping 窗口（killProcesses 挂起等待 looper/box/插件进程池，可达数百
-        // 毫秒）内到达的 onStartCommand / reload——以前后者被静默丢弃，用户只能
-        // 再点一次。只在主线程读写（onStartCommand、stopRunner 及其尾部的
-        // runOnMainDispatcher 块都在主线程），无需 volatile
+        // 毫秒）内到达的 onStartCommand / reload。只在主线程读写（onStartCommand、
+        // stopRunner 及其尾部的 runOnMainDispatcher 块都在主线程），无需 volatile
         var pendingStart = false
 
         fun changeState(s: State, msg: String? = null) {
@@ -348,7 +347,6 @@ class BaseService {
                         displayProfileName = ServiceNotification.genTitle(ent)
                         data.notification?.postNotificationTitle(displayProfileName)
                     }
-                    // post binder
                     data.binder.broadcast { b ->
                         b.cbSelectorUpdate(previousId, id)
                     }
@@ -448,7 +446,6 @@ class BaseService {
                 // stopSelf() 处杀死 :bg
                 destroyNotification()
 
-                // change the state
                 data.changeState(State.Stopped, msg)
                 // 重放停止期间记下的启动意图，否则停掉服务（没有谁绑定着它）。
                 // 重放被系统拒绝时同样 stopSelf，否则服务停在已启动、非前台的

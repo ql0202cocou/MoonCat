@@ -192,10 +192,6 @@ func (s *SbStatsService) GetStats(ctx context.Context, name string, reset bool) 
 	return value, nil
 }
 
-// QueryStats
-
-// GetSysStats
-
 //nolint:staticcheck
 func (s *SbStatsService) loadOrCreateCounter(name string) *atomic.Int64 {
 	counter, loaded := s.counters[name]
