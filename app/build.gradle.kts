@@ -77,7 +77,7 @@ android {
             // Robolectric 页面测试要读真实的资源与 manifest
             isIncludeAndroidResources = true
             all { test ->
-                // 这些仓库文件不在单测类路径中。仅改版本说明或补丁清单时也要重跑契约测试。
+                // 仅改版本说明、补丁或工作流时也要重跑契约测试。
                 test.inputs.files(
                     rootProject.file("README.md"),
                     rootProject.file("libcore/go.mod"),
@@ -87,7 +87,7 @@ android {
                     rootProject.fileTree("libcore/patches") { include("sing-box-*.diff") },
                     rootProject.file("buildScript/lib/plugins.sh"),
                     rootProject.file("buildScript/lib/check_versions.sh"),
-                    rootProject.file(".github/workflows/libcore.yml"),
+                    rootProject.fileTree(".github/workflows") { include("*.yml", "*.yaml") },
                 ).withPathSensitivity(PathSensitivity.RELATIVE)
                 // Robolectric 沙箱 + 原生绘图占内存，默认 512 MB 不够
                 test.maxHeapSize = "2g"

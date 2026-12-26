@@ -1,12 +1,11 @@
 package io.nekohasekai.sagernet.fmt
 
+import io.nekohasekai.sagernet.readWorkflowYaml
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.yaml.snakeyaml.LoaderOptions
-import org.yaml.snakeyaml.Yaml
-import org.yaml.snakeyaml.constructor.SafeConstructor
 
 internal val singBoxVersion by lazy {
     val source = repoFile("libcore/sing-box/constant/version.go").readText()
@@ -46,8 +45,7 @@ class SingBoxPatchTest {
     }
 
     private fun racePackages(workflow: String): List<String> {
-        val yaml = Yaml(SafeConstructor(LoaderOptions().apply { isAllowDuplicateKeys = false }))
-        val jobs = yaml.load<Map<*, *>>(workflow)["jobs"] as Map<*, *>
+        val jobs = readWorkflowYaml("libcore.yml") { load<Map<*, *>>(workflow) }["jobs"] as Map<*, *>
         val job = jobs["test"] as Map<*, *>
         val steps = job["steps"] as List<*>
         // 只接受当前的无筛选静态包列表，避免把注释、其他步骤或 shell 变量当作覆盖。
@@ -58,7 +56,7 @@ class SingBoxPatchTest {
             command.matchEntire(run.trim())?.groupValues?.get(1)
         }.singleOrNull() ?: error("libcore.yml 中未找到唯一的 sing-box 竞态测试命令")
         return packages.split(Regex("""\s+""")).onEach {
-            require(it == "." || it.matches(Regex("""\./(?:[\w.-]+/)*[\w.-]+"""))) { "请复核竞态测试包参数 $it" }
+            require(it == "." || it.matches(Regex("""\./(?:[\w.-]+/)*[\w.-]+"""))) { "请复核 libcore.yml 的竞态测试包参数" }
         }
     }
 
@@ -75,6 +73,16 @@ class SingBoxPatchTest {
         val packages = testPackages(repoFile(pin("BOX_PATCH")).readText())
         val patterns = racePackages(repoFile(".github/workflows/libcore.yml").readText())
         assertEquals("libcore.yml 的 sing-box 竞态测试遗漏以下包", emptyList<String>(), missing(packages, patterns))
+    }
+
+    @Test
+    fun `工作流解析失败时不打印原始脚本或参数`() {
+        val invalid = assertThrows(IllegalStateException::class.java) { racePackages("jobs: [SYNTHETIC") }
+        assertFalse("解析异常泄露 YAML 内容", "SYNTHETIC" in invalid.message.orEmpty())
+        val unexpected = assertThrows(IllegalArgumentException::class.java) {
+            racePackages("jobs: {test: {steps: [{run: 'cd libcore/sing-box && go test -race -tags with_utls SYNTHETIC'}]}}")
+        }
+        assertFalse("参数异常泄露脚本内容", "SYNTHETIC" in unexpected.message.orEmpty())
     }
 
     @Test

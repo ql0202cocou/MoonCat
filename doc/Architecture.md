@@ -68,19 +68,21 @@ Run the three preparation commands from the repository root. Use separate `GOPAT
 | 命令 | 作用 |
 | --- | --- |
 | `./gradlew app:assembleOssDebug` | 构建调试包 |
-| `./gradlew app:testOssDebugUnitTest` | JVM 测试，含 Golden、截图、编译后的依赖边界、核心版本和补丁测试包覆盖 |
+| `./gradlew app:testOssDebugUnitTest` | JVM 测试，含 Golden、截图、依赖边界、核心版本、工作流规则和补丁测试包覆盖 |
 | `./gradlew app:lintOssRelease` | Android lint，警告视为错误 |
 | `./run lib test` | libcore 的 Go 测试，不含内嵌的 sing-box 模块 |
 | `./run lib check_versions` | 核对多处固定的版本，并联网比对 sing-box 上游与补丁 |
 | `./run lib govulncheck` | 扫描 Go 依赖漏洞，升级 Go 工具链、核心或依赖后运行 |
-| `python3 -m unittest discover -s buildScript/tests -v` | 构建脚本测试，含项目维护的 Markdown 相对链接与锚点检查。目标须在 Git 索引中 |
+| `python3 -m unittest discover -s buildScript/tests -v` | 构建脚本测试，含 main / debug 快捷方式与包名检查，以及项目 Markdown 的相对链接和锚点检查。链接目标须在 Git 索引中 |
 | `python3 -m unittest discover -s buildScript/golden -v` | Golden 脚本测试 |
 
 完整 Go 验证需把 `NEKO_TEST_GEOIP_DB` 和 `NEKO_TEST_GEOSITE_DB` 指向 `app/src/main/assets/sing-box/` 内两库的绝对路径。libcore 与 sing-box 的竞态测试命令见 [libcore.yml](../.github/workflows/libcore.yml)。
 
 `DependencyBoundaryTest` 从主源码对应的 JVM 类检查界面对 DAO、数据库对后台服务、纯构建对全局状态的直接引用。拆分纯构建文件时同步维护 `pureFiles`。间接调用和运行时行为仍需审查。
 
-The JVM suite checks direct bytecode dependencies, core versions and race package coverage. The Python suite checks repository links in maintained Markdown against the Git index. Run the Go race tests separately.
+`WorkflowPolicyTest` 离线核对工作流触发器、runner、外部 Action 固定版本和脚本中的密钥插值。`test_shortcuts.py` 按构建配置检查目标包，并按快捷方式 ID 比对两份 XML。
+
+The JVM suite checks direct bytecode dependencies, core versions, race package coverage and workflow policy. The Python suite checks shortcut targets and repository links. Run the Go race tests separately.
 
 ## 测试资料 / Test data
 
