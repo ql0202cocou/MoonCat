@@ -12,7 +12,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.descendants
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
-import com.google.android.material.progressindicator.CircularProgressIndicator
 import io.nekohasekai.sagernet.R
 
 class StreetFooter @JvmOverloads constructor(
@@ -106,14 +105,12 @@ class StreetFooter @JvmOverloads constructor(
             updatePaddingRelative(start = context.streetDp(if (slim) 4 else 16), top = pad, bottom = pad)
             minimumHeight = context.streetDp(if (slim) 48 else if (beside) 64 else if (narrow) 56 else 82)
         }
-        val ring = context.streetDp(if (slim) 48 else if (narrow) 56 else 62)
         val power = findViewById<ServiceButton>(R.id.fab)
         power.customSize = context.streetDp(if (slim || narrow) 48 else 52)
         (power.parent as View).updateLayoutParams {
-            height = ring
+            height = context.streetDp(if (slim) 48 else if (narrow) 56 else 62)
             width = context.streetDp(if (slim) 48 else 78)
         }
-        findViewById<CircularProgressIndicator>(R.id.fabProgress).indicatorSize = ring
         val padding = resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
         val edge = if (slim) ((dockWidth - 4 * context.streetDp(48)) / 2).coerceIn(0, padding) else padding
         dock.setContentPadding(edge, 0, edge, if (slim) 0 else padding)

@@ -162,17 +162,12 @@
                             app:srcCompat="@drawable/street_power"
                             app:tint="?attr/fabColorForeground" />
 
+                        <!-- 与旧版共用 LayoutMainBinding，保留必填控件。新版只在电源符号内显示进度。 -->
                         <com.google.android.material.progressindicator.CircularProgressIndicator
                             android:id="@+id/fabProgress"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="center"
-                            android:max="1"
-                            android:visibility="invisible"
-                            app:indicatorColor="?attr/streetOnPanel"
-                            app:indicatorInset="0dp"
-                            app:indicatorSize="62dp"
-                            app:trackThickness="2dp" />
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:visibility="gone" />
                     </FrameLayout>
                 </LinearLayout>
             </io.nekohasekai.sagernet.widget.StatsBar>

@@ -1,7 +1,6 @@
 package io.nekohasekai.sagernet.widget
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -27,7 +26,6 @@ import io.nekohasekai.sagernet.ktx.animatorsEnabled
 import io.nekohasekai.sagernet.ktx.themeInteger
 import io.nekohasekai.sagernet.ktx.unwrapTo
 import io.nekohasekai.sagernet.utils.isStreet
-import io.nekohasekai.sagernet.ktx.getColorAttr
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,7 +41,7 @@ class ServiceButton @JvmOverloads constructor(
     FloatingActionButton(context, attrs, defStyleAttr), DynamicAnimation.OnAnimationEndListener {
 
     // 主题随视图的 context 固定，街角样式不会在视图存续期间切换
-    private val street = context.isStreet
+    private val streetPower = if (context.isStreet) StreetPower(this) else null
 
     private val callback = object : Animatable2Compat.AnimationCallback() {
         override fun onAnimationEnd(drawable: Drawable) {
@@ -110,6 +108,7 @@ class ServiceButton @JvmOverloads constructor(
     private var delayedAnimation: Job? = null
     private lateinit var progress: BaseProgressIndicator<*>
     fun initProgress(progress: BaseProgressIndicator<*>) {
+        if (streetPower != null) return
         this.progress = progress
         progress.progressDrawable?.addSpringAnimationEndListener(this)
     }
@@ -139,18 +138,8 @@ class ServiceButton @JvmOverloads constructor(
         // 窗口不可见（主界面在后台，如用快捷方式启动）时不播：图标动画不跑、结束回调不来，排在后面的状态
         // 一直起不了头，「连接中」延时显示的外圈也就取消不掉，回到前台还要把过时的变形补播一遍
         val animated = animate && isAttachedToWindow && windowVisibility == View.VISIBLE && isShown
-        if (street) {
-            val idle = !state.started
-            val tint = if (idle) R.attr.streetPanelDetail else R.attr.fabColorForeground
-            backgroundTintList = ColorStateList.valueOf(
-                if (idle) ColorUtils.setAlphaComponent(context.getColorAttr(tint), 35)
-                else context.getColorAttr(R.attr.fabColorBackground)
-            )
-            imageTintList = ColorStateList.valueOf(context.getColorAttr(tint))
-            if (state == BaseService.State.Connecting || state == BaseService.State.Stopping) {
-                progress.isIndeterminate = true
-                progress.show()
-            } else hideProgress()
+        if (streetPower != null) {
+            streetPower.show(state)
         } else when (state) {
             BaseService.State.Connecting -> changeState(iconConnecting, animated)
             BaseService.State.Connected -> changeState(iconConnected, animated)
@@ -213,7 +202,7 @@ class ServiceButton @JvmOverloads constructor(
     private var breathPhaseStart = 0L
 
     private fun breathAllowed(): Boolean =
-        checked && !street && isAttachedToWindow && windowVisibility == View.VISIBLE && isShown &&
+        checked && streetPower == null && isAttachedToWindow && windowVisibility == View.VISIBLE && isShown &&
                 context.animatorsEnabled()
 
     private fun updateBreathing() {
@@ -281,6 +270,7 @@ class ServiceButton @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        streetPower?.setVisible(false)
         clearBreath()
         super.onDetachedFromWindow()
     }
@@ -292,6 +282,7 @@ class ServiceButton @JvmOverloads constructor(
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
+        streetPower?.setVisible(isVisible)
         updateBreathing()
     }
 
