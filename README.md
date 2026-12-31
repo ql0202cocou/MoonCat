@@ -34,6 +34,10 @@ Trojan-Go、NaïveProxy、Mieru 分别需要安装 `trojan-go-plugin`、`naive-p
 
 Import profiles from Shadowsocks, ClashMeta and v2rayN subscriptions or sing-box outbound definitions. Routing rules are managed separately. Trojan-Go, NaïveProxy, Mieru and the faketcp and wechat-video modes of Hysteria 1 require external plugins.
 
+支持直接导入 sing-box `masque-client` 节点，也可从订阅的 `endpoints` 列表提取。已有单节点无需重新导入。构建时自动将旧字段 `disable_capsule_context_id` 取反转换为 `capsule_include_context_id`，默认开启 `on_demand`，未被选中或其他规则引用的节点不会主动连接。显式设置 `on_demand: false` 可保持常连。完整自定义配置原样运行。
+
+Import a sing-box `masque-client` profile directly or from the `endpoints` list in a subscription. Existing single profiles work without reimporting. MoonCat converts the legacy `disable_capsule_context_id` flag to the inverse `capsule_include_context_id` value at build time. Profiles default to `on_demand: true` so unused selector members stay disconnected. Set `on_demand: false` to keep a connection open. Full custom configurations run unchanged.
+
 ## 内置核心
 
 MoonCat 负责 Android 界面、数据管理、配置生成和服务生命周期。**MoonCatCore** 是仓库内的 [Go 组件](libcore/)，将 sing-box 和本地扩展编译为 `libcore.aar`。当前 APK 另带官方 Xray 可执行文件。需要 Xray 时，客户端按运行计划启动独立进程，sing-box 经本机 SOCKS 与它连接。

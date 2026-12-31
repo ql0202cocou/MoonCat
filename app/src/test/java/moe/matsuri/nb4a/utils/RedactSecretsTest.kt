@@ -10,6 +10,24 @@ import org.yaml.snakeyaml.Yaml
 // （Yaml().dump）实际生成，不手写；JSON 输入由 JavaUtil.gson 生成
 class RedactSecretsTest {
 
+    @Test
+    fun clientTlsMaterialIsMaskedInConfigAndErrors() {
+        for (key in listOf("client_key", "client_certificate", "client_key_path", "client_certificate_path")) {
+            val pem = "BEGIN\nfixture-marker\nEND"
+            for (value in listOf(pem, listOf(pem, "second-marker"), listOf(null, pem), List(3000) { "line-marker-$it" })) {
+                val json = JavaUtil.gson.toJson(mapOf("tls" to mapOf(key to value, "server_name" to "test.example")))
+                val masked = Util.redactConfig(json)
+                assertFalse(masked.contains("marker"))
+                assertTrue(masked.contains("test.example"))
+                if (value == pem) {
+                    val redact = Util.secretValueRedactor(listOf(json))
+                    assertEquals("***", redact("fixture-marker"))
+                    assertEquals("***", redact("BEGIN\\nfixture-marker\\nEND"))
+                }
+            }
+        }
+    }
+
     private val defaultUser = "nb4a-3f9c2e7d1a6b4c8e"
     private val defaultPass = "9d2c7e1f4b8a6c3e5f7a9b1d2c4e6f8a"
 

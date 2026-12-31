@@ -2,6 +2,8 @@ package libcore
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"libcore/anytlscompat/boxadapter"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/adapter/service"
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/dns/transport"
 	"github.com/sagernet/sing-box/dns/transport/fakeip"
@@ -27,6 +30,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/http"
 	"github.com/sagernet/sing-box/protocol/hysteria"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/masque"
 	"github.com/sagernet/sing-box/protocol/mixed"
 	"github.com/sagernet/sing-box/protocol/redirect"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
@@ -94,8 +98,26 @@ func nekoboxAndroidEndpointRegistry() *endpoint.Registry {
 	registry := endpoint.NewRegistry()
 
 	wireguard.RegisterEndpoint(registry)
+	// 上游 RegisterEndpoint 同时注册服务端，这里只接入客户端。
+	endpoint.Register(registry, C.TypeMASQUEClient, newMASQUEClientEndpoint)
 
 	return registry
+}
+
+func newMASQUEClientEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.MASQUEClientEndpointOptions) (adapter.Endpoint, error) {
+	if strings.TrimSpace(options.Server) == "" || options.ServerPort == 0 {
+		return nil, errors.New("missing MASQUE server or port")
+	}
+	client, err := masque.NewClientEndpoint(ctx, router, logger, tag, options)
+	if err != nil {
+		return nil, err
+	}
+	// 客户端在 PostStart 开始拨号，引用管理器到 Started 才通知选中状态。
+	// 先挂起，避免未选成员在这两个阶段之间抢先连接。被引用或实际拨号时由核心唤醒。
+	if options.OnDemand {
+		client.(adapter.OnDemandEndpoint).SetKeepIdleConnections(false)
+	}
+	return client, nil
 }
 
 func nekoboxAndroidDNSTransportRegistry(localTransport LocalDNSTransport) *dns.TransportRegistry {

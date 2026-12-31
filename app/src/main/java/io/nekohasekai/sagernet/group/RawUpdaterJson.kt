@@ -11,6 +11,7 @@ import io.nekohasekai.sagernet.fmt.shadowsocks.parseShadowsocks
 import io.nekohasekai.sagernet.fmt.trojan_go.parseTrojanGo
 import io.nekohasekai.sagernet.ktx.*
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean.MASQUE_CLIENT
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -107,6 +108,11 @@ private fun JSONObject.normalizedOutbound(): JSONObject {
     return copy
 }
 
+private fun JSONObject.masqueClient(): ConfigBean {
+    require(isServerAddress(getStr("server").orEmpty()) && has("server_port")) { "Invalid MASQUE endpoint" }
+    return normalizedOutbound().singBoxOutbound(outboundLabel())
+}
+
 private val simpleShadowsocksKeys = setOf(
     "type", "tag", "server", "server_port", "method", "password", "plugin", "plugin_opts",
 )
@@ -177,6 +183,9 @@ fun parseJSON(
 
     if (json is JSONObject) {
         when {
+            json.getStr("type") == MASQUE_CLIENT -> proxies.add(json.masqueClient())
+            json.getStr("type") == "masque-server" -> Unit
+
             // 必须排在 hysteria 1 分支之前：sing-box 的 hysteria2 outbound
             // 同样带 "server"，也可能带 "up_mbps"
             json.getStr("type") == "hysteria2" -> {
@@ -219,21 +228,25 @@ fun parseJSON(
                 proxies.add(json.parseTrojanGo())
             }
 
-            json.has("outbounds") -> {
-                proxies.addAll(
-                    json.getJSONArray("outbounds")
-                        .filterIsInstance<JSONObject>()
-                        .mapNotNull { node ->
-                            runCatching {
-                                when (node.getStr("type")) {
-                                    null, "dns", "block", "direct", "selector", "urltest" -> null
-                                    "shadowsocks" -> node.importShadowsocks()
-                                    "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2(onHoppingSource) else node.singBoxOutbound()
-                                    else -> node.singBoxOutbound()
-                                }
-                            }.onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }.getOrNull()
-                        }
-                )
+            json.has("outbounds") || json.has("endpoints") -> {
+                // 保持原有出站顺序，再提取客户端端点。旧转换器也可能把客户端放在 outbounds 里。
+                for (section in listOf("outbounds", "endpoints")) {
+                    val nodes = json.optJSONArray(section) ?: continue
+                    for (node in nodes.filterIsInstance<JSONObject>()) {
+                        val type = node.getStr("type")
+                        if (section == "endpoints" && type != MASQUE_CLIENT) continue
+                        runCatching {
+                            when (type) {
+                                null, "dns", "block", "direct", "selector", "urltest", "masque-server" -> null
+                                MASQUE_CLIENT -> node.masqueClient()
+                                "shadowsocks" -> node.importShadowsocks()
+                                "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2(onHoppingSource) else node.singBoxOutbound()
+                                else -> node.singBoxOutbound()
+                            }
+                        }.onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }
+                            .getOrNull()?.let(proxies::add)
+                    }
+                }
             }
 
             json.has("server") && json.has("server_port") -> {

@@ -13,6 +13,8 @@ import io.nekohasekai.sagernet.fmt.MemoryConfigDataSource
 import io.nekohasekai.sagernet.fmt.ProfileRecord
 import io.nekohasekai.sagernet.fmt.buildConfig
 import io.nekohasekai.sagernet.fmt.buildSingBoxOutbound
+import io.nekohasekai.sagernet.fmt.fillHostFromServerAddress
+import io.nekohasekai.sagernet.fmt.fillSniFromServerAddress
 import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
@@ -44,6 +46,49 @@ import java.net.InetAddress
 class RawUpdaterJsonTest {
 
     @get:Rule val logs = SilencedLogs()
+
+    private fun masque() = JSONObject().put("type", "masque-client").put("tag", "H3")
+        .put("server", HOST).put("server_port", 8095).put("disable_capsule_context_id", true)
+        .put("tls", JSONObject().put("enabled", true).put("certificate_public_key_sha256", pin))
+
+    @Test
+    fun masqueImportKeepsRawOptionsAndOnlyExtractsClients() = runBlocking {
+        val node = masque()
+        val array = JSONArray().put(node)
+        for (input in listOf(node, array, JSONObject().put("outbounds", array), JSONObject().put("endpoints", array))) {
+            val bean = RawUpdater.parseRaw(input.toString())!!.single() as ConfigBean
+            assertEquals(1, bean.type)
+            assertEquals("H3", bean.name)
+            assertEquals(JsonParser.parseString(node.toString()), JsonParser.parseString(bean.config))
+        }
+        val server = masque().put("type", "masque-server")
+        val endpoints = JSONArray().put(server).put(ss()).put(masque().put("server_port", 0))
+            .put(masque().put("server", " ")).put(masque().put("server_port", 65536))
+            .put(masque().apply { remove("server_port") }).put(node)
+        val mixed = JSONObject().put("outbounds", JSONArray().put(ss("ss")).put(server)).put("endpoints", endpoints)
+        assertEquals(listOf("ss", "H3"), parseJSON(mixed).map { it.name })
+        assertTrue(parseJSON(server).isEmpty())
+        assertEquals(parseJSON(node).single().comparisonKey(), parseJSON(masque().put("tag", "renamed")).single().comparisonKey())
+    }
+
+    @Test
+    fun masqueForcedResolutionKeepsSniAndAuthority() {
+        fun preserved(node: JSONObject): JSONObject {
+            val bean = parseJSON(node).single() as ConfigBean
+            fillSniFromServerAddress(bean)
+            fillHostFromServerAddress(bean)
+            return JSONObject(bean.config)
+        }
+        val defaults = preserved(masque())
+        assertEquals(HOST, defaults.getJSONObject("tls").getString("server_name"))
+        assertEquals("$HOST:8095", defaults.getJSONObject("headers").getString("Host"))
+        assertEquals(HOST, preserved(masque().put("server_port", 443)).getJSONObject("headers").getString("Host"))
+        val blank = masque().put("headers", JSONObject().put("Host", JSONArray().put("")))
+        assertEquals("$HOST:8095", preserved(blank).getJSONObject("headers").getString("Host"))
+        val explicit = masque().put("headers", JSONObject().put("host", "edge.example:443"))
+        explicit.getJSONObject("tls").put("server_name", "other.example")
+        assertEquals(JsonParser.parseString(explicit.toString()), JsonParser.parseString(preserved(explicit).toString()))
+    }
 
     @Test
     fun mixedJsonNormalizesOnlyLegacyFieldsAndKeepsAdvancedOptions() {
@@ -255,7 +300,8 @@ class RawUpdaterJsonTest {
     @Test
     fun nodeDomainsUseGroupDnsInEveryBuildModeWithoutReplacingExplicitResolver() = runBlocking {
         val resolver = JSONObject().put("server", "explicit")
-        for (node in listOf(ss(), ss().put("udp_over_tcp", true), pinned(), pinned().put("domain_resolver", resolver))) {
+        for (node in listOf(ss(), ss().put("udp_over_tcp", true), pinned(), pinned().put("domain_resolver", resolver),
+            masque(), masque().put("domain_resolver", resolver))) {
             val bean = RawUpdater.parseRaw(node.toString())!!.single()
             val member = ProxyEntity(id = 5, groupId = 1).putBean(bean)
             val group = ProxyGroup(id = 1, proxyServerNameserver = "192.0.2.53")
@@ -268,7 +314,7 @@ class RawUpdaterJsonTest {
                 })
                 val result = buildConfig(ConfigInput(mode, main, testConfigSettings(), snap, emptyMap(), platform))
                 val config = JSONObject(result.config)
-                val outbounds = config.getJSONArray("outbounds")
+                val outbounds = config.getJSONArray(if (node.getString("type") == "masque-client") "endpoints" else "outbounds")
                 val outbound = (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
                     .first { it.optString("server") == HOST }
                 if (node.has("domain_resolver")) {

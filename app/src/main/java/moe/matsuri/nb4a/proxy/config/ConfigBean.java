@@ -13,7 +13,9 @@ import moe.matsuri.nb4a.utils.JavaUtil;
 
 public class ConfigBean extends InternalBean {
 
-    public Integer type; // 0=config 1=outbound
+    public static final String MASQUE_CLIENT = "masque-client";
+
+    public Integer type; // 0 为完整配置，1 为单个出站或端点
     public String config;
 
     @Override
@@ -29,9 +31,9 @@ public class ConfigBean extends InternalBean {
         try {
             JsonObject node = JsonParser.parseString(config).getAsJsonObject();
             JsonElement protocol = node.get("type");
-            if (protocol != null && protocol.isJsonPrimitive()
-                    && ("shadowsocks".equals(protocol.getAsString()) || "hysteria2".equals(protocol.getAsString()))) {
-                return node;
+            if (protocol != null && protocol.isJsonPrimitive()) {
+                String kind = protocol.getAsString();
+                if ("shadowsocks".equals(kind) || "hysteria2".equals(kind) || MASQUE_CLIENT.equals(kind)) return node;
             }
         } catch (RuntimeException ignored) {
             // 自定义配置可能还没填完。比较时保留原文，校验留给构建。

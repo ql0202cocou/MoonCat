@@ -713,8 +713,8 @@ private class ConfigBuild(
         }
 
         hopNames[tagOut] = bean.displayName()
-        // sing-box 1.13 起 wireguard 是端点，它的 tag 照样能当出站引用
-        if (currentOutbound is SingBoxOptions.Endpoint) {
+        // 端点的 tag 也能当出站引用，写入位置与规划时的试建种类保持一致。
+        if (SingBoxTrialKind.of(currentOutbound) == SingBoxTrialKind.ENDPOINT) {
             endpoints.add(currentOutbound)
         } else {
             outbounds.add(currentOutbound)

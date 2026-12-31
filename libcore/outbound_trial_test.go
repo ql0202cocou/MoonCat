@@ -117,6 +117,7 @@ func trialValidCases(t testing.TB) []trialCase {
 		ok("socks", "outbound", map[string]any{"type": "socks", "server": "s.example", "server_port": 1080}),
 		ok("ech-pem", "outbound", map[string]any{"type": "vmess", "server": "vm.example", "server_port": 443, "uuid": trialUUIDValue, "tls": map[string]any{"enabled": true, "server_name": "trial.example", "ech": map[string]any{"enabled": true, "config": []string{"-----BEGIN ECH CONFIGS-----", "AEX+DQBBpAAgACCm0Zk2fK0wzpe6kkZ8zVbGGQcLpb8YCnlaqXJcAkD0WgAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=", "-----END ECH CONFIGS-----"}}}}),
 		ok("wireguard", "endpoint", trialWG(trialKey(32), trialWGPeerConfig(trialKey(32), trialKey(32)))),
+		ok("masque-client", "endpoint", masqueTestNode(t, 443, anytlstest.NewCertificate(t, "trial.example", nil, false, false))),
 		ok("domain-resolver-object", "outbound", map[string]any{"type": "trojan", "server": "tj.example", "server_port": 443, "password": "p", "tls": trialTLS(), "domain_resolver": map[string]any{"server": "dns-node-7", "strategy": "prefer_ipv4"}, "detour": "c-1-2"}),
 		// 以下不在设计稿的 16 个里
 		ok("domain-resolver-string", "outbound", map[string]any{"type": "vmess", "server": "vm.example", "server_port": 443, "uuid": trialUUIDValue, "domain_resolver": "dns-remote"}),

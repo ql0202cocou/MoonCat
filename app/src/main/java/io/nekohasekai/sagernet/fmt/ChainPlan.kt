@@ -4,7 +4,6 @@ import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.fmt.internal.ChainBean
 import io.nekohasekai.sagernet.ktx.isScopedIpv6Address
-import moe.matsuri.nb4a.SingBoxOptions.CustomSingBoxOption
 import moe.matsuri.nb4a.SingBoxOptions.SingBoxOption
 import moe.matsuri.nb4a.plugin.PluginConflictReporter
 import moe.matsuri.nb4a.plugin.Plugins
@@ -165,7 +164,7 @@ internal fun requireBuildableHop(proxyEntity: ProxyEntity, bean: AbstractBean, d
 
 // 内部核心出站。ConfigBean（type 1）的 JSON 同理提前解析
 internal fun buildInternalOutbound(bean: AbstractBean, globalAllowInsecure: Boolean): SingBoxOption =
-    buildSingBoxOutbound(bean, globalAllowInsecure).also { if (it is CustomSingBoxOption) it.getBasicMap() }
+    buildSingBoxOutbound(bean, globalAllowInsecure)
 
 /**
  * 一次构建的插件查询：ConfigPlatform 的两种查询（外部插件 app、插件可用性）按插件分别记住结果，查不到的也记下。

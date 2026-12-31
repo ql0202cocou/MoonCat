@@ -193,6 +193,7 @@ object Util {
         "token", "secret", "key", "authorization", "cookie", "obfs",
         "username", "user", "pass",
         "short_id", "shortId", "private_key_passphrase", "extra-headers", "obfs_password",
+        "client_key", "client_certificate", "client_key_path", "client_certificate_path",
     )
 
     // 一个 JSON 字符串字面量（结尾的 ["] 就是引号：raw string 不能以 " 结尾）。
@@ -209,10 +210,9 @@ object Util {
         RegexOption.IGNORE_CASE
     )
 
-    // JSON "key": "value"；值也可以是字符串数组（trojan-go 的 "password": [...]），
-    // 整个数组遮蔽，第 2 组非空即数组
+    // 敏感字段可以是字符串或标量数组。分行 PEM 即使夹有 null 也整组遮蔽，长数组避免递归回溯。
     private val SENSITIVE_JSON_VALUE = Regex(
-        """("(?:${SENSITIVE_KEYS.joinToString("|")})"\s*:\s*)(?:$JSON_STRING|(\[\s*$JSON_STRING(?:\s*,\s*$JSON_STRING)*\s*\]))""",
+        """("(?:${SENSITIVE_KEYS.joinToString("|")})"\s*:\s*)(?:$JSON_STRING|(\[\s*+$JSON_SCALAR(?:\s*+,\s*+$JSON_SCALAR)*+\s*+\]))""",
         RegexOption.IGNORE_CASE
     )
 

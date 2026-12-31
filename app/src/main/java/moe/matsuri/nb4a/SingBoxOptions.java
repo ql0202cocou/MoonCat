@@ -13,6 +13,7 @@ import com.google.gson.stream.JsonWriter;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -50,7 +51,9 @@ public class SingBoxOptions {
                     }
                     Map<String, Object> map;
                     if (src instanceof CustomSingBoxOption) {
-                        map = ((CustomSingBoxOption) src).getBasicMap();
+                        map = new LinkedHashMap<>(((CustomSingBoxOption) src).options);
+                    } else if (src instanceof CustomEndpoint) {
+                        map = new LinkedHashMap<>(((CustomEndpoint) src).options);
                     } else {
                         map = gsonPlain.fromJson(delegate.toJsonTree(value), Map.class);
                     }
@@ -98,19 +101,20 @@ public class SingBoxOptions {
 
     public static final class CustomSingBoxOption extends SingBoxOption {
 
-        public transient String config;
+        public final transient Map<String, Object> options;
 
         public CustomSingBoxOption(String config) {
-            super();
-            this.config = config;
-        }
-
-        public Map<String, Object> getBasicMap() {
             Map<String, Object> map = gsonSingbox.fromJson(config, Map.class);
-            if (map == null) {
-                map = new HashMap<>();
-            }
-            return map;
+            options = map == null ? new LinkedHashMap<>() : map;
+        }
+    }
+
+    // 原始端点和普通端点共用试建、接线与序列化路径，保留所有嵌套字段。
+    public static final class CustomEndpoint extends Endpoint {
+        public final transient Map<String, Object> options;
+
+        public CustomEndpoint(Map<String, Object> options) {
+            this.options = options;
         }
     }
 

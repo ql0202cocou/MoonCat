@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.fmt
 
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.ProxyEntity
@@ -71,6 +72,8 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.isScopedIpv6Address
+import io.nekohasekai.sagernet.ktx.isServerAddress
+import moe.matsuri.nb4a.SingBoxOptions.CustomEndpoint
 import moe.matsuri.nb4a.SingBoxOptions.CustomSingBoxOption
 import moe.matsuri.nb4a.SingBoxOptions.MultiplexOptions
 import moe.matsuri.nb4a.SingBoxOptions.SingBoxOption
@@ -79,6 +82,7 @@ import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.anytls.buildSingBoxOutboundAnyTLSBean
 import moe.matsuri.nb4a.proxy.anytls.toUri
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean.MASQUE_CLIENT
 import moe.matsuri.nb4a.proxy.neko.NekoBean
 import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean
 import moe.matsuri.nb4a.proxy.shadowtls.buildSingBoxOutboundShadowTLSBean
@@ -327,7 +331,7 @@ fun ProxyEntity.putBean(bean: AbstractBean): ProxyEntity {
 // bean 类 -> 内部核心承载的协议的 sing-box 出站 / 端点（原为 ConfigBuilder.buildChain 里的 when）。
 // globalAllowInsecure 是全局「允许不安全」，带 TLS 的出站用它
 fun buildSingBoxOutbound(bean: AbstractBean, globalAllowInsecure: Boolean): SingBoxOption = when (bean) {
-    is ConfigBean -> CustomSingBoxOption(bean.config)
+    is ConfigBean -> buildCustomOption(bean)
 
     is ShadowTLSBean -> // before StandardV2RayBean
         buildSingBoxOutboundShadowTLSBean(bean, globalAllowInsecure)
@@ -357,6 +361,29 @@ fun buildSingBoxOutbound(bean: AbstractBean, globalAllowInsecure: Boolean): Sing
         buildSingBoxOutboundAnyTLSBean(bean, globalAllowInsecure)
 
     else -> throw IllegalStateException("can't reach")
+}
+
+// 在规划时处理，旧节点无需重新导入。保留原始 JSON，避免改写订阅身份和分享内容。
+private fun buildCustomOption(bean: ConfigBean): SingBoxOption {
+    val raw = CustomSingBoxOption(bean.config)
+    val options = raw.options
+    if (options["type"] != MASQUE_CLIENT) return raw
+    require(isServerAddress(options["server"] as? String ?: "")) { "Invalid MASQUE server" }
+    val port = options["server_port"]?.toString()?.toIntOrNull()
+    require(port != null && port in 1..65535) { "Invalid MASQUE server_port" }
+    options["server_port"] = port
+    options.remove("remarks")
+    options.putIfAbsent("on_demand", true)
+    // 旧转换器使用反向开关。两个字段同时给出时只接受语义一致的组合。
+    if ("disable_capsule_context_id" in options) {
+        val disabled = options.remove("disable_capsule_context_id")
+        require(disabled is Boolean) { "Invalid disable_capsule_context_id" }
+        require("capsule_include_context_id" !in options || options["capsule_include_context_id"] == !disabled) {
+            "Conflicting MASQUE capsule context ID options"
+        }
+        options["capsule_include_context_id"] = !disabled
+    }
+    return CustomEndpoint(options)
 }
 
 // HysteriaBean 的真实端口在 serverPorts 里，serverPort 是过时的默认值
@@ -546,9 +573,10 @@ fun fillSniFromServerAddress(bean: AbstractBean) {
         is TuicBean -> if (bean.sni.isNullOrBlank()) bean.sni = bean.serverAddress
         is AnyTLSBean -> if (bean.sni.isNullOrBlank()) bean.sni = bean.serverAddress
         is ConfigBean -> {
-            // 原始 Hysteria2 出站：空着的 tls.server_name 补成原来的 server
+            // 原始出站或端点的 tls.server_name 为空时保留原来的 server。
             val node = bean.nodeOutbound() ?: return
-            if (node["type"].asString != "hysteria2") return
+            val kind = node["type"].asString
+            if (kind != "hysteria2" && kind != MASQUE_CLIENT) return
             val tls = node["tls"]?.takeIf { it.isJsonObject }?.asJsonObject ?: return
             val sni = tls["server_name"]
             if (sni == null || sni.isJsonNull || sni.isJsonPrimitive && sni.asString.isBlank()) {
@@ -575,6 +603,24 @@ fun fillHostFromServerAddress(bean: AbstractBean) {
             }
         }
         is TrojanGoBean -> if (bean.type == "ws" && bean.host.isNullOrBlank()) bean.host = bean.serverAddress
+        is ConfigBean -> {
+            val node = bean.nodeOutbound() ?: return
+            if (node["type"].asString != MASQUE_CLIENT) return
+            // MASQUE 从拨号地址推导 HTTP authority，只有 443 省略端口。
+            val server = node["server"].stringOrNull() ?: return
+            val port = node["server_port"]?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: return
+            val headers = when {
+                !node.has("headers") || node["headers"].isJsonNull -> JsonObject().also { node.add("headers", it) }
+                node["headers"].isJsonObject -> node.getAsJsonObject("headers")
+                else -> return
+            }
+            val host = headers.keySet().firstOrNull { it.equals("Host", ignoreCase = true) } ?: "Host"
+            val header = headers[host]
+            val value = if (header?.isJsonArray == true) header.asJsonArray.firstOrNull() else header
+            if (value != null && !value.isJsonNull && value.stringOrNull() != "") return
+            headers.addProperty(host, if (port == 443) server else "$server:$port")
+            bean.config = node.toString()
+        }
     }
 }
 
