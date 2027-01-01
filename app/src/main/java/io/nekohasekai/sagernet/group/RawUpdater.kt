@@ -10,9 +10,9 @@ import io.nekohasekai.sagernet.fmt.ClashImportSummary
 import io.nekohasekai.sagernet.fmt.http.HttpBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
+import io.nekohasekai.sagernet.fmt.stringOrNull
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
-import io.nekohasekai.sagernet.fmt.v2ray.parseCsvVMess
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
@@ -94,7 +94,7 @@ object RawUpdater : GroupUpdater() {
         // 只在本次更新保留需要核对旧入库表示的 JSON。别名可能相等，必须按对象身份对应。
         val legacyJson = IdentityHashMap<AbstractBean, JSONObject>()
         val hoppingSources = IdentityHashMap<AbstractBean, ConfigBean>()
-        val csv = VMessCsvSubscription()
+        val csv = VMessCsvSubscription(subscription.forceResolve)
         var isClash = false
         var parsedNameserver: String? = null
         fun readClashDns(root: Map<*, *>) {
@@ -103,7 +103,7 @@ object RawUpdater : GroupUpdater() {
         }
         suspend fun parseSubscription(text: String) = parseRaw(
             text, onLegacyJson = { bean, source -> legacyJson[bean] = source },
-            csvParser = csv::parse,
+            onCsv = csv::record,
             onHoppingSource = { bean, original -> hoppingSources[bean] = original }, onClashYaml = ::readClashDns,
         )
         var remoteGroupName: String? = null
@@ -199,6 +199,28 @@ object RawUpdater : GroupUpdater() {
         val anonymous = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
         proxies.filterTo(anonymous) { it.name.isNullOrBlank() }
 
+        // 在编号前标记同名的所有成员，包括没有后缀的第一条。编号随订阅顺序变化。
+        val repeated = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
+        val labeled = proxies.asSequence()
+            .filter { it in csv || legacyJson[it]?.getStr("type") == ConfigBean.MASQUE_CLIENT }
+            .groupBy { it.displayName() }
+        for (members in labeled.values) if (members.size > 1) repeated.addAll(members)
+        // 撤下首条后，剩下的 MASQUE 可能失去序号。用原 tag 确认，只有 remarks 时核对完整配置。
+        if (labeled.isNotEmpty() && legacyJson.isNotEmpty()) {
+            for (row in exists) {
+                val name = row.displayName()
+                if (name in labeled) continue
+                val base = name.numberedSubscriptionBase() ?: continue
+                val member = labeled[base]?.singleOrNull() ?: continue
+                val node = row.configBean?.nodeOutbound() ?: continue
+                if (node["type"].asString != ConfigBean.MASQUE_CLIENT) continue
+                val tag = node["tag"].stringOrNull()
+                if (tag == base || tag.isNullOrBlank() && row.subscriptionKey() == member.comparisonKey()) {
+                    repeated.add(member)
+                }
+            }
+        }
+
         // displayName 先保证唯一；forceResolve 把无名节点的
         // 地址改写成 IP 后 displayName 可能再次撞名，resolve 后还要再跑一遍。
         // 原地改名：首个同名节点名字不变，后续追加 " (1)"/" (2)" 后缀
@@ -232,7 +254,7 @@ object RawUpdater : GroupUpdater() {
         }
 
         val matches = SubscriptionMatches(
-            exists, proxies, legacyJson, anonymous, subscription.forceResolve, hoppingSources, csvMatches
+            exists, proxies, legacyJson, anonymous, repeated, subscription.forceResolve, hoppingSources, csvMatches
         )
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
@@ -451,7 +473,7 @@ object RawUpdater : GroupUpdater() {
         base64Depth: Int = 0,
         onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
         onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)? = null,
-        csvParser: (String) -> VMessBean = ::parseCsvVMess,
+        onCsv: ((VMessBean?, String) -> Unit)? = null,
         onClashYaml: (Map<*, *>) -> Unit = {},
     ): List<AbstractBean>? {
 
@@ -514,9 +536,9 @@ object RawUpdater : GroupUpdater() {
             // parseProxies，这里不再重复
             val beans = if (base64Depth == 0) {
                 parseRaw(decoded, fileName, base64Depth = 1, onLegacyJson = onLegacyJson,
-                    onHoppingSource = onHoppingSource, csvParser = csvParser, onClashYaml = onClashYaml)
+                    onHoppingSource = onHoppingSource, onCsv = onCsv, onClashYaml = onClashYaml)
             } else {
-                parseProxyLinks(decoded, csvParser).takeIf { it.isNotEmpty() }
+                parseProxyLinks(decoded, onCsv).takeIf { it.isNotEmpty() }
             }
             return beans ?: error("Not found")
         } catch (e: Exception) {
@@ -525,7 +547,7 @@ object RawUpdater : GroupUpdater() {
         }
 
         try {
-            return parseProxyLinks(text, csvParser).takeIf { it.isNotEmpty() } ?: error("Not found")
+            return parseProxyLinks(text, onCsv).takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: Exception) {
             if (e.isImportVerdict()) throw e
         }

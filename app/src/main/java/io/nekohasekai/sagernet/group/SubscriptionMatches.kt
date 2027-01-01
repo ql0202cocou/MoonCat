@@ -41,6 +41,13 @@ internal class SubscriptionNames {
     }
 }
 
+// 只识别可能的自动编号，节点是否同一条仍需核对配置。
+internal fun String.numberedSubscriptionBase(): String? {
+    val start = lastIndexOf(" (")
+    if (start < 0 || !endsWith(')') || (substring(start + 2, lastIndex).toIntOrNull() ?: 0) <= 0) return null
+    return substring(0, start)
+}
+
 // 已确认由订阅下发的字段始终参与比较。旧行无法区分来源，跨名使用兼容键时还需核对原身份。
 internal fun ProxyEntity.subscriptionKey(): Any {
     val bean = requireBean()
@@ -179,6 +186,7 @@ internal class SubscriptionMatches(
     private val incoming: List<AbstractBean>,
     private val legacyJson: IdentityHashMap<AbstractBean, JSONObject>,
     private val anonymous: Set<AbstractBean>,
+    private val repeated: Set<AbstractBean>,
     private val forceResolve: Boolean,
     hoppingSources: IdentityHashMap<AbstractBean, ConfigBean>,
     csvMatches: Map<AbstractBean, ProxyEntity>,
@@ -201,15 +209,15 @@ internal class SubscriptionMatches(
         // 已核实的旧 CSV 与新配置的摘要可以不同，必须先占用原行，再按当前配置记录来源。
         for ((bean, row) in csvMatches) bind(bean, row)
         matchLegacyMasque()
-        if (anonymous.isNotEmpty() || hoppingSources.isNotEmpty() || csvMatches.isNotEmpty()) {
+        if (anonymous.isNotEmpty() || repeated.isNotEmpty() || hoppingSources.isNotEmpty() || csvMatches.isNotEmpty()) {
             // 关闭强制解析的首轮也要按原始配置认回旧行。写库时域名恢复原文后即可清除摘要。
             val known = existing.filter { it.subscriptionSource != null }
             val digest = MessageDigest.getInstance("SHA-256")
             for (bean in incoming) {
                 val original = hoppingSources[bean]
-                // CSV 升级补上名称后，仍需在下次 DNS 改写前认回同一账号的原始配置。
+                // 同名节点从首次解析起保留来源，旧 CSV 补上名称后也要延续原有摘要。
                 val keepSource = forceResolve && csvMatches[bean]?.subscriptionSource != null
-                if (bean !in anonymous && original == null && !keepSource) continue
+                if (bean !in anonymous && bean !in repeated && original == null && !keepSource) continue
                 if (!forceResolve && known.isEmpty() && !bean.isLiteralShadowsocks()) continue
                 val type = ProxyEntity().putBean(bean).type
                 val key = "$type:" + bean.comparisonDigest(digest).toHexString()
@@ -324,7 +332,7 @@ internal class SubscriptionMatches(
                 val verified = upgrades[row.id]
                 if (verified != null && verified !== bean) continue
             }
-            val generated = row.subscriptionSource != null ||
+            val generated = bean in repeated || row.subscriptionSource != null ||
                 bean in anonymous && (forceResolve || bean is ShadowsocksBean) ||
                 addressName ||
                 numbered && row.cachedSubscriptionKey() in anonymousAccounts
@@ -393,12 +401,8 @@ internal class SubscriptionMatches(
     private fun AbstractBean.usesAddressName() = this is ShadowsocksBean || forceResolve && this !is InternalBean
 
     private fun AbstractBean.hasAddressSuffix(): Boolean {
-        val start = name.lastIndexOf(" (")
-        if (start < 0 || !name.endsWith(')')) return false
-        val base = name.substring(0, start)
-        val possible = originalAddresses.isNotEmpty() && (base == displayAddress() || base in originalAddresses) ||
+        val base = name.numberedSubscriptionBase() ?: return false
+        return originalAddresses.isNotEmpty() && (base == displayAddress() || base in originalAddresses) ||
             this is ShadowsocksBean && base in legacySsDuplicates
-        return possible &&
-            (name.substring(start + 2, name.lastIndex).toIntOrNull() ?: 0) > 0
     }
 }

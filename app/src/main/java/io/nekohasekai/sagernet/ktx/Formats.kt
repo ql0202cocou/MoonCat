@@ -113,18 +113,16 @@ internal fun profileLinkParsers(
 suspend fun parseProxies(
     text: String,
     globalAllowInsecure: () -> Boolean = { DataStore.globalAllowInsecure },
-): List<AbstractBean> = parseProxyLinks(text, ::parseCsvVMess, globalAllowInsecure)
+): List<AbstractBean> = parseProxyLinks(text, null, globalAllowInsecure)
 
 internal suspend fun parseProxyLinks(
     text: String,
-    csvParser: (String) -> VMessBean,
+    onCsv: ((VMessBean?, String) -> Unit)?,
     globalAllowInsecure: () -> Boolean = { DataStore.globalAllowInsecure },
 ): List<AbstractBean> {
     val links = text.split('\n').flatMap { it.trim().split(' ') }
     val linksByLine = text.split('\n').map { it.trim() }
 
-    val entities = ArrayList<AbstractBean>()
-    val entitiesByLine = ArrayList<AbstractBean>()
     // 第一条因传输方式不支持被拒的链接，一个节点都没解析出来时报给调用方
     var unsupportedTransport: UnsupportedTransportException? = null
     // 第一条既不是代理链接的 http(s) 链接对应的 clash 导入链接。它只在整批没有任何节点时才报给调用方：
@@ -132,9 +130,7 @@ internal suspend fun parseProxyLinks(
     var nonProxyHttpLink: String? = null
 
     val global by lazy(globalAllowInsecure)
-    val linkParsers = profileLinkParsers(csvParser) { global }
-
-    fun String.parseLink(entities: ArrayList<AbstractBean>) {
+    fun String.parseLink(entities: MutableList<AbstractBean>, parsers: Map<String, (String) -> AbstractBean>) {
         if (startsWith("clash://install-config?") || startsWith("sn://subscription?")) {
             throw SubscriptionFoundException(this)
         }
@@ -158,7 +154,7 @@ internal suspend fun parseProxyLinks(
 
         val separator = indexOf("://")
         if (separator < 0) return
-        val parse = linkParsers[substring(0, separator)] ?: return
+        val parse = parsers[substring(0, separator)] ?: return
         runCatching {
             entities.add(parse(this))
         }.onFailure {
@@ -169,29 +165,37 @@ internal suspend fun parseProxyLinks(
         }
     }
 
-    for (link in links) {
-        link.parseLink(entities)
-    }
-    // 没有一行含空格时两种切分完全相同，第二遍只会解析出同样的节点，直接复用第一遍
-    val sameSplit = linksByLine == links
-    if (!sameSplit) {
-        for (link in linksByLine) {
-            link.parseLink(entitiesByLine)
+    // 同一行的多个链接拼起来可能像一条损坏的 CSV。两种切分分别记录，只上报最终采用的那份。
+    class Candidate(parts: List<String>) {
+        val csv = ArrayList<Pair<VMessBean?, String>>()
+        val nodes: List<AbstractBean>
+
+        init {
+            val parsers = profileLinkParsers({ raw ->
+                try {
+                    parseCsvVMess(raw).also { if (onCsv != null) csv.add(it to raw) }
+                } catch (e: IllegalArgumentException) {
+                    if (onCsv != null) csv.add(null to raw)
+                    throw e
+                }
+            }) { global }
+            // 校验必须早于填充默认值，否则缺失的地址或端口会变成 127.0.0.1:1080。
+            val entities = ArrayList<AbstractBean>()
+            for (link in parts) link.parseLink(entities, parsers)
+            nodes = entities.filterValidEndpoint()
         }
     }
-    // 端点校验必须在 initializeDefaultValues 之前：缺省会被填成
-    // 127.0.0.1:1080，之后就验不出缺失；坏节点丢弃，不拖垮整批。
-    // 两份候选各自过滤后比大小，只归一化胜出的那份（两份是不同的 bean 实例）
-    val validEntities = entities.filterValidEndpoint()
-    val validEntitiesByLine =
-        if (sameSplit) validEntities else entitiesByLine.filterValidEndpoint()
-    val result =
-        if (validEntities.size > validEntitiesByLine.size) validEntities else validEntitiesByLine
+    val bySpace = Candidate(links)
+    val byLine = if (linksByLine == links) bySpace else Candidate(linksByLine)
+    val selected = if (bySpace.nodes.size > byLine.nodes.size) bySpace else byLine
+    val result = selected.nodes
     // 有节点时坏链接照旧跳过；一个都没有时，先报出非代理 http(s) 链接（按订阅链接导入，与逐行立即抛出时的优先级一致），
     // 再报传输方式不支持，不变成笼统的「没找到节点」
     if (result.isEmpty()) {
         nonProxyHttpLink?.let { throw SubscriptionFoundException(it) }
         unsupportedTransport?.let { throw it }
+    } else if (onCsv != null) {
+        for ((bean, raw) in selected.csv) onCsv(bean, raw)
     }
     result.forEach { it.initializeDefaultValues() }
     return result

@@ -2,11 +2,12 @@ package io.nekohasekai.sagernet.group
 
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.fmt.AbstractBean
+import io.nekohasekai.sagernet.fmt.serverDomain
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
-import io.nekohasekai.sagernet.fmt.v2ray.parseCsvVMess
 import io.nekohasekai.sagernet.fmt.v2ray.requireV2RayTransportWithoutXhttp
 import io.nekohasekai.sagernet.fmt.v2ray.vmessCsvMarker
+import io.nekohasekai.sagernet.ktx.isIpAddress
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -42,18 +43,18 @@ private fun previousVMessCsv(csv: String): VMessBean? {
 }
 
 // 只在一次订阅更新中保存原文，按对象身份关联。名称、配置相同的不同条目不能互相覆盖。
-internal class VMessCsvSubscription {
+internal class VMessCsvSubscription(private val forceResolve: Boolean) {
     private class Input(val csv: String, val label: String)
     private val inputs = IdentityHashMap<AbstractBean, Input>()
     private val discardedCopies = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
+    private val pendingResolution = mutableListOf<Pair<List<VMessBean>, Set<Long>>>()
     private var rejected = false
 
-    fun parse(csv: String): VMessBean = try {
-        parseCsvVMess(csv).also { inputs[it] = Input(csv, it.displayName()) }
-    } catch (e: IllegalArgumentException) {
-        rejected = true
-        throw e
+    fun record(bean: VMessBean?, csv: String) {
+        if (bean == null) rejected = true else inputs[bean] = Input(csv, bean.displayName())
     }
+
+    operator fun contains(bean: AbstractBean) = bean in inputs
 
     // 旧版没有读 CSV 名称。同名时先让原本就有名字的其它节点占用，不能改变订阅顺序。
     fun namingOrder(profiles: List<AbstractBean>): Sequence<AbstractBean> {
@@ -69,6 +70,12 @@ internal class VMessCsvSubscription {
         val removed = deletions.mapNotNull { it.vmessBean }.filterNot { it.isVLESS }
         if (removed.isEmpty()) return
         check(!rejected) { "Invalid VMess CSV entry. Subscription unchanged to protect existing profiles." }
+        if (pendingResolution.isNotEmpty()) {
+            val deletedIds = deletions.mapTo(hashSetOf()) { it.id }
+            check(pendingResolution.none { (nodes, ids) ->
+                ids.any { it in deletedIds } && nodes.any { matches[it] == null }
+            }) { "Ambiguous VMess CSV profiles. Subscription unchanged." }
+        }
         val added = incoming.asSequence().filterIsInstance<VMessBean>()
             .filter { it in inputs && it !in discardedCopies && matches[it] == null }.map { it.account() }.toHashSet()
         check(removed.none { it.account() in added }) {
@@ -189,10 +196,8 @@ internal class VMessCsvSubscription {
         for (row in old) {
             val name = row.displayName()
             families.getOrPut(name) { hashSetOf() }.add(row.id)
-            val start = name.lastIndexOf(" (")
-            if (start >= 0 && name.endsWith(')') && (name.substring(start + 2, name.lastIndex).toIntOrNull() ?: 0) > 0) {
-                families.getOrPut(name.substring(0, start)) { hashSetOf() }.add(row.id)
-            }
+            val base = name.numberedSubscriptionBase() ?: continue
+            families.getOrPut(base) { hashSetOf() }.add(row.id)
         }
         val collisions = pending.groupBy { inputs.getValue(it).label }.filter { (label, beans) ->
             val family = families[label] ?: return@filter false
@@ -207,6 +212,8 @@ internal class VMessCsvSubscription {
         }.comparisonKey()
         val previous = old.filter { it.vmessBean!!.type == "ws" }.groupBy { it.vmessBean!!.withoutPath(it) }
         val candidates = profiles.filter { it.type == "ws" }.groupBy { it.withoutPath() }
+        val resolved = old.asSequence().filter { it.subscriptionSource == null && it.vmessBean!!.serverAddress.isIpAddress() }
+            .mapTo(hashSetOf()) { it.id }
         for ((label, beans) in collisions) {
             val family = families.getValue(label)
             for (bean in beans) {
@@ -221,10 +228,13 @@ internal class VMessCsvSubscription {
                 used += row.id
                 bound[bean] = row
             }
-            // 旧行均已确认后才允许加入同名新成员，不能让未认领的两侧再按编号配对。
-            check(beans.all { it in bound } || family.all { it in used }) {
+            if (beans.all { it in bound } || family.all { it in used }) continue
+            // 没存来源的旧行可能只剩 IP。重名节点不能仅凭编号绑定，等 DNS 改写后再核对完整配置。
+            check(forceResolve && labels.getValue(label) > 1 && family.any { it in resolved && it !in used } &&
+                    beans.any { it.serverDomain() != null }) {
                 "Ambiguous VMess CSV profiles. Subscription unchanged."
             }
+            pendingResolution += beans to family
         }
     }
 }

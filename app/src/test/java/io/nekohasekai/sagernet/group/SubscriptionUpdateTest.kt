@@ -198,6 +198,54 @@ class SubscriptionUpdateTest : UiTestBase() {
         .put("server", "192.0.2.10").put("server_port", 443)
         .put("tls", JSONObject().put("enabled", true).put("server_name", "edge.example.org"))
 
+    @Test fun reorderedMasqueTagsKeepSelectedEndpoint() = reorderMasque("tag")
+
+    @Test fun reorderedMasqueRemarksKeepSelectedEndpoint() = reorderMasque("remarks")
+
+    @Test fun explicitMasqueNumberDoesNotBreakOrdinaryEdits() = jsonSubscription {
+        val a = masqueNode().put("tag", "Edge")
+        val b = masqueNode().put("tag", "Edge (1)").put("server", "192.0.2.11")
+        file.writeText("[$a,$b]")
+        update()
+        val first = ProfileRepository.getProfilesByGroup(groupId).first()
+        selectWithTraffic(first)
+        a.put("server_port", 8443)
+        file.writeText("[$b,$a]")
+        assertEquals(0, update().deleted)
+        assertSelectedRow(first, ProfileRepository.getProfilesByGroup(groupId).last(), 0)
+        a.put("server_port", 443)
+        file.writeText("[$a]")
+        assertEquals(1, update().deleted)
+        assertSelectedRow(first, ProfileRepository.getProfilesByGroup(groupId).single(), 0)
+    }
+
+    private fun reorderMasque(label: String) = jsonSubscription {
+        val a = masqueNode().put(label, "Edge")
+        val b = masqueNode().put(label, "Edge").put("server", "192.0.2.11")
+        file.writeText("[$a,$b]")
+        update()
+        val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+        first.requireBean().customOutboundJson = """{"tcp_fast_open":true}"""
+        assertTrue(ProfileRepository.updateProfile(first))
+        selectWithTraffic(first)
+        assertEquals(0, update().changed)
+
+        file.writeText("[$b,$a]")
+        val report = update()
+        assertEquals(0, report.added)
+        assertEquals(0, report.deleted)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(listOf(second.id, first.id), rows.map { it.id })
+        assertEquals("192.0.2.10", JSONObject(rows.last().configBean!!.config).getString("server"))
+        assertSelectedRow(first, rows.last(), 80)
+        assertEquals(0, update().changed)
+
+        // 撤下排在前面的成员后，保留的节点会失去自动序号。
+        file.writeText("[$a]")
+        assertEquals(1, update().deleted)
+        assertSelectedRow(first, ProfileRepository.getProfilesByGroup(groupId).single(), 80)
+    }
+
     @Test fun masqueRemarksUpgradePreservesLocalState() =
         checkMasqueUpgrade(masqueNode().put("remarks", "Edge"))
 

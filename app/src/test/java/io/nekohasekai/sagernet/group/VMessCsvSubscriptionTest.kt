@@ -32,8 +32,8 @@ class VMessCsvSubscriptionTest : UiTestBase() {
         csv.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
     )
 
-    private fun node(label: String, account: String = user, options: String = "") = link(
-        """$label = vmess, $server, 443, auto, "$account", over-tls=true, obfs=ws, obfs-path="/ws", obfs-header="Host: cdn.example.org"$options"""
+    private fun node(label: String, account: String = user, options: String = "", address: String = server) = link(
+        """$label = vmess, $address, 443, auto, "$account", over-tls=true, obfs=ws, obfs-path="/ws", obfs-header="Host: cdn.example.org"$options"""
     )
 
     private fun subscription(force: Boolean = false, dedup: Boolean = false, block: suspend SubscriptionUpdateFixture.() -> Unit) =
@@ -118,6 +118,60 @@ class VMessCsvSubscriptionTest : UiTestBase() {
             assertEquals(force, current.subscriptionSource != null)
             assertEquals(0, current.ping)
         }
+    }
+
+    @Test fun freshResolvedNamesSurviveRefreshAndReordering() = resolvedNames(true)
+
+    @Test fun previouslyResolvedWithoutSourceCanRefresh() = resolvedNames(false)
+
+    private fun resolvedNames(withSource: Boolean) = subscription(force = true) {
+        val a = node("Same", address = "localhost")
+        val b = node("Same", user.dropLast(1) + "2", address = "localhost")
+        file.writeText("$a\n$b")
+        update()
+        val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals("127.0.0.1", first.vmessBean!!.serverAddress)
+        if (!withSource) {
+            // 旧的本地版本只存了 IP。解析后仍然无法确认身份时，不能只凭序号覆盖旧行。
+            for (row in listOf(first, second)) SagerDatabase.proxyDao.updateSubscriptionSource(row.id, null)
+            val before = snapshot()
+            val c = node("Same", user.dropLast(1) + "3", address = "localhost")
+            file.writeText("$b\n$c")
+            assertTrue(runCatching { update() }.exceptionOrNull() is IllegalStateException)
+            assertEquals(before, snapshot())
+        }
+        val refs = protect(first)
+        if (withSource) assertEquals(0, update().changed)
+        file.writeText("$b\n$a")
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(listOf(second.id, first.id), rows.map { it.id })
+        assertTrue(rows.all { it.subscriptionSource != null })
+        assertProtected(first.id, refs)
+        assertEquals(0, update().changed)
+    }
+
+    @Test fun spaceSeparatedLinksAllowRealRemoval() = subscription {
+        val a = node("A")
+        val b = node("B", user.dropLast(1) + "2", address = "192.0.2.11")
+        val c = node("C", user.dropLast(1) + "3", address = "192.0.2.12")
+        file.writeText("$a $b $c")
+        assertEquals(3, update().added)
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        val refs = protect(rows.first())
+        file.writeText("$a $b")
+        assertEquals(1, update().deleted)
+        assertEquals(rows.take(2).map { it.id }, ProfileRepository.getProfilesByGroup(groupId).map { it.id })
+        assertProtected(rows.first().id, refs)
+
+        // 保留两条合法链接，第三条损坏时不能把它当成正常撤下。
+        file.writeText("$a $b $c")
+        assertEquals(1, update().added)
+        val before = snapshot()
+        val broken = node("C", user.dropLast(1) + "3", ", over-tls=typo", "192.0.2.12")
+        file.writeText("$a $b $broken")
+        assertTrue(runCatching { update() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, snapshot())
     }
 
     @Test fun reorderAccountsAtSameAddress() = subscription(force = true) {
