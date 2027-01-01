@@ -90,7 +90,10 @@ exec /bin/mv "$@"
         self.assertEqual([], list((self.root / 'app').glob('.asset-replacement.*')))
 
     def test_success_installs_both_and_cache_is_rechecked(self):
+        ignore = self.installed / '.gitignore'
+        ignore.write_text('*.so\n.versions\n')
         result = self.run_install()
+        self.assertEqual('*.so\n.versions\n', ignore.read_text())
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         for abi, expected in self.new.items():
             self.assertEqual(expected, (self.installed / abi / 'libxray.so').read_bytes())

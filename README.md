@@ -47,15 +47,15 @@ MoonCat manages the Android UI, data, configuration and service lifecycle. **Moo
 | 核心 / Core | 版本 / Version | 用途 / Role |
 | --- | --- | --- |
 | [sing-box](https://github.com/SagerNet/sing-box) | v1.15.0-beta.1（本仓库补丁 1.15.0-beta.1-neko-3），uTLS v1.9.0-alpha.1 | 负责 TUN、路由、DNS、多数协议及全部 AnyTLS 节点。 Handles TUN, routing, DNS, most protocols and all AnyTLS profiles. |
-| [Xray-core](https://github.com/XTLS/Xray-core) | v26.11.9 | XHTTP 必需，自动选核时优先处理 REALITY 或 `mldsa65Verify`。 Required for XHTTP and preferred for REALITY or `mldsa65Verify`. |
+| [Xray-core](https://github.com/XTLS/Xray-core) | v26.12.31 | XHTTP 必需，自动选核时优先处理 REALITY 或 `mldsa65Verify`。 Required for XHTTP and preferred for REALITY or `mldsa65Verify`. |
 
 VMess、VLESS 和 Trojan 支持手动指定核心。所选核心不支持节点设置时，应用会列出冲突字段，不会自动切换核心。
 
 For VMess, VLESS and Trojan, you can select a core manually. If your settings conflict with that choice, MoonCat lists the fields that need attention and keeps your selection.
 
-Mux.Cool 由 Xray 处理。对于 Trojan TCP + TLS，实测 Xray v26.11.9 对端支持 Mux.Cool。连接本项目实测的 sing-box 1.14.4-neko-4 对端时，可在节点编辑页选择 Xray 并关闭多路复用，TCP 和 UDP 均可用。
+MoonCat 使用随包的 Xray，避免旧版外部插件误读新版配置。Mux.Cool 仅适用于 VMess 和 VLESS。原来使用 Trojan + Mux.Cool 的节点需要手动关闭多路复用。Xray 会把 ID 末尾的 `:` 加四位十六进制数解释为路由后缀，sing-box 则按完整 ID 处理。遇到这种 ID 时，请按服务端设置明确选择核心。
 
-Xray handles Mux.Cool. For Trojan over TCP and TLS, an Xray v26.11.9 server supports it. With the tested sing-box 1.14.4-neko-4 server, select Xray in the profile editor and turn multiplexing off to use both TCP and UDP.
+MoonCat uses the bundled Xray to keep the configuration format compatible. Mux.Cool is available for VMess and VLESS. For existing Trojan profiles using Mux.Cool, turn off multiplexing manually. Xray interprets a trailing colon and four hexadecimal digits as a route suffix, while sing-box uses the entire ID. Select the core that matches your server for these IDs.
 
 AnyTLS 支持整证书固定、独立证书信任策略、uTLS 和 ECH。升级迁移、分享链接、订阅更新及导出限制见 [AnyTLS 支持说明](libcore/anytlscompat/README.md)。
 

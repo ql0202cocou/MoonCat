@@ -29,6 +29,13 @@ class PluginSelectionTest {
         Plugins.selectProvider("xray-plugin", candidates.toList(), { it.packageName != "untrusted" }, diagnostics::recordPluginConflict)
 
     @Test
+    fun xrayUsesBundledFormatAndExecutable() {
+        val provider = requireNotNull(Plugins.getPlugin("xray-plugin", diagnostics::recordPluginConflict))
+        assertNull(provider.applicationInfo)
+        assertTrue(diagnostics.isEmpty())
+    }
+
+    @Test
     fun officialTrojanGoRequiresMatchingRequestedIdDeclaredIdPackageAndCurrentSigner() {
         val plugin = "trojan-go-plugin"
         val pkg = "io.nekohasekai.sagernet.plugin.trojan_go"

@@ -20,16 +20,16 @@ val SING_BOX_UTLS_FINGERPRINTS = CoreNames(
 // unsafe 表示 Go 标准 TLS；REALITY 另外拒绝 unsafe 与 hellogolang（见组合规则）。
 // v26.9.30 比 v26.3.27 多了 hellochrome_133、hellofirefox_148、hellosafari_26_3（配置检查实测，旧版拒绝），
 // 没有删除；v26.11.9 新增 hellochrome_155，chrome / hellochrome_auto 与空指纹改用 Chrome 155。
-// Modern / Other 两组按 v26.6.1（455f6bc2）的新表分组（transport/internet/tls/tls.go）
+// v26.12.31 的可选名称未变，random 使用的现代模板缩减为五个（transport/internet/tls/tls.go）。
 val XRAY_UTLS_FINGERPRINTS = CoreNames(
     setOf(
         // PresetFingerprints（预设名单）
         "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq",
         "random", "randomized", "randomizednoalpn", "unsafe",
         // ModernFingerprints（random 在启动时从这一组里抽一个）
-        "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "hellochrome_155",
-        "helloios_13", "helloios_14", "helloedge_106", "hellosafari_26_3", "hello360_11_0", "helloqq_11_1",
-        // OtherFingerprints：Go 标准、随机、auto 与过旧的模板
+        "hellofirefox_148", "hellochrome_131", "hellochrome_133", "hellochrome_155", "hellosafari_26_3",
+        // OtherFingerprints
+        "hellofirefox_120", "hellochrome_120", "helloios_13", "helloios_14", "helloedge_106", "hello360_11_0", "helloqq_11_1",
         "hellogolang", "hellorandomized", "hellorandomizedalpn", "hellorandomizednoalpn",
         "hellofirefox_auto", "hellofirefox_55", "hellofirefox_56", "hellofirefox_63", "hellofirefox_65",
         "hellofirefox_99", "hellofirefox_102", "hellofirefox_105",
@@ -46,7 +46,7 @@ val XRAY_UTLS_FINGERPRINTS = CoreNames(
     ignoreCase = true,
 )
 
-// Xray v26.11.9 在 Android 实测：这些模板的 REALITY 首次拨号在 UClient 中 panic，run -test 却通过。
+// Xray v26.12.31 在 Android 实测：这些模板的 REALITY 首次拨号在 UClient 中 panic，run -test 却通过。
 // 只拒绝 REALITY 组合；普通 TLS 的名单不变。升级 Xray 时必须重新核实。
 val XRAY_REALITY_PSK_FINGERPRINTS = CoreNames(
     setOf("hellochrome_100_psk", "hellochrome_112_psk_shuf", "hellochrome_114_padding_psk_shuf", "hellochrome_115_pq_psk"),

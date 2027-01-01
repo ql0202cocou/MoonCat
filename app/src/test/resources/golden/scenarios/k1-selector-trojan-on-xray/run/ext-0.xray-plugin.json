@@ -78,18 +78,10 @@
       "tag": "out-0",
       "protocol": "vless",
       "settings": {
-        "vnext": [
-          {
-            "address": "127.0.0.1",
-            "port": 38871,
-            "users": [
-              {
-                "id": "6b1d2f3a-4c5e-4f7a-9b0c-1d2e3f4a5b6c",
-                "encryption": "none"
-              }
-            ]
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 38871,
+        "id": "6b1d2f3a-4c5e-4f7a-9b0c-1d2e3f4a5b6c",
+        "encryption": "none"
       },
       "streamSettings": {
         "network": "tcp",
@@ -106,13 +98,9 @@
       "tag": "out-1",
       "protocol": "trojan",
       "settings": {
-        "servers": [
-          {
-            "address": "127.0.0.1",
-            "port": 41115,
-            "password": "golden-pass-trojan"
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 41115,
+        "password": "golden-pass-trojan"
       },
       "streamSettings": {
         "network": "tcp",
@@ -129,13 +117,9 @@
       "tag": "out-2",
       "protocol": "trojan",
       "settings": {
-        "servers": [
-          {
-            "address": "127.0.0.1",
-            "port": 38473,
-            "password": "golden-pass-trojan"
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 38473,
+        "password": "golden-pass-trojan"
       },
       "streamSettings": {
         "network": "tcp",
@@ -150,13 +134,9 @@
       "tag": "out-3",
       "protocol": "trojan",
       "settings": {
-        "servers": [
-          {
-            "address": "127.0.0.1",
-            "port": 34949,
-            "password": "golden-pass-trojan"
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 34949,
+        "password": "golden-pass-trojan"
       },
       "streamSettings": {
         "network": "grpc",

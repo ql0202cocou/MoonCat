@@ -64,8 +64,7 @@ class SingBoxVMessSecurityTest {
             val outbound = JsonParser.parseString(
                 gson.toJson(buildXrayOutbound(vmess(tls = true, encryption), "127.0.0.1", 20000, settings)),
             ).asJsonObject
-            val user = outbound.getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-                .getAsJsonArray("users")[0].asJsonObject
+            val user = outbound.getAsJsonObject("settings")
             assertEquals(encryption, "auto", user.get("security").asString)
         }
     }

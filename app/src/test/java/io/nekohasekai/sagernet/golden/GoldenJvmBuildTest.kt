@@ -103,7 +103,7 @@ class GoldenJvmBuildTest {
                     assertEquals(where, middle["tag"], exit["detour"])
                     assertFalse(where, middle.has("multiplex"))
                     val external = JsonParser.parseString(configs[1]).asJsonObject
-                    assertTrue(where, external.getAsJsonArray("outbounds").none { it.asJsonObject.has("mux") })
+                    assertTrue(where, external.getAsJsonArray("outbounds").none { it.asJsonObject.has("mux") || it.asJsonObject.getAsJsonObject("settings")?.has("multiplex") == true })
                 } else {
                     assertEquals(where, entry["tag"], exit["detour"])
                 }

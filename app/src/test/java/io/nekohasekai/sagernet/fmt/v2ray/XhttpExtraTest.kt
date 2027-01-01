@@ -102,7 +102,7 @@ class XhttpExtraTest {
     fun `拒绝未知键与非 ASCII 键`() {
         reject("""{"unknownKey":1}""")
         reject("""{"xPaddingBytesX":1}""")
-        // Xray v26.10.31 新增，只在服务端生效，客户端的 extra 不收
+        // 新版 HTTP/2 客户端也解析 h2Params，未核对过的子字段仍不能进入配置。
         reject("""{"h2Params":{"MaxConcurrentStreams":16}}""")
         // Go 的 encoding/json 会把 U+212A（开尔文符号）折叠成 k，所以必须按非 ASCII 拒绝
         reject("{\"Key\":1}")
@@ -192,6 +192,17 @@ class XhttpExtraTest {
         assertNotNull(canon("""{"headers":{$ok}}"""))
         reject("""{"headers":{"X-A":"${"v".repeat(4097)}"}}""")
         assertNotNull(canon("""{"headers":{"X-A":"${"v".repeat(4096)}"}}"""))
+    }
+
+    @Test
+    fun `上传大小允许默认值零，但正数范围不得含零`() {
+        for (range in listOf("0-100", "100-0")) {
+            val error = reject("""{"scMaxEachPostBytes":"$range"}""")
+            assertEquals(XhttpRejection.OUT_OF_RANGE, error.reason)
+        }
+        assertEquals("""{"scMaxEachPostBytes":0}""", canon("""{"scMaxEachPostBytes":0}"""))
+        assertEquals("""{"scMaxEachPostBytes":"1-100"}""", canon("""{"scMaxEachPostBytes":"100-1"}"""))
+        assertEquals("""{"scMinPostsIntervalMs":"0-10"}""", canon("""{"scMinPostsIntervalMs":"0-10"}"""))
     }
 
     // ---- 数值上限

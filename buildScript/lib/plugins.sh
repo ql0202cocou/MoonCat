@@ -7,11 +7,11 @@ set -eo pipefail
 
 source buildScript/init/verify_sha256.sh
 
-XRAY_VERSION="v26.11.9"
+XRAY_VERSION="v26.12.31"
 
 # 解包后原始二进制的 sha256，同时用于核对包内 Xray。与版本一起更新，防止同一 tag 下的发布资产被替换。
-XRAY_SHA256_arm64_v8a=dbfe83c136ebb58635f5ad4e21d1df077473aa6fc4bfa1b7ee193516d0af8255
-XRAY_SHA256_x86_64=63ba44d391e1bfd4061fad9584ed171671b5928b91128001bf4921e8cb9b46aa
+XRAY_SHA256_arm64_v8a=34a8d46bbd59954026463c01331767bdff1a1f99f8fb94de62ffc767b342e85a
+XRAY_SHA256_x86_64=6d054d94d3e2a5c9f723deedac2db4f7cdf3985e2544255408f1c2fc98788089
 
 ABIS="arm64-v8a x86_64"
 DIR=app/executableSo
@@ -72,5 +72,6 @@ done
 
 echo "$WANT" > "$TMP/next/.versions"
 cd "$ROOT"
+if [ -f "$DIR/.gitignore" ]; then cp "$DIR/.gitignore" "$TMP/next/"; fi
 bash buildScript/lib/replace-assets.sh "$TMP/next" "$DIR"
 echo ">> plugin core installed to $DIR (xray $XRAY_VERSION)"

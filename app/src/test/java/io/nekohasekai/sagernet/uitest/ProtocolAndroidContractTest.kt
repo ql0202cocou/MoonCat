@@ -41,6 +41,24 @@ class ProtocolAndroidContractTest : UiTestBase() {
     }
 
     @Test
+    fun `VLESS 和 VMess 的路由后缀经普通和转义链接往返均保留`() {
+        val id = "00000000-0000-4000-8000-000000000001:aBcd"
+        for (scheme in listOf("vless", "vmess")) {
+            for (value in listOf(id, id.replace(":", "%3A"))) {
+                val parsed = ui.bg { parseProxies("$scheme://$value@node.example.org:443?security=tls").single() } as VMessBean
+                assertEquals(scheme == "vless", parsed.isVLESS)
+                assertTrue(parsed.uuid == id)
+                val shared = standardLink(parsed)
+                assertTrue((ui.bg { parseProxies(shared).single() } as VMessBean).uuid == id)
+            }
+        }
+        val kit = Base64.encodeToString("auto:$id@node.example.org:443".toByteArray(), Base64.NO_WRAP)
+        assertTrue((ui.bg { parseProxies("vmess://$kit?obfs=ws").single() } as VMessBean).uuid == id)
+        assertTrue(ui.bg { parseProxies("vless://test:invalid@node.example.org:443").isEmpty() })
+        assertTrue(ui.bg { parseProxies("vmess://test:abcd@node.example.org:443").isEmpty() })
+    }
+
+    @Test
     fun `Quantumult VMess 链接经 Base64 和订阅分派保留路径与 Host`() {
         val uuid = "00000000-0000-4000-8000-000000000001"
         val csv = """n = vmess, node.example.org, 8443, auto, "$uuid", over-tls=true, obfs=websocket, """ +

@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.fmt.http.HttpBean
 import io.nekohasekai.sagernet.fmt.isLinkFlagTrue
 import io.nekohasekai.sagernet.fmt.requireSingBoxValue
 import io.nekohasekai.sagernet.fmt.trojan.TrojanBean
+import io.nekohasekai.sagernet.fmt.xrayRouteSuffix
 import io.nekohasekai.sagernet.ktx.*
 import moe.matsuri.nb4a.SingBoxOptions.*
 import moe.matsuri.nb4a.utils.NGUtil
@@ -93,6 +94,9 @@ private inline fun <T> tryLenientFormat(name: String, parse: () -> T): T? = try 
     null
 }
 
+// VMess 标准链接与 Kitsunebi 入口仍要求完整 UUID，允许可选的 Xray 路由后缀。
+private val vmessLinkId = Regex("${uuidRegex.pattern}(?::${xrayRouteSuffix.pattern})?")
+
 fun parseV2Ray(link: String): StandardV2RayBean = parseV2Ray(link, ::parseCsvVMess)
 
 internal fun parseV2Ray(link: String, csvParser: (String) -> VMessBean): StandardV2RayBean {
@@ -114,7 +118,9 @@ internal fun parseV2Ray(link: String, csvParser: (String) -> VMessBean): Standar
     // fragment or query that happens to contain the scheme string
     val url = link.withHttpScheme().toHttpUrl()
 
-    if (url.password.isNotBlank()) {
+    // 未转义的路由后缀会被 URL 解析成密码。只接受明确的四位十六进制后缀。
+    val routed = url.username.isNotEmpty() && xrayRouteSuffix.matches(url.password)
+    if (!routed && url.password.isNotEmpty()) {
         // https://github.com/v2fly/v2fly-github-io/issues/26 (rarely use)
         bean.serverAddress = url.host
         bean.serverPort = url.port
@@ -167,6 +173,7 @@ internal fun parseV2Ray(link: String, csvParser: (String) -> VMessBean): Standar
     } else {
         // also vless format
         bean.parseDuckSoft(url)
+        if (routed) bean.uuid = "${url.username}:${url.password}"
     }
 
     // std 兜底也要过最小校验：vmess:// 后接非法 base64 时 parseV2RayN 与
@@ -174,9 +181,8 @@ internal fun parseV2Ray(link: String, csvParser: (String) -> VMessBean): Standar
     // 节点；抛异常让 parseProxies 按解析失败跳过。地址与端口由
     // parseProxies 的 requireValidEndpoint 统一验，这里只管 uuid。
     // vless:// 不会走到那种残片，只要求非空：Clash / JSON 订阅导入的非 UUID 字符串 id 导出后要能导回来。
-    // 这类 id 在 1–30 字节时 Xray 与 sing-box 按同一个 UUIDv5（命名空间全零）映射；31 字节与 37 字节以上 Xray 报错，
-    // 32–36 字节按十六进制分组读，sing-box 仍映射（见已知差异 V2RAY_ID_MAPPING）
-    if (bean.uuid.isNullOrBlank() || !bean.isVLESS && !bean.uuid.matches(uuidRegex)) {
+    // 自定义 ID 的映射和路由后缀由选核统一判定。
+    if (bean.uuid.isNullOrBlank() || !bean.isVLESS && !bean.uuid.matches(vmessLinkId)) {
         error("invalid v2ray uuid")
     }
 
@@ -325,7 +331,7 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
     if (arr1.count() != 2) {
         throw IllegalStateException("invalid kitsunebi format")
     }
-    val arr21 = arr1[0].split(':')
+    val arr21 = arr1[0].split(':', limit = 2)
     val arr22 = arr1[1].split(':')
     if (arr21.count() != 2) {
         throw IllegalStateException("invalid kitsunebi format")
@@ -338,7 +344,7 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
         encryption = arr21[0]
         // 与 parseV2Ray 的 std 兜底同一层最小校验：畸形链接不该导入成必坏
         // 节点。地址与端口同样交给 requireValidEndpoint
-        if (!uuid.matches(uuidRegex)) {
+        if (!uuid.matches(vmessLinkId)) {
             error("invalid kitsunebi vmess link")
         }
         if (indexSplit < 0) return@apply

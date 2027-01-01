@@ -93,8 +93,7 @@ class ExternalCoreInvariantsTest {
         noViolations("Xray 合并配置", ExternalCoreInvariants.xray(merged))
     }
 
-    // Xray 的 Trojan 出站还没有生成器（K1 接入）：用与 buildXrayOutbound 同形的手写出站走 buildXrayConfig，
-    // 保证白名单已经容纳 settings.servers 的写法，也保证接入后的输出会被同一套检查约束
+    // 手写独立的 Trojan 对照，避免以生成器本身定义白名单。
     private fun trojanOutbound(
         network: String = "tcp",
         port: Int = 31000,
@@ -102,7 +101,7 @@ class ExternalCoreInvariantsTest {
         server: Map<String, Any?> = linkedMapOf("address" to "127.0.0.1", "port" to port, "password" to "example-pass-1"),
     ): Map<String, Any?> = LinkedHashMap<String, Any?>().apply {
         put("protocol", "trojan")
-        put("settings", linkedMapOf("servers" to listOf(server)))
+        put("settings", server)
         put("streamSettings", LinkedHashMap<String, Any?>().apply {
             put("network", network)
             when (network) {
@@ -123,14 +122,11 @@ class ExternalCoreInvariantsTest {
     }
 
     @Test
-    fun `Xray 的 Trojan 出站（servers 写法）满足不变量`() {
+    fun `Xray 的 Trojan 出站（扁平配置）满足不变量`() {
         val config = trojanConfig(
             trojanOutbound(),
             trojanOutbound(network = "ws", port = 31001),
-            trojanOutbound(
-                network = "grpc", port = 31002,
-                extra = mapOf("mux" to linkedMapOf("enabled" to true, "concurrency" to 8, "xudpProxyUDP443" to "allow")),
-            ),
+            trojanOutbound(network = "grpc", port = 31002),
         )
         noViolations("Xray Trojan", ExternalCoreInvariants.xray(config))
         // 与 vmess / vless 混在一份配置里
@@ -144,11 +140,9 @@ class ExternalCoreInvariantsTest {
     @Test
     fun `白名单表列出的协议与类型`() {
         assertEquals(setOf("vmess", "vless", "trojan"), ExternalCoreInvariants.XRAY_OUTBOUND_PROTOCOLS.keys)
-        // Trojan 的 settings 是 servers，三个键，没有 flow
         val trojan = ExternalCoreInvariants.XRAY_OUTBOUND_PROTOCOLS.getValue("trojan")
-        assertEquals("servers", trojan.listKey)
-        assertEquals(setOf("address", "port", "password"), trojan.entry.required)
-        assertTrue(trojan.entry.optional.isEmpty())
+        assertEquals(setOf("address", "port", "password"), trojan.required)
+        assertTrue(trojan.optional.isEmpty())
     }
 
     // ---- 反例：检查要抓得到
@@ -189,22 +183,30 @@ class ExternalCoreInvariantsTest {
         expectXray("streamSettings sockopt", "禁用的键 sockopt") { outbound(1).sub("streamSettings").add("sockopt", JsonObject()) }
         expectXray("streamSettings dialerProxy", "禁用的键 dialerProxy") { outbound(1).sub("streamSettings").addProperty("dialerProxy", "x") }
         expectXray("streamSettings 未知网络", "network") { outbound(1).sub("streamSettings").addProperty("network", "quic") }
-        // raw 是 Xray v24.9.30 起 tcp 的新名，外部旧版 xray-plugin（v1.7.5）不认识，生成器只写 tcp
+        // 生成器统一写 tcp，避免同一协议出现两种输出。
         expectXray("streamSettings 新名 raw", "network") { outbound(1).sub("streamSettings").addProperty("network", "raw") }
         expectXray("tls 里的未知键", "表外的键 echForceQuery") { outbound(1).sub("streamSettings", "tlsSettings").addProperty("echForceQuery", "full") }
         expectXray("tls 里的 dns 键", "表外的键 dns") { outbound(1).sub("streamSettings", "tlsSettings").add("dns", JsonObject()) }
         expectXray("tls 写 allowInsecure", "禁用的键 allowInsecure") { outbound(1).sub("streamSettings", "tlsSettings").addProperty("allowInsecure", true) }
         expectXray("security 与设置对不上", "realitySettings") { outbound(1).sub("streamSettings").add("realitySettings", JsonObject()) }
-        expectXray("mux 未知键", "表外的键 protocol") { outbound(1).add("mux", JsonObject().apply { addProperty("enabled", true); addProperty("concurrency", 8); addProperty("xudpProxyUDP443", "allow"); addProperty("protocol", "x") }) }
-        expectXray("mux 不写 xudpProxyUDP443", "缺少键 xudpProxyUDP443") { outbound(1).add("mux", JsonObject().apply { addProperty("enabled", true); addProperty("concurrency", 8) }) }
-        expectXray("mux 的 xudpProxyUDP443 不是 allow", "应为 allow") { outbound(1).add("mux", JsonObject().apply { addProperty("enabled", true); addProperty("concurrency", 8); addProperty("xudpProxyUDP443", "reject") }) }
-        expectXray("Trojan 写 flow", "表外的键 flow") { outbound(1).sub("settings", "servers").addProperty("flow", "xtls-rprx-vision") }
-        expectXray("Trojan 两个 server", "应恰好一项") {
-            val servers = outbound(1).getAsJsonObject("settings").getAsJsonArray("servers")
-            servers.add(servers[0].deepCopy())
+        expectXray("旧 mux", "表外的键 mux") { outbound(2).add("mux", JsonObject()) }
+        expectXray("旧 VMess 结构", "表外的键 vnext") { outbound(2).sub("settings").add("vnext", JsonArray()) }
+        expectXray("旧 Trojan 结构", "表外的键 servers") { outbound(1).sub("settings").add("servers", JsonArray()) }
+        expectXray("Trojan 写 multiplex", "表外的键 multiplex") { outbound(1).sub("settings").add("multiplex", JsonObject()) }
+        fun JsonObject.addMux() = JsonObject().also {
+            it.addProperty("maxInnerConns", 8)
+            it.addProperty("xudpProxyUDP443", "allow")
+            outbound(2).sub("settings").add("multiplex", it)
         }
-        expectXray("Trojan 没有密码", "缺少键 password") { outbound(1).sub("settings", "servers").remove("password") }
-        expectXray("VLESS 的 encryption 不是 none", "应为 none") { outbound(2).sub("settings", "vnext", "users").addProperty("encryption", "aes") }
+        expectXray("mux 未知键", "表外的键 protocol") { addMux().addProperty("protocol", "x") }
+        expectXray("旧并发字段", "表外的键 concurrency") { addMux().addProperty("concurrency", 8) }
+        expectXray("负并发", "超出范围") { addMux().addProperty("maxInnerConns", -1) }
+        expectXray("未启用任一方向", "xudpMaxInnerConns") { addMux().addProperty("maxInnerConns", 0) }
+        expectXray("mux 不写 xudpProxyUDP443", "缺少键 xudpProxyUDP443") { addMux().remove("xudpProxyUDP443") }
+        expectXray("mux 的 xudpProxyUDP443 不是 allow", "应为 allow") { addMux().addProperty("xudpProxyUDP443", "reject") }
+        expectXray("Trojan 写 flow", "表外的键 flow") { outbound(1).sub("settings").addProperty("flow", "xtls-rprx-vision") }
+        expectXray("Trojan 没有密码", "缺少键 password") { outbound(1).sub("settings").remove("password") }
+        expectXray("VLESS 的 encryption 不是 none", "应为 none") { outbound(2).sub("settings").addProperty("encryption", "aes") }
         expectXray("routing 写分流条件", "表外的键 domain") { sub("routing", "rules").add("domain", JsonObject()) }
         expectXray("routing 写 balancers", "禁用的键 balancers") { sub("routing").add("balancers", JsonObject()) }
         expectXray("规则指向 blackhole", "不能指向 blackhole") { sub("routing", "rules").addProperty("outboundTag", "block") }

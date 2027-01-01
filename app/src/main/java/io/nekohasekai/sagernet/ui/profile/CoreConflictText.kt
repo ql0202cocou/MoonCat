@@ -32,6 +32,8 @@ fun coreConflictReason(id: CoreConflict): Int = when (id) {
     CoreConflict.XRAY_REALITY_TRANSPORT -> R.string.core_conflict_xray_reality_transport
     CoreConflict.SING_BOX_TRANSPORT_XHTTP -> R.string.core_conflict_sing_box_transport_xhttp
     CoreConflict.XRAY_XHTTP_VISION -> R.string.core_conflict_xray_xhttp_vision
+    CoreConflict.XRAY_TROJAN_MUX_COOL -> R.string.core_conflict_xray_trojan_mux_cool
+    CoreConflict.XRAY_MUX_LIMIT -> R.string.core_conflict_xray_mux_limit
     CoreConflict.XRAY_XHTTP_MUX_COOL -> R.string.core_conflict_xray_xhttp_mux_cool
     CoreConflict.XRAY_VISION_TRANSPORT -> R.string.core_conflict_xray_vision_transport
     CoreConflict.SING_BOX_VISION_TRANSPORT -> R.string.core_conflict_sing_box_vision_transport

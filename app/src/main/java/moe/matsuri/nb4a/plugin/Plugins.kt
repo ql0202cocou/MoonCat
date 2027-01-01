@@ -48,8 +48,9 @@ object Plugins {
 
     fun getPlugin(pluginId: String, onConflict: PluginConflictReporter): ProviderInfo? {
         if (pluginId.isBlank()) return null
-        getPluginExternal(pluginId, onConflict)?.let { return it }
-        // internal so
+        // Xray 的出站格式和复用语义绑定到随包版本，旧插件会拒绝新配置或忽略复用。
+        if (pluginId != "xray-plugin") getPluginExternal(pluginId, onConflict)?.let { return it }
+        // 内置核心
         return ProviderInfo().apply { authority = AUTHORITIES_PREFIX_NEKO_EXE }
     }
 

@@ -596,6 +596,8 @@
     <string name="core_conflict_xray_reality_transport">Xray only runs REALITY over raw (TCP), gRPC or XHTTP</string>
     <string name="core_conflict_sing_box_transport_xhttp">sing-box has no XHTTP transport</string>
     <string name="core_conflict_xray_xhttp_vision">Xray cannot run the Vision flow over XHTTP</string>
+    <string name="core_conflict_xray_trojan_mux_cool">Xray does not support Trojan with Mux.Cool. Turn off multiplexing.</string>
+    <string name="core_conflict_xray_mux_limit">Xray supports at most 32767 concurrent streams.</string>
     <string name="core_conflict_xray_xhttp_mux_cool">Xray cannot combine Mux.Cool with XHTTP; turn mux off (the XUDP packet encoding is fine)</string>
     <string name="core_conflict_xray_vision_transport">Xray runs the Vision flow only over raw (TCP) with TLS or REALITY</string>
     <string name="core_conflict_sing_box_vision_transport">sing-box runs the Vision flow only over raw (TCP) or HTTPUpgrade with TLS or REALITY</string>

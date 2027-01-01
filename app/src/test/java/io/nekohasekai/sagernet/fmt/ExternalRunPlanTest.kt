@@ -162,9 +162,9 @@ class ExternalRunPlanTest {
             val target = own[0]["outboundTag"].asString
             assertTrue("规则指向的出站 $target 不存在", target in outboundTags)
             assertTrue(target != XRAY_BLOCK_TAG)
-            val vnext = outbounds.single { it["tag"].asString == target }
-                .getAsJsonObject("settings").getAsJsonArray("vnext")[0].asJsonObject
-            bound[inbound["port"].asInt] = vnext["address"].asString to vnext["port"].asInt
+            val targetSettings = outbounds.single { it["tag"].asString == target }
+                .getAsJsonObject("settings")
+            bound[inbound["port"].asInt] = targetSettings["address"].asString to targetSettings["port"].asInt
         }
         assertEquals("规则数等于入站数", inbounds.size, rules.size)
         assertEquals("出站数等于入站数加 blackhole", inbounds.size + 1, outbounds.size)

@@ -1476,7 +1476,7 @@ private fun ScenarioTable.k1Selection() {
     single("k1-vless-xray-smux", "VLESS 手动指定 Xray 却用 smux：Xray 没有 sing-mux，应报错", core = CORE_XRAY) {
         vless("golden-k1-xray-smux").reality().mux(type = 1)
     }
-    single("k1-trojan-xray-mux-cool", "Trojan 手动指定 Xray + Mux.Cool（D10）", core = CORE_XRAY) {
+    single("k1-trojan-xray-mux-cool", "Trojan 手动指定 Xray + Mux.Cool，应报错", core = CORE_XRAY) {
         trojan("golden-k1-trojan-xray-mux").ws().tls(sni = "cdn.example.org").mux(type = MUX_COOL, concurrency = 4)
     }
 

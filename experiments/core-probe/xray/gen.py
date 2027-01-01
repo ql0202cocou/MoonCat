@@ -4,7 +4,7 @@
 # 用法：python3 gen.py  （在本目录生成 test/ 与 loopback/，覆盖旧文件）
 import base64, copy, os
 
-from probe_common import (CA, FULL, LEAF, LEAF_KEY, LEAF_PIN, LOOPBACK_COLUMNS, P, SID, SNI, TEST_COLUMNS, TPW, U, UDP_ARGS,
+from probe_common import (CA, FULL, LEAF, LEAF_KEY, LEAF_PIN, LOOPBACK_COLUMNS, P, SID, SNI, TEST_COLUMNS, TPW, U, UDP_ARGS, UUID,
                           block_out, der_sha256, direct_out, entry_inbound, load_kv, pinned_tls_client, pki, reality_client,
                           reality_server, reality_target, reset_dir, rule, server_inbound, tls_server, trojan, vless, vmess, write_suite,
                           xray_config)
@@ -30,7 +30,7 @@ BFULL, BLEAF_KEY = pki("bfull.pem"), pki("bleaf.pk8")
 mk = load_kv("mldsa.txt")
 SEED, VERIFY = mk["Seed"], mk["Verify"]
 
-# Xray v26.11.9 transport/internet/tls/tls.go 的三张表（PresetFingerprints / ModernFingerprints / OtherFingerprints）
+# Xray v26.12.31 transport/internet/tls/tls.go 的三张表（PresetFingerprints / ModernFingerprints / OtherFingerprints）
 FP_ALL = [
     "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "randomizednoalpn", "unsafe",
     "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "hellochrome_155", "helloios_13", "helloios_14",
@@ -121,14 +121,14 @@ t("q1-vless-ws-none-domain", merged(vless("node.example.com", stream=st("ws"))),
 t("q1-vless-grpc-none-domain", merged(vless("node.example.com", stream=st("grpc"))), "ERR:" + E_VLESS, "Q1", "infra/conf/xray.go", "与传输无关")
 t("q1-vless-hu-none-domain", merged(vless("node.example.com", stream=st("httpupgrade"))), "ERR:" + E_VLESS, "Q1", "infra/conf/xray.go", "与传输无关")
 t("q1-vless-tcphttp-none-domain", merged(vless("node.example.com", stream=st("tcphttp"))), "ERR:" + E_VLESS, "Q1", "infra/conf/xray.go", "http 头伪装不算安全层")
-t("q1-vless-flat-none-domain", merged(vless("node.example.com", flat=True)), "ERR:" + E_VLESS, "Q1", "infra/conf/xray.go,infra/conf/vless.go", "扁平写法")
-t("q1-vless-flat-none-loopback", merged(vless("127.0.0.1", flat=True)), "OK", "Q1", "infra/conf/xray.go", "扁平写法，本机")
+t("q1-vless-flat-none-domain", merged(vless("node.example.com")), "ERR:" + E_VLESS, "Q1", "infra/conf/xray.go,infra/conf/vless.go", "扁平写法")
+t("q1-vless-flat-none-loopback", merged(vless("127.0.0.1")), "OK", "Q1", "infra/conf/xray.go", "扁平写法，本机")
 t("q1-vless-vlessenc-domain", merged(vless("node.example.com", enc=VLESS_ENC)), "OK", "Q1", "infra/conf/xray.go,infra/conf/vless.go", "VLESS Encryption 可绕过（唯一的绕过方式）；本应用不写")
 t("q1-trojan-none-loopback", merged(trojan("127.0.0.1")), "OK", "Q1", "infra/conf/xray.go", "")
 t("q1-trojan-none-docnet-v4", merged(trojan("198.51.100.7")), "ERR:" + E_TROJAN, "Q1", "common/geodata/consts.go", "v26.10.31 起文档地址段算公网（v26.10.21 及以前是 OK）")
 t("q1-trojan-none-domain", merged(trojan("node.example.com")), "ERR:" + E_TROJAN, "Q1", "infra/conf/xray.go", "")
 t("q1-trojan-none-docnet-v6", merged(trojan("2001:db8::20")), "ERR:" + E_TROJAN, "Q1", "infra/conf/xray.go,common/geodata/consts.go", "")
-t("q1-trojan-flat-none-domain", merged(trojan("node.example.com", flat=True)), "ERR:" + E_TROJAN, "Q1", "infra/conf/xray.go", "扁平写法")
+t("q1-trojan-flat-none-domain", merged(trojan("node.example.com")), "ERR:" + E_TROJAN, "Q1", "infra/conf/xray.go", "扁平写法")
 t("q1-trojan-tls-domain", merged(trojan("node.example.com", stream=st("tcp", "tls"))), "OK", "Q1", "infra/conf/xray.go", "")
 t("q1-vmess-none-domain", merged(vmess("node.example.com")), "OK", "Q1", "infra/conf/xray.go", "VMess 不在检查范围")
 t("q1-merged-tag-mapping", merged(vless("127.0.0.1"), trojan("node.example.com")), "ERR:with tag out-1 > infra/conf: " + E_TROJAN, "Q1/Q7", "infra/conf/xray.go,main/run.go", "合并配置里报错能对回 out-1；这条不带「failed to build outbound handler」层")
@@ -140,13 +140,16 @@ for sec, typ in [("none", "AUTO"), ("zero", "AUTO"), ("auto", "AUTO"), ("aes-128
     t(f"vmess-sec-{slug}-pb", merged(vmess(security=sec)), f'PB:+"type": "{typ}"', "Q1", "infra/conf/vmess.go", f"{sec} → {typ}（静默）", cmd="pb")
 
 # --- 清单 1：Trojan 写法
-t("trojan-servers-tls", merged(trojan(stream=st("tcp", "tls"))), "OK", "1", "infra/conf/trojan.go")
-t("trojan-flat-tls", merged(trojan(stream=st("tcp", "tls"), flat=True)), "OK", "1", "infra/conf/trojan.go")
-two = trojan(stream=st("tcp", "tls"))
+legacy = trojan(stream=st("tcp", "tls"))
+legacy["settings"] = {"servers": [legacy["settings"]]}
+removed = 'ERR:Trojan outbound "settings.servers"'
+t("trojan-servers-tls", merged(legacy), removed, "1", "infra/conf/trojan.go")
+t("trojan-flat-tls", merged(trojan(stream=st("tcp", "tls"))), "OK", "1", "infra/conf/trojan.go")
+two = copy.deepcopy(legacy)
 two["settings"]["servers"].append({"address": "127.0.0.1", "port": 20004, "password": TPW})
-t("trojan-two-servers", merged(two), 'ERR:Trojan settings: "servers" should have one and only one member', "1", "infra/conf/trojan.go")
+t("trojan-two-servers", merged(two), removed, "1", "infra/conf/trojan.go")
 t("trojan-no-password", merged(trojan(stream=st("tcp", "tls"), pw="")), "ERR:Trojan password is not specified.", "1", "infra/conf/trojan.go")
-t("trojan-flow", merged(trojan(stream=st("tcp", "tls"), extra={"flow": "xtls-rprx-vision"})), "ERR:The feature Flow for Trojan has been removed.", "1", "infra/conf/trojan.go")
+t("trojan-flow", merged(trojan(stream=st("tcp", "tls"), extra={"flow": "xtls-rprx-vision"})), 'PB:-"flow"', "1", "infra/conf/trojan.go", "新版忽略 flow", cmd="pb")
 t("trojan-v6-domain-tls", merged(trojan("2001:db8::30", stream=st("tcp", "tls")), trojan("node.example.org", stream=st("ws", "tls"))), "OK", "1", "infra/conf/trojan.go")
 
 # --- 清单 2 / Q4：传输名映射、REALITY 允许的传输
@@ -227,15 +230,15 @@ t("tcp-header-bogus", merged(vless(stream={"network": "tcp", "tcpSettings": {"he
 t("grpc-servicename", merged(vless(stream=st("grpc", "tls"))), "OK", "Q4", "infra/conf/transport_internet.go")
 
 # --- 清单 9 / Q5：mux
-mux8 = {"enabled": True, "concurrency": 8}
+mux8 = {"maxInnerConns": 8}
 t("mux-basic", merged(vless(mux=mux8), vmess(mux=mux8), trojan(stream=st("tcp", "tls"), mux=mux8)), "OK", "9/Q5", "infra/conf/xray.go")
 for v in ("reject", "allow", "skip"):
-    t(f"mux-udp443-{v}", merged(vless(mux={"enabled": True, "concurrency": -1, "xudpConcurrency": 16, "xudpProxyUDP443": v})), "OK", "9/Q5", "infra/conf/xray.go")
+    t(f"mux-udp443-{v}", merged(vless(mux={"maxInnerConns": 0, "xudpMaxInnerConns": 16, "xudpProxyUDP443": v})), "OK", "9/Q5", "infra/conf/xray.go")
 t("mux-udp443-unset-pb", merged(vless(mux=mux8)), 'PB:+"xudpProxyUDP443": "reject"', "9/Q5", "infra/conf/xray.go", "不写＝reject", cmd="pb")
-t("mux-udp443-bogus", merged(vless(mux={"enabled": True, "xudpProxyUDP443": "allowed"})), 'ERR:unknown "xudpProxyUDP443": allowed', "9", "infra/conf/xray.go")
-t("mux-conc-big", merged(vless(mux={"enabled": True, "concurrency": 40000})), "ERR:cannot unmarshal number 40000", "9", "infra/conf/xray.go")
-t("mux-odd-values", merged(vless(mux={"enabled": True, "concurrency": -2}), vless(mux={"enabled": True, "xudpConcurrency": 1025}), vless(mux={"enabled": True, "protocol": "smux", "padding": True})), "OK", "9/Q6", "infra/conf/xray.go", "没有范围检查；protocol / padding 被忽略")
-t("mux-vision", merged(vless(stream=st("tcp", "tls"), flow="xtls-rprx-vision", mux=mux8), vless(stream=st("tcp", "tls"), flow="xtls-rprx-vision-udp443", mux={"enabled": True, "concurrency": -1, "xudpConcurrency": 16})), "OK", "10/Q5", "proxy/vless/outbound/outbound.go", "vision＋mux 配置期不拒绝")
+t("mux-udp443-bogus", merged(vless(mux={"maxInnerConns": 8, "xudpProxyUDP443": "allowed"})), 'ERR:unknown "xudpProxyUDP443": allowed', "9", "infra/conf/xray.go")
+t("mux-conc-big", merged(vless(mux={"maxInnerConns": 40000})), "ERR:cannot unmarshal number 40000", "9", "infra/conf/xray.go")
+t("mux-odd-values", merged(vless(mux={"maxInnerConns": -1, "xudpMaxInnerConns": 16})), "ERR:must be non-negative", "9/Q6", "proxy/vless/account.go", "纯 XUDP 不再允许负数")
+t("mux-vision", merged(vless(stream=st("tcp", "tls"), flow="xtls-rprx-vision", mux=mux8), vless(stream=st("tcp", "tls"), flow="xtls-rprx-vision-udp443", mux={"maxInnerConns": 0, "xudpMaxInnerConns": 16})), "OK", "10/Q5", "proxy/vless/outbound/outbound.go", "vision＋mux 配置期不拒绝")
 t("vless-flow-bogus", merged(vless(stream=st("tcp", "tls"), flow="xtls-rprx-direct")), 'ERR:VLESS users: "flow" doesn\'t support "xtls-rprx-direct" in this version', "Q5", "infra/conf/vless.go")
 
 # --- Q6：生成器会写的每个键（与 XrayConfig.kt 同形）＋ 未知键
@@ -243,13 +246,12 @@ full = merged(
     vmess(stream={"network": "ws", "wsSettings": {"path": "/ws?ed=2048", "headers": {"Host": "cdn.example.net"}}, "security": "tls",
                   "tlsSettings": {"serverName": "node.example.com", "alpn": ["h2", "http/1.1"], "pinnedPeerCertSha256": LEAF_PIN, "fingerprint": "chrome",
                                   "certificates": [{"usage": "verify", "certificate": CA}], "echConfigList": ECH_B64}},
-          mux={"enabled": True, "concurrency": 8, "xudpConcurrency": 16, "xudpProxyUDP443": "allow"}),
+          mux={"maxInnerConns": 8, "xudpMaxInnerConns": 16, "xudpProxyUDP443": "allow"}),
     vless(stream={"network": "tcp", "security": "reality", "realitySettings": {"serverName": "www.example.org", "publicKey": PBK_FAKE, "shortId": SID,
                                                                                   "mldsa65Verify": MLDSA_FAKE, "fingerprint": "chrome"}}, flow="xtls-rprx-vision"),
-    trojan(stream={"network": "grpc", "grpcSettings": {"serviceName": "svc"}, "security": "tls", "tlsSettings": {"serverName": "node.example.com", "fingerprint": "firefox"}},
-           mux={"enabled": True, "concurrency": 8}),
+    trojan(stream={"network": "grpc", "grpcSettings": {"serviceName": "svc"}, "security": "tls", "tlsSettings": {"serverName": "node.example.com", "fingerprint": "firefox"}}),
     vless(stream={"network": "httpupgrade", "httpupgradeSettings": {"host": "cdn.example.net", "path": "/up"}}),
-    vmess(stream=st("tcphttp"), security="aes-128-gcm", mux={"enabled": True, "concurrency": -1, "xudpConcurrency": 16, "xudpProxyUDP443": "allow"}),
+    vmess(stream=st("tcphttp"), security="aes-128-gcm", mux={"maxInnerConns": 0, "xudpMaxInnerConns": 16, "xudpProxyUDP443": "allow"}),
 )
 t("gen-all-keys", full, "OK", "11/Q6", "infra/conf/transport_security.go,infra/conf/xray.go,infra/conf/socks.go,infra/conf/log.go", "生成器写的全部键")
 t("gen-all-keys-pb", full, 'PB:+"pinnedPeerCertSha256" && PB:+"echConfigList" && PB:+"mldsa65Verify" && PB:+"xudpProxyUDP443": "allow" && PB:+"serviceName": "svc" && PB:+"authType": "PASSWORD" && PB:+"udpEnabled": true', "11/Q6", "infra/conf/serial/loader.go", "确认各键都进了 pb（不是被忽略）", cmd="pb")
@@ -258,14 +260,14 @@ unk["fooTop"] = {"x": 1}
 unk["inbounds"][0]["fooIn"] = 1
 unk["inbounds"][0]["settings"]["fooSettings"] = True
 unk["outbounds"][1]["fooOut"] = [1, 2]
-unk["outbounds"][1]["settings"]["vnext"][0]["users"][0]["fooUser"] = "x"
+unk["outbounds"][1]["settings"]["fooUser"] = "x"
 unk["outbounds"][1]["streamSettings"]["fooStream"] = "x"
 unk["outbounds"][1]["streamSettings"]["tlsSettings"]["fooTls"] = 1
 unk["outbounds"][1]["streamSettings"]["wsSettings"]["fooWs"] = 1
 unk["routing"]["rules"][0]["fooRule"] = 1
 t("unknown-keys-everywhere", unk, "OK", "11/Q6", "infra/conf/serial/loader.go", "未知键仍静默忽略")
 t("unknown-keys-strict-env", unk, "OK", "11/Q6", "infra/conf/serial/loader.go", "XRAY_JSON_STRICT=true 也不拒绝未知键", cmd="test+env:XRAY_JSON_STRICT=true")
-t("vless-flat-mixed-pb", merged(vless(flat=True)), 'PB:+"address": "127.0.0.1"', "Q6", "infra/conf/vless.go", "扁平写法仍可用", cmd="pb")
+t("vless-flat-mixed-pb", merged(vless()), 'PB:+"address": "127.0.0.1"', "Q6", "infra/conf/vless.go", "扁平写法仍可用", cmd="pb")
 
 # --- 清单 12 / Q7：报错格式与退出码
 dup = merged(vless(), vless())
@@ -304,7 +306,7 @@ L = []  # (slug, config, kind, args, expect, item, src, note)
 
 
 # 被测 Xray 的版本：REALITY 客户端自报的版本、minClientVer / maxClientVer 的相对阈值都由它推出。改这里后仍要逐条复核预期。
-XRAY_VER = (26, 11, 9)
+XRAY_VER = (26, 12, 31)
 CV_LOG = "[%d %d %d" % XRAY_VER                                     # 服务端 show 日志里 hs.c.ClientVer 的开头
 CV_STR = "%d.%d.%d" % XRAY_VER
 CV_ABOVE = "%d.%d.%d" % (XRAY_VER[0], XRAY_VER[1], XRAY_VER[2] + 1)  # 比客户端新的最小版本
@@ -337,7 +339,7 @@ def lb(proto="trojan", net="tcp", sec="tls", chain=LEAF, client_tls=None, client
     cli["tag"] = "out-c"
     cli["streamSettings"] = cli_stream
     if mux:
-        cli["mux"] = mux
+        cli["settings"]["multiplex"] = mux
     return xray_config(inb, [block_out(), cli, direct_out(udp_client)],
                        [rule(["in-c"], "out-c"), rule(["in-s", "in-target"], "direct")], loglevel)
 
@@ -384,7 +386,7 @@ l("fp-unsafe-customca", lb(client_tls={"serverName": "node.example.com", "finger
 l("ech-garbage-pinleaf", lb(client_tls={"serverName": "node.example.com", "pinnedPeerCertSha256": LEAF_PIN, "echConfigList": "!!!not-base64!!!"}), "tcp", "FAIL && log:+Failed to unmarshal ECHConfigList", "8", "transport/internet/tls/ech.go", "失败即拒绝（K1 L-X10）")
 l("ech-garbage-forcequery-none", lb(client_tls={"serverName": "node.example.com", "pinnedPeerCertSha256": LEAF_PIN, "echConfigList": "!!!not-base64!!!", "echForceQuery": "none"}), "tcp", "FAIL", "8", "transport/internet/tls/ech.go,transport/internet/tls/config.proto", "变：echForceQuery 已删，none 不再让它回落成不用 ECH")
 # --- 协议与 mux
-l("trojan-muxcool", lb(mux={"enabled": True, "concurrency": 8}), "tcp", "PASS && log:+v1.mux.cool", "9/Q5", "app/proxyman/outbound/handler.go", "K1 L-X11")
+l("trojan-muxcool", lb(mux=mux8), "tcp", "PASS && log:-v1.mux.cool", "9/Q5", "infra/conf/trojan.go", "Trojan 忽略复用，按普通连接转发")
 l("vmess-sec-none", lb(proto="vmess", sec="tls", vmess_sec="none"), "tcp", "PASS", "Q1", "infra/conf/vmess.go", "none 被当 auto，新服务端（已删 NONE）照样能通")
 l("vmess-sec-zero", lb(proto="vmess", sec="tls", vmess_sec="zero"), "tcp", "PASS", "Q1", "infra/conf/vmess.go", "")
 l("vmess-sec-auto", lb(proto="vmess", sec="tls", vmess_sec="auto"), "tcp", "PASS", "Q1", "infra/conf/vmess.go", "")
@@ -396,12 +398,12 @@ l("freedom-default-blocks-private", no_final_rules, "tcp", "FAIL", "—", "proxy
   "只为说明本回环里为什么要给 freedom 加 finalRules：去掉后服务端 freedom 缺省拦 127.0.0.1（有 30–90 秒 blockDelay，run-lb.sh 只等 5 秒）")
 # --- UDP：mux 的 UDP/443、cone XUDP（客户端入口改成带凭据的 socks :31080，服务端 freedom 把目标改写到本机回显 :40053）
 for v in ("reject", "allow", "skip", None):
-    m = {"enabled": True, "concurrency": 8}
+    m = {"maxInnerConns": 8}
     if v:
         m["xudpProxyUDP443"] = v
-    exp = {"reject": "UDP:TIMEOUT && log:+XUDP rejected UDP/443 traffic", "allow": "UDP:REPLY && log:+common/mux", "skip": "UDP:REPLY && log:-XUDP rejected", None: "UDP:TIMEOUT && log:+XUDP rejected UDP/443 traffic"}[v]
+    exp = {"reject": "UDP:TIMEOUT && log:+XUDP rejected UDP/443 traffic", "allow": "UDP:REPLY && log:+proxy/vless/multiplex: received request for udp:127.0.0.1:443", "skip": "UDP:REPLY && log:-XUDP rejected", None: "UDP:TIMEOUT && log:+XUDP rejected UDP/443 traffic"}[v]
     l(f"mux-udp443-{v or 'unset'}", lb(proto="vless", sec="tls", mux=m, udp_client=True, loglevel="debug"),
-      "udp", exp, "9/Q5", "infra/conf/xray.go,app/proxyman/outbound/handler.go", "只开 mux：UDP/443 先按 xudpProxyUDP443 处理", args="-addr 127.0.0.1:31080 -target 127.0.0.1:443")
+      "udp", exp, "9/Q5", "infra/conf/vless.go,proxy/vless/multiplex/client.go", "只开 mux：UDP/443 先按 xudpProxyUDP443 处理", args="-addr 127.0.0.1:31080 -target 127.0.0.1:443")
 l("cone-xudp-5353", lb(proto="vless", sec="tls", udp_client=True, loglevel="debug"), "udp", "UDP:REPLY && log:+v1.mux.cool", "10", "proxy/vless/outbound/outbound.go,proxy/vmess/outbound/outbound.go",
   "不开 mux：53/443 以外的 UDP 走 XUDP（cone）", args=UDP_ARGS)
 l("cone-native-53", lb(proto="vless", sec="tls", udp_client=True, loglevel="debug"), "udp", "UDP:REPLY && log:-v1.mux.cool", "10", "proxy/vless/outbound/outbound.go,proxy/vmess/outbound/outbound.go",
@@ -478,6 +480,30 @@ for sec in ("tls", "reality"):
           client_reality={"fingerprint": "hellochrome_155"}),
           "tcp", "PASS", "7", "transport/internet/tls/tls.go,transport/internet/reality/reality.go",
           "Chrome 155 与三个协议的真实连接")
+
+# 配置接受未知字段，用反序列化结果确认复用实际生效。
+for protocol in (vless, vmess):
+    name = protocol.__name__
+    t(name + "-multiplex", merged(protocol(mux=mux8)), 'PB:+"maxInnerConns": 8 && PB:+"maxReuseTimes": 1024', "9", "proxy/vless/account.go", cmd="pb")
+    t(name + "-legacy-mux", merged(dict(protocol(), mux={"enabled": True, "concurrency": 8})), 'PB:-"multiplex"', "9", "infra/conf/xray.go", cmd="pb")
+    obsolete = protocol()
+    obsolete["settings"] = {"vnext": []}
+    t(name + "-vnext", merged(obsolete), "ERR:settings.vnext", "1", "infra/conf/" + name + ".go")
+    routed = protocol()
+    routed["settings"]["id"] = UUID + ":abcd"
+    t(name + "-route", merged(routed), 'PB:+"id": "' + UUID[:14] + "abcd" + UUID[18:] + '"', "11", "common/uuid/uuid.go", cmd="pb")
+t("trojan-no-multiplex", merged(trojan(mux=mux8)), 'PB:-"multiplex"', "9", "infra/conf/trojan.go", cmd="pb")
+
+for invalid in ("sample:zzzz", "sample:😀abc"):
+    bad = vless()
+    bad["settings"]["id"] = invalid
+    t("route-invalid-" + ("ascii" if invalid.isascii() else "unicode"), merged(bad), "ERR:invalid UUID route suffix", "11", "common/uuid/uuid.go")
+for protocol in (vless, vmess):
+    pure = protocol(mux={"maxInnerConns": 0, "xudpMaxInnerConns": 16, "xudpProxyUDP443": "allow"})
+    t(protocol.__name__ + "-pure-xudp", merged(pure), 'PB:+"xudpMaxInnerConns": 16 && PB:-"maxInnerConns" && PB:+"xudpProxyUDP443": "allow"', "9", "proxy/vless/account.go", cmd="pb")
+    l(protocol.__name__ + "-pure-xudp-443", lb(proto=protocol.__name__, sec="tls", mux=pure["settings"]["multiplex"], udp_client=True, loglevel="debug"),
+      "udp", "UDP:REPLY && log:+proxy/vless/multiplex: received request for udp:127.0.0.1:443", "9", "proxy/vless/multiplex/client.go",
+      "纯 XUDP 不占用 TCP 复用池，允许 443", args="-addr 127.0.0.1:31080 -target 127.0.0.1:443")
 
 write_suite(TEST, "T2", TEST_COLUMNS, T)
 write_suite(LB, "L2", LOOPBACK_COLUMNS, L)

@@ -1,19 +1,10 @@
 {
   "protocol": "vmess",
   "settings": {
-    "vnext": [
-      {
-        "address": "127.0.0.1",
-        "port": 32000,
-        "users": [
-          {
-            "id": "64d988ac-52d8-4e06-8fff-a5120f441a72",
-            "alterId": 0,
-            "security": "auto"
-          }
-        ]
-      }
-    ]
+    "address": "127.0.0.1",
+    "port": 32000,
+    "id": "64d988ac-52d8-4e06-8fff-a5120f441a72",
+    "security": "auto"
   },
   "streamSettings": {
     "network": "xhttp",

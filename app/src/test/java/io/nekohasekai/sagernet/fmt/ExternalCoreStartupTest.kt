@@ -83,6 +83,27 @@ class ExternalCoreStartupTest {
     }
 
     @Test
+    fun `新版启动错误保留跳定位和安全分类`() {
+        val prefix = "Failed to start: main: failed to load config files: [xray.json] > " +
+            "infra/conf: failed to build outbound config with tag out-1 > "
+        val handler = "infra/conf: failed to build outbound handler for protocol vless > "
+        for ((line, reason) in listOf(
+            prefix + handler + "common/uuid: invalid UUID route suffix: expected four hex digits" to "invalid UUID route suffix",
+            prefix + handler + "proxy/vless: multiplex \"maxInnerConns\", \"xudpMaxInnerConns\", " +
+                "\"maxReuseTimes\" and \"xudpMaxReuseTimes\" must be non-negative" to "invalid multiplex settings",
+            prefix + "infra/conf: failed to build stream settings for outbound detour > " +
+                "infra/conf: Failed to build XHTTP config. > infra/conf: `scMaxEachPostBytes` must be greater than 0" to "invalid XHTTP upload size",
+            "Failed to start: main: failed to create server > multierr: app/proxyman/outbound: existing tag found: out-1 | " to "duplicate tag",
+        )) {
+            val error = xrayCheckErrors(line).single()
+            assertEquals("out-1", error.tag)
+            assertEquals(reason, error.reason)
+            assertEquals("Xray: out-1: $reason", xray.logLine(line.trimEnd()))
+            assertEquals("x1: $reason", failure(xray.result(xrayGroup, 23, line)).message)
+        }
+    }
+
+    @Test
     fun `Xray 的 tag 重复按那一层定位，原因就是那一层`() {
         xrayCheckErrors(xrayDuplicateOutbound).single().let {
             assertEquals("out-1", it.tag)

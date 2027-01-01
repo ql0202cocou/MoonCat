@@ -12,6 +12,8 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.EditorCache
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_AUTO
+import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_SING_BOX
+import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 import io.nekohasekai.sagernet.fmt.CoreDecision
 import io.nekohasekai.sagernet.fmt.coreSelectable
 import io.nekohasekai.sagernet.fmt.http.HttpBean
@@ -198,9 +200,7 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                 true
             }
         }
-        // mux 分类给 VMess / VLESS / Trojan，三者共用 StandardV2RayBean 的 mux 字段：跑在 sing-box 上时由
-        // ProxyEntity.singMux() 建 multiplex（h2mux / smux / yamux；VLESS 与 VMess 同属 TYPE_VMESS），跑在 Xray 上时
-        // 只能是 Mux.Cool（可选项按核心给，见 MuxTypeChoices）。HTTP 没有 mux
+        // Trojan 只有 sing-box 可复用，旧节点已开启时须保留关闭入口。
         findPreference<PreferenceCategory>(Key.SERVER_MUX_CATEGORY)!!.isVisible = !isHttp
         uuid.preference.isVisible = !isHttp
         packetEncoding.preference.isVisible = isVmess || isVless
@@ -247,13 +247,14 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
             isVisible = coreSelectable(ProxyEntity().putBean(bean).type, bean)
             setOnPreferenceChangeListener { _, newValue ->
                 val core = (newValue as String).toIntOrNull() ?: CORE_AUTO
-                updateMuxType(core, muxTypeForCore(core, muxType.readStringToIntFromCache()))
+                val value = if (bean is TrojanBean) null else muxTypeForCore(core, muxType.readStringToIntFromCache())
+                updateMuxType(core, value, bean is TrojanBean)
                 true
             }
         }
 
         // mux 协议的可选项按核心显示
-        updateMuxType(editorCore(), null)
+        updateMuxType(editorCore(), null, bean is TrojanBean)
         muxType.preference.setOnPreferenceChangeListener { _, newValue ->
             muxPadding.preference.isVisible =
                 muxPaddingVisible(editorCore(), (newValue as String).toIntOrNull() ?: MUX_H2MUX)
@@ -262,13 +263,18 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         enableMux.preference.setOnPreferenceChangeListener { _, newValue ->
             // 从关切到开：自动选核时按「不开 mux 时会选的核心」挑协议族（监听器先于写入缓存调用，
             // 临时 bean 里的 enableMux 仍是旧值，这里再显式置为假）
-            if (newValue == true) {
+            if (bean is TrojanBean) {
+                val core = editorCore()
+                if (core == CORE_XRAY && newValue == true) return@setOnPreferenceChangeListener false
+                val value = if (newValue == true) muxTypeForCore(CORE_SING_BOX, muxType.readStringToIntFromCache()) else null
+                updateMuxType(core, value, true, newValue == true)
+            } else if (newValue == true) {
                 val core = editorCore()
                 val coreWithoutMux = if (core != CORE_AUTO) null else {
                     val probe = editorBean().apply { enableMux = false }
                     (decideEditorCore(probe, CORE_AUTO) as? CoreDecision.Selected)?.core
                 }
-                updateMuxType(core, muxTypeOnEnable(core, muxType.readStringToIntFromCache(), coreWithoutMux))
+                updateMuxType(core, muxTypeOnEnable(core, muxType.readStringToIntFromCache(), coreWithoutMux), false)
             }
             true
         }
@@ -276,8 +282,13 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
 
     // 按核心换 muxType 的可选项；value 不为 null 且与当前值不同时改写（经偏好写回编辑缓存）。
     // core 是即将生效的核心取值：核心选项的监听器先于写入缓存调用，不能从缓存读
-    private fun updateMuxType(core: Int, value: Int?) {
-        val choices = muxTypeChoices(core)
+    private fun updateMuxType(core: Int, value: Int?, trojan: Boolean, enabled: Boolean = enableMux.readBoolFromCache()) {
+        val unavailable = trojan && core == CORE_XRAY
+        enableMux.preference.isEnabled = !unavailable || enabled
+        enableMux.preference.setSummary(if (unavailable) R.string.core_conflict_xray_trojan_mux_cool else R.string.mux_sum)
+        muxType.preference.isVisible = !unavailable
+        muxConcurrency.preference.isVisible = !unavailable
+        val choices = muxTypeChoices(if (trojan) CORE_SING_BOX else core)
         val preference = muxType.preference as SimpleMenuPreference
         preference.setEntries(choices.entriesRes)
         preference.setEntryValues(choices.valuesRes)

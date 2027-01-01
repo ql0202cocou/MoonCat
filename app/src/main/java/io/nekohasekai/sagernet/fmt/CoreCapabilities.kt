@@ -19,12 +19,12 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // buildXrayOutbound 及其测试为准。uTLS 指纹名单、VLESS flow、ws early data 的上游源码位置写在各常量上。
 //
 // Xray：
-//  1. Trojan 出站的写法：servers 与扁平写法、写 flow 被拒绝、只许一个 server、弃用警告不影响退出码。
+//  1. VMess、VLESS、Trojan 出站必须用扁平 settings。v26.12.31 拒绝旧 vnext / servers，忽略 Trojan 的 flow 和 multiplex。
 //  2. REALITY 能用哪些传输（现在是 tcp / grpc / xhttp）及其报错原文；h2、quic、http 已移除时的报错原文。
 //  3. realitySettings 客户端字段的校验：publicKey / password、shortId、fingerprint 的禁用名与默认值、mldsa65Verify
 //     的长度、spiderX；客户端上报的版本号。服务端（v26.9.8 起）要求 ClientHello 带 X25519MLKEM768 且排在 X25519
 //     之前，minClientVer 不能放宽：用新旧服务端 × 指纹的分进程矩阵验证（客户端、服务端各一个进程）。
-//     v26.10.31 / v26.11.9 的分进程矩阵已复核默认、chrome、133 / 155 指纹；旧客户端不识别 155，其他组合均可连。
+//     v26.11.9 / v26.12.31 分进程互连，默认、chrome、133 / 155 四种指纹的 16 个组合均可连。
 //  4. allowInsecure：v26.6.22 起无条件拒绝（不再看设备时钟），原文「… migrated to "pinnedPeerCertSha256"(pcs) and
 //     "verifyPeerCertByName"(vcn). …」；写 false 不报错。
 //  5. pinnedPeerCertSha256 的格式（十六进制、冒号、逗号）与匹配语义（命中叶子跳过校验；命中 IsCA 的链上证书按
@@ -34,20 +34,21 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 //     或不设 SSL_CERT_FILE 时不通）；v26.10.10 起默认底座是 Xray 内置的根证书包，tlsSettings.useSystemCa 为真才用
 //     系统库（加载失败也退回内置包），certificates 追加在所选池的副本上，disableSystemRoot 仍是只信任自带证书。
 //     v26.10.10 起的根池来源切换按源码确认，未用 SSL_CERT_FILE 专门重跑新旧默认信任集合的握手对照。
-//  7. fingerprint 的名单（XRAY_UTLS_FINGERPRINTS）、空值的默认（现在是 chrome，v26.11.9 为 Chrome 155）、不认识的名字是否报错；
+//  7. fingerprint 的名单（XRAY_UTLS_FINGERPRINTS）、空值的默认（现在是 chrome，v26.12.31 为 Chrome 155）、不认识的名字是否报错；
 //     REALITY 的四个 PSK 模板会在首次拨号 panic（XRAY_REALITY_PSK_FINGERPRINTS），升级时用真实回环复核，run -test 不足以放行；uTLS 下
 //     alpn 是否生效：预设模板盖掉用户的 alpn，randomized 系列用用户写的 alpn；ws 外层缺省 http/1.1，写
 //     h2,http/1.1 时保留。
 //  8. echConfigList 支持的形式；echForceQuery 已删（写了被静默忽略），查询失败一律不通（用拒绝连接的本机 DoH
 //     地址验证）；查询从哪里发出（Xray 进程自己）。
-//  9. MuxConfig 的字段与缺省值、handler 的分派顺序。v26.11.9 的 handler 把 concurrency 0–128 都按 128，负数仍关闭；
-//     TCP / XUDP 的单连接累计复用上限从 128 改成 1024，xudpConcurrency 不抬高；xudpProxyUDP443 缺省 reject，生成器写 allow。
-//     上游 #7375 已将最低 128 限于 XDRIVE，但不在 v26.11.9 内；升级包含该修复的版本时复核 XRAY_MUX_CONCURRENCY。
+//  9. v26.12.31 的 VLESS / VMess 只读 settings.multiplex，旧 mux 只有警告。maxInnerConns、xudpMaxInnerConns
+//     不得为负，两者都为 0 时核心不启用复用。只开 XUDP 写 0 和 16。xudpProxyUDP443 缺省 reject，生成器写 allow。
+//     普通传输不再强制最低并发 128；TCP / XUDP 累计复用上限默认 1024。对照 proxy/vless/account.go 与 multiplex/client.go。
 // 10. VMess / VLESS 的 UDP 默认走 cone XUDP；vision 与 mux 同开时的处理。
-// 11. 未知 JSON 键是否仍被静默忽略（XRAY_JSON_STRICT=true 也不拒绝）。键名大小写不敏感，只有拼错的键才丢，
+// 11. common/uuid.ParseString 对路由后缀的处理（最后一个冒号后四个十六进制字符覆盖 UUID 第三组）。
+//     未知 JSON 键是否仍被静默忽略（XRAY_JSON_STRICT=true 也不拒绝）。键名大小写不敏感，只有拼错的键才丢，
 //     所以生成器里每个键名的拼写要靠测试保证。
 // 12. run -test 的退出码与「Failed to start: … with tag out-N > …」的报错格式（ExternalCoreStartup.kt 依赖它）。
-//     JSON 解码错误由 Go 1.27 改成「Config.outbounds.<下标>.…」（下标把首位的 block 也算在内），仍没有 tag。
+//     v26.12.31 重复出站 tag 可能由 multierr 包裹并以分隔符结尾。JSON 解码错误由 Go 1.27 改成「Config.outbounds.<下标>.…」（下标把首位的 block 也算在内），仍没有 tag。
 //     v26.10.17 起 run 只接受 .json / .jsonc / .yml / .yaml / .toml / .pb / .protobuf 扩展名的配置文件（本应用写 .json），
 //     v26.10.31 起按传入的文件名判断，不再解析符号链接。
 // 13. 公网明文禁令（v26.7.11 起）：不带 TLS 的 VLESS（没有 VLESS Encryption）/ Trojan 出站，服务端地址不算私有时
@@ -80,15 +81,12 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // 20. Xray 的 SplitHTTPConfig（infra/conf/transport_method.go）：客户端键是否有增减，fmt/v2ray/XhttpExtra.kt 的白名单与
 //     数值上限按它重对；mode 的取值（auto / packet-up / stream-up / stream-one）、extra 存在时是否仍只保留外层的
 //     host / path / mode、headers 不许含 host、xmux 里 maxConnections 与 maxConcurrency 互斥是否不变。
-//     XHTTP 与 Vision 流控（proxy/vless/outbound 要求 TLS / REALITY 直连）、与 Mux.Cool（新版服务端只接受纯 XUDP）的
+//     XHTTP 与 Vision 流控（proxy/vless/outbound 要求 TLS / REALITY 直连）、与 Mux.Cool（旧服务端拒绝 TCP 子连接）的
 //     冲突是否仍成立；REALITY 是否仍能配 xhttp；单值 ALPN h3 的行为。sing-box 一侧：vendored 版本有了 XHTTP 传输时，
 //     改 TRANSPORT_XHTTP 一行与 SING_BOX_TRANSPORT_XHTTP。
-//     v26.10.31 新增的 h2Params 只有服务端的 ListenXH 读，客户端写了不生效，白名单不收，extra 里写了按未知键拒绝；
-//     同版本服务端把不带 Access-Control-Request-Method 的 OPTIONS 当上行，uplinkHTTPMethod 的校验本来就放行。
-//     v26.11.9 已按源码复核并补齐这四条回环；TLS / REALITY 客户端连错误类型的 h2Params 也忽略，OPTIONS 上行在明文 / TLS 下可用。
-//     v26.10.17 的回环实测（experiments/core-probe/xray/xhttp/，v26.10.21、v26.10.31、v26.11.9 重跑相同）：Vision 每次连接都报「XTLS only supports TLS and
-//     REALITY directly for now」；Mux.Cool 的 TCP 子连接被服务端拒（common/mux: unexpected network TCP），XUDP 承载的
-//     UDP 正常；单值 h3 的客户端改拨 UDP（QUIC），经 TCP+UDP 转发入口可用、只转发 TCP 的入口不通 —— 映射入站
+//     v26.12.31 的 HTTP/2 客户端也会解析 h2Params，当前不透传该对象。scMaxEachPostBytes 可取默认值 0，
+//     但有正上限时下限必须为正。XHTTP 自带 xmux，新客户端对 TCP 复用发出警告，旧服务端不支持该组合。
+//     TLS 客户端走 ALPN 协商，REALITY 走 HTTP/2。单值 h3 的客户端改拨 UDP（QUIC），经 TCP+UDP 转发入口可用、只转发 TCP 的入口不通。映射入站
 //     （ConfigBuilder.addMappingInbound）没有 network 限制，两者都收，所以 h3 不记冲突；将来若给映射入站加 network 限制，
 //     必须重新判定。客户端 mode=auto 的实际选择：无 TLS 与 TLS 为 packet-up，REALITY 为 stream-one；Xray 服务端若固定
 //     了 mode，客户端要显式写同一个 mode（auto 解析成 packet-up，服务端固定 stream-up / stream-one 会拒）。
@@ -98,16 +96,16 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // Vision 流控的传输（XRAY_VISION_TRANSPORT / SING_BOX_VISION_TRANSPORT）：
 // 21. Xray 的 proxy/vless/outbound（与 inbound）是否仍只认直接的 TLS / REALITY 连接（VLESS Encryption 例外，本应用不支持）；
 //     sing-vmess 的 NewVisionConn 是否仍只认 TLS 连接本身（tlsRegistry），httpupgrade 是否仍把 TLS 连接原样交出。用
-//     experiments/core-probe/xray/vision/ 的 gen-transports.py + run-transports.sh 验证；v26.11.9 / 1.14.7-neko-2 为 27 条（2026-12-02 复测：23 条判定全部符合预期，4 条只记录、与下文一致）。
+//     experiments/core-probe/xray/vision/ 的 gen-transports.py + run-transports.sh 验证；v26.12.31 与 1.15.0-beta.1-neko-3 的 27 条回环中，23 条判定均符合预期，4 条只记录。
 //     VT-11 在 1.14.4 时为 FAIL（sing-box 的 REALITY 去掉 X25519MLKEM768，Xray v26.9.8 起的服务端拒绝）；1.14.5 起不再去掉，
-//     1.14.6-neko-1 与 1.14.7-neko-2 用 chrome 指纹连 v26.11.9 服务端实测 PASS。VT-27 同核对照证明 sing-box 的 RAW + REALITY + Vision 可用。
+//     1.15.0-beta.1-neko-3 用 chrome 指纹连 v26.12.31 服务端实测通过。VT-27 同核对照证明 sing-box 的 RAW + REALITY + Vision 可用。
 //     Xray 客户端在 ws / grpc / httpupgrade / http 伪装 / 不带 TLS 上每次连接都失败，UDP 由 Xray 服务端拒收；sing-box 在 ws / grpc /
 //     h2 / quic / http 伪装 / 不带 TLS 上初始化 Vision 失败，httpupgrade 对 sing-box 服务端能通、对 Xray 服务端被拒。
 
 // 能替节点拨号的核心。value 与 ProxyEntity.CORE_* 相同；version 是这张表核实时的版本
 enum class DialCore(val value: Int, val displayName: String, val version: String) {
     SING_BOX(CORE_SING_BOX, "sing-box", "1.15.0-beta.1"),
-    XRAY(CORE_XRAY, "Xray", "v26.11.9");
+    XRAY(CORE_XRAY, "Xray", "v26.12.31");
 
     companion object {
         fun of(value: Int): DialCore? = entries.firstOrNull { it.value == value }

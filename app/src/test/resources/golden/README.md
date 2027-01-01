@@ -279,7 +279,7 @@ address/corpus.json                                        地址解析语料与
 | `plugins` | 五个外核插件 id 的状态：`builtin`、`missing` 或 `external:<包名>` |
 | `system` | API 级别（`sdkInt`、`sdkIntFull`）、系统版本、build fingerprint、ABI、页大小、语言 |
 | `scenarios` / `counts` | 场景数与各模式成功 / 失败的数量 |
-| `externalChecks` | run / test 模式里启动前校验的次数（每组 Xray 合并配置一次）：`checked`、`failed`、`inconclusive`（超时、被信号杀掉、进程起不来，照常继续）的总数，`byPlugin` 按插件 id 分开计（另有 `passed`），`problems` 逐条列出没过与没有结论的场景、模式、插件与原因。基线全部场景的合并配置（Xray 217 份）都应被校验且全部通过 |
+| `externalChecks` | run / test 模式里启动前校验的次数（每组 Xray 合并配置一次）：`checked`、`failed`、`inconclusive`（超时、被信号杀掉、进程起不来，照常继续）的总数，`byPlugin` 按插件 id 分开计（另有 `passed`），`problems` 逐条列出没过与没有结论的场景、模式、插件与原因。当前全部场景的合并配置（Xray 215 份）都应被校验且全部通过 |
 | `collectedAt` | 采集时间（UTC） |
 
 <a id="input"></a>
@@ -690,3 +690,9 @@ raw/             原始数据：device.txt、host.txt、prepare/start/finish(.tx
   （2 处，`settings-tun-mixed`）整行删去，`settings-tun-system` 照旧，其余字节不变。新取值 3（gVisor）没有场景，由
   `TunImplementationTest` 覆盖。在全新临时 Android 37.2 ARM64 / 16 KB 模拟器上重采后，368 个场景三种模式与修改后的基线一致
   （sing-box 1.15.0-beta.1-neko-1、Xray v26.11.9）。
+
+### 2027-01-01 Xray v26.12.31
+
+- 运行、测速和导出中 310 份 Xray 配置的拨号目标和用户字段移到扁平的 `settings`。VMess 不再写无效的 `alterId: 0`。其中 15 个出站改写为 `settings.multiplex`，纯 XUDP 的 TCP 并发写 0。
+- `k1-trojan-xray-mux-cool` 的输入节点仍保留原配置，三种模式均预期在选核阶段拒绝，不再产生配置文件。新版 Xray 会忽略 Trojan 的复用请求。
+- 从旧基线按上述规则独立转换，保留原动态值，用模拟器采集结果全量比较。未修改诊断预期和历史采集清单。

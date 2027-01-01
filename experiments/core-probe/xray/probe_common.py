@@ -122,41 +122,29 @@ def entry_inbound(udp=False):
 
 
 # 生成器同形的协议出站（buildXrayOutbound）
-def vless(addr="127.0.0.1", port=20001, stream=None, flow=None, enc="none", flat=False, mux=None):
-    if flat:
-        s = {"address": addr, "port": port, "id": UUID, "encryption": enc}
-        if flow:
-            s["flow"] = flow
-    else:
-        u = {"id": UUID, "encryption": enc}
-        if flow:
-            u["flow"] = flow
-        s = {"vnext": [{"address": addr, "port": port, "users": [u]}]}
-    o = {"protocol": "vless", "settings": s, "streamSettings": stream or {"network": "tcp"}}
+def vless(addr="127.0.0.1", port=20001, stream=None, flow=None, enc="none", mux=None):
+    s = {"address": addr, "port": port, "id": UUID, "encryption": enc}
+    if flow:
+        s["flow"] = flow
     if mux:
-        o["mux"] = mux
-    return o
+        s["multiplex"] = mux
+    return {"protocol": "vless", "settings": s, "streamSettings": stream or {"network": "tcp"}}
 
 
 def vmess(addr="127.0.0.1", port=20002, stream=None, security="auto", mux=None):
-    o = {"protocol": "vmess", "settings": {"vnext": [{"address": addr, "port": port, "users": [
-        {"id": UUID, "alterId": 0, "security": security}]}]}, "streamSettings": stream or {"network": "tcp"}}
+    s = {"address": addr, "port": port, "id": UUID, "security": security}
     if mux:
-        o["mux"] = mux
-    return o
+        s["multiplex"] = mux
+    return {"protocol": "vmess", "settings": s, "streamSettings": stream or {"network": "tcp"}}
 
 
-def trojan(addr="127.0.0.1", port=20003, stream=None, flat=False, pw=TPW, mux=None, extra=None):
-    if flat:
-        s = {"address": addr, "port": port, "password": pw}
-    else:
-        srv = {"address": addr, "port": port, "password": pw}
-        srv.update(extra or {})
-        s = {"servers": [srv]}
-    o = {"protocol": "trojan", "settings": s, "streamSettings": stream or {"network": "tcp"}}
+def trojan(addr="127.0.0.1", port=20003, stream=None, pw=TPW, mux=None, extra=None):
+    s = {"address": addr, "port": port, "password": pw}
+    s.update(extra or {})
     if mux:
-        o["mux"] = mux
-    return o
+        # 仅用于核对核心忽略此字段，应用不会写出。
+        s["multiplex"] = mux
+    return {"protocol": "trojan", "settings": s, "streamSettings": stream or {"network": "tcp"}}
 
 
 # ---------------- 写文件

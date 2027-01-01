@@ -88,6 +88,26 @@ class CoreSelectionTest {
         assertEquals(listOf(CoreConflict.XRAY_LEGACY_VMESS_AUTH), rejected.conflicts.map { it.id })
     }
 
+    @Test
+    fun `四位路由后缀按最后一个冒号判定，不自动切换身份`() {
+        for (base in listOf("sample", "a:b", CoreTestNodes.UUID, "a".repeat(30), "b".repeat(32))) {
+            val id = "$base:Af09"
+            for (bean in listOf(vmess { uuid = id }, vless { uuid = id })) {
+                val rejected = assertRejected(decide(bean), CoreConflict.V2RAY_ID_CHOOSE_CORE)
+                assertFalse(rejected.message(CORE_AUTO).contains(id))
+                assertSelected(SING_BOX, decide(bean, CORE_SING_BOX))
+                assertSelected(XRAY, decide(bean, CORE_XRAY))
+            }
+        }
+        for (id in listOf(":1234", "a".repeat(31) + ":abcd", "abc:xxyy", "abc:😀abc", "abc:０００１")) {
+            val rejected = assertRejected(decide(vless { uuid = id }, CORE_XRAY), CoreConflict.XRAY_ID_FORMAT)
+            assertFalse(rejected.message(CORE_XRAY).contains(id))
+        }
+        for (id in listOf("abc:123", "abc:12345", "abc:😀😀", "abc:xyz:0")) {
+            assertEquals(V2RayIdMapping.COMMON, v2rayIdMapping(id))
+        }
+    }
+
     private fun decide(bean: AbstractBean, core: Int = CORE_AUTO, global: Boolean = false): CoreDecision {
         val node = CoreTestNodes.node(bean, core, global)
         return decideCore(node.type, node.core, node.bean, node.global)
@@ -290,7 +310,9 @@ class CoreSelectionTest {
     fun `mux 协议族决定核心`() {
         assertSelected(SING_BOX, decide(vmess { mux(MUX_SMUX) }))
         assertSelected(XRAY, decide(vmess { mux(MUX_COOL) }))
-        assertSelected(XRAY, decide(trojan { mux(MUX_COOL) }))
+        assertRejected(decide(trojan { mux(MUX_COOL) }), SING_BOX_MUX_COOL, CoreConflict.XRAY_TROJAN_MUX_COOL)
+        assertRejected(decide(trojan { mux(MUX_COOL) }, CORE_XRAY), CoreConflict.XRAY_TROJAN_MUX_COOL)
+        assertRejected(decide(trojan { xhttp(); mux(MUX_COOL) }, CORE_XRAY), CoreConflict.XRAY_TROJAN_MUX_COOL)
         assertRejected(decide(vless { mux(MUX_COOL) }, CORE_SING_BOX), SING_BOX_MUX_COOL)
         assertRejected(decide(vless { mux(MUX_H2MUX) }, CORE_XRAY), XRAY_SING_MUX)
         // REALITY 偏好 Xray，但 sing-mux 只能走 sing-box
@@ -561,7 +583,7 @@ class CoreSelectionTest {
 
     @Test
     fun `xhttp 配 Mux Cool 不行，只用 XUDP 包编码可以`() {
-        for (node in listOf(vless { xhttp(); mux(MUX_COOL) }, vmess { xhttp(); mux(MUX_COOL) }, trojan { xhttp(); mux(MUX_COOL) })) {
+        for (node in listOf(vless { xhttp(); mux(MUX_COOL) }, vmess { xhttp(); mux(MUX_COOL) })) {
             val rejected = assertRejected(decide(node, CORE_XRAY), CoreConflict.XRAY_XHTTP_MUX_COOL)
             assertEquals(setOf(ProfileField.TRANSPORT, ProfileField.ENABLE_MUX, ProfileField.MUX_TYPE), rejected.fields)
         }

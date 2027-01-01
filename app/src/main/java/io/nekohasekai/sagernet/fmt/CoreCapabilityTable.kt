@@ -39,7 +39,7 @@ val CAPABILITY_TABLE: Map<Requirement, Map<DialCore, CapabilityCell>> = linkedMa
     Requirement.PROTOCOL_VLESS to row(supported(SB), supported(XR)),
     // Xray 的 Trojan 出站经 run -test 与回环验证；生成器是 buildXrayOutbound 的 Trojan 重载
     Requirement.PROTOCOL_TROJAN to row(
-        supported(SB), supported(XR, "Xray 的 Trojan 出站（servers 只放一项、不写 flow）"),
+        supported(SB), supported(XR, "Trojan 直接写入 settings，不支持 Mux.Cool"),
     ),
     // Xray 没有 anytls 出站（实测 unknown config id: anytls）
     Requirement.PROTOCOL_ANYTLS to row(supported(SB), unsupported(XR, CoreConflict.XRAY_ANYTLS)),
@@ -124,7 +124,7 @@ val CAPABILITY_TABLE: Map<Requirement, Map<DialCore, CapabilityCell>> = linkedMa
     Requirement.MUX_SING_MUX to row(supported(SB), unsupported(XR, CoreConflict.XRAY_SING_MUX)),
     Requirement.MUX_COOL to row(
         unsupported(SB, CoreConflict.SING_BOX_MUX_COOL),
-        supported(XR, "TCP + TLS 回环：Trojan、VMess、VLESS 均可连 Xray 服务端；固定版本 sing-box 服务端仅 VMess、VLESS 通过"),
+        supported(XR, "仅限 VMess、VLESS 的 settings.multiplex"),
     ),
     Requirement.MUX_UNKNOWN to row(
         unsupported(SB, CoreConflict.MUX_TYPE_UNKNOWN), unsupported(XR, CoreConflict.MUX_TYPE_UNKNOWN),
@@ -133,7 +133,7 @@ val CAPABILITY_TABLE: Map<Requirement, Map<DialCore, CapabilityCell>> = linkedMa
         supported(SB), unsupported(XR, CoreConflict.XRAY_PACKETADDR),
     ),
     Requirement.PACKET_ENCODING_XUDP to row(
-        supported(SB), supported(XR, "mux.xudpConcurrency，TCP 不复用（concurrency -1）"),
+        supported(SB), supported(XR, "multiplex.xudpMaxInnerConns，纯 XUDP 时 maxInnerConns 为 0"),
     ),
     Requirement.PACKET_ENCODING_UNKNOWN to row(
         unsupported(SB, CoreConflict.PACKET_ENCODING_UNKNOWN), unsupported(XR, CoreConflict.PACKET_ENCODING_UNKNOWN),
@@ -221,13 +221,19 @@ val COMBINATION_RULES: List<CombinationRule> = listOf(
         DialCore.XRAY, CoreConflict.XRAY_XHTTP_VISION, verifiedAt(DialCore.XRAY),
         "xhttp + Vision 流控（xtls-rprx-vision、xtls-rprx-vision-udp443）",
     ) { it.transport == CoreTransport.XHTTP && it.vlessFlow?.startsWith(StandardV2RayBean.FLOW_VISION) == true },
-    // K2：XHTTP 自带多路复用（xmux），Xray 的文档与新版服务端不接受 Mux.Cool 与 XHTTP 同开（只接受纯 XUDP）。
-    // 仅用 XUDP 包编码（packetEncoding = 2）不算 Mux.Cool：生成器写的是 xudpConcurrency，TCP 不复用。
-    // Vision 流控下 mux 本来就不生效（CoreRequirements 的 mux 为 null），不会和上一条重复报
+    CombinationRule(
+        DialCore.XRAY, CoreConflict.XRAY_TROJAN_MUX_COOL, verifiedAt(DialCore.XRAY),
+        "Trojan + Mux.Cool",
+    ) { it.protocol == CoreProtocol.TROJAN && it.mux?.family == MuxFamily.MUX_COOL },
+    CombinationRule(
+        DialCore.XRAY, CoreConflict.XRAY_MUX_LIMIT, verifiedAt(DialCore.XRAY),
+        "Mux.Cool 并发数超出 Xray 的 int16 上限",
+    ) { it.protocol != CoreProtocol.TROJAN && it.mux?.family == MuxFamily.MUX_COOL && it.mux.concurrency > Short.MAX_VALUE },
+    // 新服务端能接收 TCP 复用，但旧服务端会断开连接。保留兼容限制，纯 XUDP 不受影响。
     CombinationRule(
         DialCore.XRAY, CoreConflict.XRAY_XHTTP_MUX_COOL, verifiedAt(DialCore.XRAY),
         "xhttp + Mux.Cool",
-    ) { it.transport == CoreTransport.XHTTP && it.mux?.family == MuxFamily.MUX_COOL },
+    ) { it.protocol != CoreProtocol.TROJAN && it.transport == CoreTransport.XHTTP && it.mux?.family == MuxFamily.MUX_COOL },
     // Vision 流控的其余传输（v26.10.21 回环实测，experiments/core-probe/xray/vision/ 的 VT-*）：客户端出站要求底层
     // 直接是 TLS / REALITY（同上「XTLS only supports TLS and REALITY directly for now.」），ws、grpc（含 REALITY）、httpupgrade、
     // tcp 的 http 头伪装（带 TLS 也不行）与不带 TLS 的 tcp 每次连接都失败，run -test 都不报错。xhttp、h2、quic、未知传输各有

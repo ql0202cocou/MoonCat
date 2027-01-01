@@ -1,54 +1,18 @@
 {
-  "status": "ok",
-  "build": {
-    "mainEntId": 1,
-    "selectorGroupId": -1,
-    "profileTagMap": {},
-    "trafficMap": {
-      "proxy": [
-        1
-      ]
-    },
-    "boxIndexNames": {
-      "outbound[0]": "golden-k1-trojan-xray-mux"
-    },
-    "boxTagNames": {
-      "proxy": "golden-k1-trojan-xray-mux"
-    }
-  },
-  "external": [
-    {
-      "file": "ext-0.xray-plugin.json",
-      "pluginId": "xray-plugin",
-      "controller": null,
-      "tempFiles": [],
-      "hops": [
-        {
-          "index": 0,
-          "chainIndex": 0,
-          "profileId": 1,
-          "port": 41917,
-          "finalAddress": "127.0.0.1",
-          "finalPort": 35315,
-          "inboundTag": "in-0",
-          "outboundTag": "out-0",
-          "localAuth": {
-            "username": "u1af0834432020da6",
-            "password": "p15254d3dde4e42b7f2f4297a3a83c9a8"
-          }
-        }
-      ]
-    }
-  ],
-  "dynamic": {
-    "ports": [
-      41917,
-      35315
-    ],
-    "paths": [],
-    "secrets": [
-      "u1af0834432020da6",
-      "p15254d3dde4e42b7f2f4297a3a83c9a8"
+  "status": "error",
+  "error": {
+    "class": "io.nekohasekai.sagernet.fmt.ProfileBuildException",
+    "message": "golden-k1-trojan-xray-mux: the manually chosen core Xray cannot run this profile: [enableMux, muxType] Xray does not support Trojan with Mux.Cool. Turn off multiplexing.",
+    "causes": [
+      {
+        "class": "java.lang.IllegalStateException",
+        "message": "the manually chosen core Xray cannot run this profile: [enableMux, muxType] Xray does not support Trojan with Mux.Cool. Turn off multiplexing."
+      }
     ]
+  },
+  "dynamic": {
+    "ports": [],
+    "paths": [],
+    "secrets": []
   }
 }

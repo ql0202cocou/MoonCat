@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
 
-// 黄金基线没有走到的 buildXrayOutbound 分支；预期值按改写前（org.json）的代码逻辑推出
+// Xray v26.12.31 的扁平出站和多路复用字段。
 class XrayConfigTest {
 
     private val settings = ExternalCoreSettings(logLevel = 0, ipv6Mode = 0, globalAllowInsecure = false)
@@ -39,8 +39,7 @@ class XrayConfigTest {
     private fun build(bean: VMessBean, settings: ExternalCoreSettings = this.settings): JsonObject =
         JsonParser.parseString(gson.toJson(buildXrayOutbound(bean, "127.0.0.1", 20000, settings))).asJsonObject
 
-    private fun JsonObject.user() = getAsJsonObject("settings").getAsJsonArray("vnext")[0]
-        .asJsonObject.getAsJsonArray("users")[0].asJsonObject
+    private fun JsonObject.target() = getAsJsonObject("settings")
 
     private fun JsonObject.stream() = getAsJsonObject("streamSettings")
 
@@ -56,40 +55,68 @@ class XrayConfigTest {
 
     @Test
     fun `VLESS 的 encryption 为 auto 时不写 flow`() {
-        val user = build(bean(vless = true) { encryption = "auto" }).user()
-        assertJson("""{"id":"00000000-0000-0000-0000-000000000001","encryption":"none"}""", user)
+        val user = build(bean(vless = true) { encryption = "auto" }).target()
+        assertJson("""{"address":"127.0.0.1","port":20000,"id":"00000000-0000-0000-0000-000000000001","encryption":"none"}""", user)
     }
 
     @Test
     fun `VMess 的 encryption 为空时 security 取 auto`() {
-        val user = build(bean(vless = false) { encryption = "" }).user()
-        assertJson("""{"id":"00000000-0000-0000-0000-000000000001","alterId":0,"security":"auto"}""", user)
+        val user = build(bean(vless = false) { encryption = "" }).target()
+        assertJson("""{"address":"127.0.0.1","port":20000,"id":"00000000-0000-0000-0000-000000000001","security":"auto"}""", user)
+    }
+
+    @Test
+    fun `路由后缀原样传递且复用并发数不得超出新版字段上限`() {
+        for (vless in listOf(true, false)) {
+            val routed = bean(vless) { uuid += ":aBcd"; enableMux = true; muxType = MUX_COOL; muxConcurrency = 32767 }
+            val out = build(routed)
+            assertFalse(out.has("mux"))
+            assertTrue(out.target()["id"].asString == routed.uuid)
+            assertEquals(32767, out.target().getAsJsonObject("multiplex")["maxInnerConns"].asInt)
+            routed.muxConcurrency = 32768
+            assertThrows(IllegalStateException::class.java) { build(routed) }
+        }
+    }
+
+    @Test
+    fun `两种 Vision 都不叠加复用池`() {
+        for (flow in listOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")) {
+            val out = build(bean(true) {
+                security = "tls"
+                encryption = flow
+                enableMux = true
+                muxType = MUX_COOL
+                packetEncoding = 2
+            })
+            assertEquals(flow, out.target()["flow"].asString)
+            assertFalse(out.target().has("multiplex"))
+        }
     }
 
     // 有 mux 块就写 xudpProxyUDP443 = allow（Xray 缺省 reject 会丢掉 UDP/443）；只开 xudp 时 TCP 不复用
     @Test
     fun `mux 块总写 xudpProxyUDP443 allow`() {
         assertJson(
-            """{"enabled":true,"concurrency":4,"xudpProxyUDP443":"allow"}""",
-            build(bean(vless = true) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 4 }).getAsJsonObject("mux"),
+            """{"maxInnerConns":4,"xudpProxyUDP443":"allow"}""",
+            build(bean(vless = true) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 4 }).target().getAsJsonObject("multiplex"),
         )
         assertJson(
-            """{"enabled":true,"concurrency":8,"xudpProxyUDP443":"allow"}""",
-            build(bean(vless = false) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 0 }).getAsJsonObject("mux"),
+            """{"maxInnerConns":8,"xudpProxyUDP443":"allow"}""",
+            build(bean(vless = false) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 0 }).target().getAsJsonObject("multiplex"),
         )
         assertJson(
-            """{"enabled":true,"concurrency":-1,"xudpConcurrency":16,"xudpProxyUDP443":"allow"}""",
-            build(bean(vless = true) { packetEncoding = 2 }).getAsJsonObject("mux"),
+            """{"maxInnerConns":0,"xudpMaxInnerConns":16,"xudpProxyUDP443":"allow"}""",
+            build(bean(vless = true) { packetEncoding = 2 }).target().getAsJsonObject("multiplex"),
         )
         assertJson(
-            """{"enabled":true,"concurrency":2,"xudpConcurrency":16,"xudpProxyUDP443":"allow"}""",
-            build(bean(vless = false) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 2; packetEncoding = 2 }).getAsJsonObject("mux"),
+            """{"maxInnerConns":2,"xudpMaxInnerConns":16,"xudpProxyUDP443":"allow"}""",
+            build(bean(vless = false) { enableMux = true; muxType = MUX_COOL; muxConcurrency = 2; packetEncoding = 2 }).target().getAsJsonObject("multiplex"),
         )
         // 不开 mux 也不开 xudp、或 vision 流控：不写 mux 块
-        assertFalse(build(bean(vless = true)).has("mux"))
+        assertFalse(build(bean(vless = true)).target().has("multiplex"))
         assertFalse(
             build(bean(vless = true) { security = "tls"; encryption = StandardV2RayBean.FLOW_VISION; enableMux = true; muxType = MUX_COOL })
-                .has("mux"),
+                .target().has("multiplex"),
         )
     }
 
@@ -442,11 +469,11 @@ class XrayConfigTest {
         }
         val xudp = build(bean(vless = true) { type = "xhttp"; path = "/xh"; packetEncoding = 2 })
         assertJson(
-            """{"enabled":true,"concurrency":-1,"xudpConcurrency":16,"xudpProxyUDP443":"allow"}""",
-            xudp.getAsJsonObject("mux"),
+            """{"maxInnerConns":0,"xudpMaxInnerConns":16,"xudpProxyUDP443":"allow"}""",
+            xudp.target().getAsJsonObject("multiplex"),
         )
         // 其它传输上 Vision 与 Mux.Cool 的行为不变
-        assertTrue(build(bean(vless = true) { enableMux = true; muxType = MUX_COOL }).has("mux"))
+        assertTrue(build(bean(vless = true) { enableMux = true; muxType = MUX_COOL }).target().has("multiplex"))
     }
 
     // header 的值可能是凭据：配置里必须带（Xray 才发得出去），写日志与存进报错文本的路径上都要遮掉

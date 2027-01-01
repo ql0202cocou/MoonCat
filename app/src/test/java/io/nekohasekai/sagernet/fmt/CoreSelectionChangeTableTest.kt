@@ -191,7 +191,7 @@ class CoreSelectionChangeTableTest {
             "报错：this core cannot pin certificates",
             "Xray（pinnedPeerCertSha256；REALITY 下指纹不适用）；Xray 承载不了时（h2 / quic、mux 为 sing-mux、ECH 自动查询、" +
                 "early data 没有头名等）仍拒绝",
-            "D10：Trojan 节点第一次能用证书固定；Trojan 的 mux 变成 Mux.Cool 需要显式选择（存量 sing-mux 留在 sing-box 一侧）",
+            "D10：Trojan 节点第一次能用证书固定；Xray v26.12.31 不支持 Trojan 复用，存量 sing-mux 留在 sing-box 一侧",
             setOf(Result.REJECTED), setOf(Result.XRAY, Result.REJECTED),
         ) { it.isTrojan && it.pin },
         Row(

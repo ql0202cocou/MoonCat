@@ -100,6 +100,14 @@ enum class CoreConflict(
         DialCore.XRAY, GapKind.CORE, listOf(ProfileField.TRANSPORT, ProfileField.ENCRYPTION),
         "Xray cannot run the Vision flow over XHTTP",
     ),
+    XRAY_TROJAN_MUX_COOL(
+        DialCore.XRAY, GapKind.CORE, listOf(ProfileField.ENABLE_MUX, ProfileField.MUX_TYPE),
+        "Xray does not support Trojan with Mux.Cool. Turn off multiplexing.",
+    ),
+    XRAY_MUX_LIMIT(
+        DialCore.XRAY, GapKind.CORE, listOf(ProfileField.MUX_CONCURRENCY),
+        "Xray supports at most 32767 concurrent streams.",
+    ),
     XRAY_XHTTP_MUX_COOL(
         DialCore.XRAY, GapKind.CORE, listOf(ProfileField.TRANSPORT, ProfileField.ENABLE_MUX, ProfileField.MUX_TYPE),
         "Xray cannot combine Mux.Cool with XHTTP; turn mux off (the XUDP packet encoding is fine)",

@@ -22,7 +22,7 @@ import org.junit.Test
 import java.util.Base64
 
 // Trojan 的 Xray 出站（生成器部分）：出站的完整形状、与 VMess / VLESS 共用的传输与 TLS 生成、
-// Trojan 自己的 mux 规则与报错。预期值按 Xray 接受的写法（settings.servers 一项，v26.3.27 与 v26.9.30 配置检查相同）手写
+// Trojan 的扁平配置与复用冲突按 v26.12.31 核对。
 class XrayTrojanConfigTest {
 
     private val settings = ExternalCoreSettings(logLevel = 0, ipv6Mode = 0, globalAllowInsecure = false)
@@ -45,20 +45,20 @@ class XrayTrojanConfigTest {
     private fun assertJson(expected: String, actual: JsonElement) =
         assertEquals(JsonParser.parseString(expected).toString(), actual.toString())
 
-    private val servers = """{"servers":[{"address":"127.0.0.1","port":20000,"password":"fake-trojan-pass-1"}]}"""
+    private val target = """{"address":"127.0.0.1","port":20000,"password":"fake-trojan-pass-1"}"""
     private val realityKey = "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"
     private val mldsa65 = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(1952) { (it * 7).toByte() })
     private val pin = "d2fd6f6b04f88cb7cf03ce84064d413aeefc44b6dad87d0900cb90aeca364325"
 
     @Test
-    fun `tcp 加 tls：servers 一项、不写 flow，TLS 与 VMess 同一套`() {
+    fun `tcp 加 tls：扁平设置、不写 flow，TLS 与 VMess 同一套`() {
         val outbound = build(trojan {
             sni = "sni.example.com"
             alpn = "h2,http/1.1"
             utlsFingerprint = "firefox"
         })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"tcp","security":"tls",
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"tcp","security":"tls",
             "tlsSettings":{"serverName":"sni.example.com","alpn":["h2","http/1.1"],"fingerprint":"firefox"}}}""",
             outbound,
         )
@@ -72,7 +72,7 @@ class XrayTrojanConfigTest {
             realityShortId = "0123abcd"
         })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"tcp","security":"reality",
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"tcp","security":"reality",
             "realitySettings":{"serverName":"www.example.org","publicKey":"$realityKey","shortId":"0123abcd",
             "fingerprint":"chrome"}}}""",
             outbound,
@@ -148,7 +148,7 @@ class XrayTrojanConfigTest {
             path = "/fake"
         })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"tcp","tcpSettings":
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"tcp","tcpSettings":
             {"header":{"type":"http","request":{"path":["/fake"],"headers":{"Host":["a.example.com","b.example.com"]}}}}}}""",
             outbound,
         )
@@ -162,7 +162,7 @@ class XrayTrojanConfigTest {
             realityPubKey = realityKey
             allowInsecure = true
         })
-        assertJson("""{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"tcp"}}""", outbound)
+        assertJson("""{"protocol":"trojan","settings":$target,"streamSettings":{"network":"tcp"}}""", outbound)
     }
 
     @Test
@@ -204,39 +204,21 @@ class XrayTrojanConfigTest {
     }
 
     @Test
-    fun `开 mux 写 Mux_Cool 与 xudpProxyUDP443 allow，packetEncoding 不读`() {
-        val muxed = build(trojan {
-            enableMux = true
-            muxType = MUX_COOL
-            muxConcurrency = 4
-            packetEncoding = 2
-        })
-        assertJson("""{"enabled":true,"concurrency":4,"xudpProxyUDP443":"allow"}""", muxed.getAsJsonObject("mux"))
-        // 没填并发数时取 8，与 VMess / VLESS 相同
-        val fallback = build(trojan {
-            enableMux = true
-            muxType = MUX_COOL
-            muxConcurrency = 0
-        })
-        assertJson("""{"enabled":true,"concurrency":8,"xudpProxyUDP443":"allow"}""", fallback.getAsJsonObject("mux"))
-        // trojan:// 链接带进来的 xudp 不开 mux
-        val xudpOnly = build(trojan { packetEncoding = 2 })
-        assertEquals(listOf("protocol", "settings", "streamSettings"), xudpOnly.keySet().toList())
-    }
-
-    @Test
-    fun `手动 Xray 的 Trojan 开关多路复用后恢复节点仍按保存的设置生成出站`() {
-        val bean = trojan { muxType = MUX_COOL }
+    fun `已有 Trojan 复用配置不会被忽略或自动转换，关闭后可以使用`() {
+        val bean = trojan { muxType = MUX_COOL; enableMux = true; packetEncoding = 2 }
         val profile = ProxyEntity(core = ProxyEntity.CORE_XRAY).putBean(bean)
-        for (enabled in listOf(true, false)) {
-            bean.enableMux = enabled
-            val restored = KryoConverters.deserialize(ProxyEntity(), KryoConverters.serialize(profile))
-            assertEquals(CoreDecision.Selected(DialCore.XRAY, manual = true), restored.coreDecision(false))
-            val saved = requireNotNull(restored.trojanBean)
-            assertEquals(MUX_COOL, saved.muxType)
-            assertEquals(enabled, saved.enableMux)
-            assertEquals(enabled, build(saved).has("mux"))
-        }
+        val restored = KryoConverters.deserialize(ProxyEntity(), KryoConverters.serialize(profile))
+        val saved = requireNotNull(restored.trojanBean)
+        assertEquals(MUX_COOL, saved.muxType)
+        assertEquals(true, saved.enableMux)
+        val rejected = restored.coreDecision(false) as CoreDecision.Rejected
+        assertEquals("XRAY_TROJAN_MUX_COOL", rejected.conflicts.single().id.name)
+        assertThrows(IllegalStateException::class.java) { build(saved) }
+        saved.enableMux = false
+        assertEquals(CoreDecision.Selected(DialCore.XRAY, true), restored.coreDecision(false))
+        val out = build(saved)
+        assertEquals(listOf("protocol", "settings", "streamSettings"), out.keySet().toList())
+        assertJson(target, out.getAsJsonObject("settings"))
     }
 
     private fun buildError(bean: TrojanBean, settings: ExternalCoreSettings = this.settings): String? =
@@ -296,12 +278,8 @@ class XrayTrojanConfigTest {
             path = "example-grpc"
             sni = "sni.example.com"
         }
-        val trojanMux = trojan {
-            password = "fake-trojan-pass-2"
-            enableMux = true
-            muxType = MUX_COOL
-        }
-        val beans = listOf(vmessWs, vlessReality, trojanGrpc, trojanMux)
+        val secondTrojan = trojan { password = "fake-trojan-pass-2" }
+        val beans = listOf(vmessWs, vlessReality, trojanGrpc, secondTrojan)
         // 跳实例的外核按 bean 取（externalCore）：Trojan 与 VMess / VLESS 都是 Xray，合成一组
         val hops = beans.mapIndexed { i, bean ->
             ExternalHop(i, i, i + 1L, bean, 21000 + i, ExternalDialTarget.Mapped(30000 + i), localAuth = auth)
@@ -327,15 +305,15 @@ class XrayTrojanConfigTest {
             written.map { it.asJsonObject.get("protocol").asString },
         )
         assertJson(
-            """{"tag":"out-2","protocol":"trojan","settings":{"servers":[{"address":"127.0.0.1","port":30002,
-            "password":"fake-trojan-pass-1"}]},"streamSettings":{"network":"grpc","grpcSettings":
+            """{"tag":"out-2","protocol":"trojan","settings":{"address":"127.0.0.1","port":30002,
+            "password":"fake-trojan-pass-1"},"streamSettings":{"network":"grpc","grpcSettings":
             {"serviceName":"example-grpc"},"security":"tls","tlsSettings":{"serverName":"sni.example.com"}}}""",
             written[3],
         )
         assertJson(
-            """{"tag":"out-3","protocol":"trojan","settings":{"servers":[{"address":"127.0.0.1","port":30003,
-            "password":"fake-trojan-pass-2"}]},"streamSettings":{"network":"tcp","security":"tls",
-            "tlsSettings":{"serverName":"trojan.example.com"}},"mux":{"enabled":true,"concurrency":1,"xudpProxyUDP443":"allow"}}""",
+            """{"tag":"out-3","protocol":"trojan","settings":{"address":"127.0.0.1","port":30003,
+            "password":"fake-trojan-pass-2"},"streamSettings":{"network":"tcp","security":"tls",
+            "tlsSettings":{"serverName":"trojan.example.com"}}}""",
             written[4],
         )
         // 每个入站按 tag 路由到自己的出站，Trojan 与 VMess / VLESS 没有区别
@@ -355,7 +333,7 @@ class XrayTrojanConfigTest {
     fun `xhttp 无 TLS：host 用 serverAddress 补上`() {
         val outbound = build(trojan { type = "xhttp"; path = "/xh"; security = "none" })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"xhttp",
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"xhttp",
             "xhttpSettings":{"host":"trojan.example.com","path":"/xh","mode":"auto"}}}""",
             outbound,
         )
@@ -374,7 +352,7 @@ class XrayTrojanConfigTest {
             xhttpExtra = """{"xPaddingBytes":"200-400","headers":{"X-K2-Probe":"k2-probe-value"}}"""
         })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"xhttp",
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"xhttp",
             "xhttpSettings":{"path":"/xh","mode":"packet-up","extra":{"headers":{"X-K2-Probe":"k2-probe-value"},
             "xPaddingBytes":"200-400"}},"security":"tls","tlsSettings":{"serverName":"sni.example.com"}}}""",
             outbound,
@@ -392,7 +370,7 @@ class XrayTrojanConfigTest {
             xhttpMode = "stream-one"
         })
         assertJson(
-            """{"protocol":"trojan","settings":$servers,"streamSettings":{"network":"xhttp",
+            """{"protocol":"trojan","settings":$target,"streamSettings":{"network":"xhttp",
             "xhttpSettings":{"host":"cdn.example.net","path":"/xh","mode":"stream-one"},"security":"reality",
             "realitySettings":{"serverName":"www.example.org","publicKey":"$realityKey","fingerprint":"chrome"}}}""",
             outbound,
@@ -405,8 +383,8 @@ class XrayTrojanConfigTest {
             build(trojan { type = "xhttp"; path = "/xh"; enableMux = true; muxType = MUX_COOL })
         }
         assertEquals(
-            "xray-core cannot run this profile: [type, enableMux, muxType] " +
-                "Xray cannot combine Mux.Cool with XHTTP; turn mux off (the XUDP packet encoding is fine)",
+            "xray-core cannot run this profile: [enableMux, muxType] " +
+                "Xray does not support Trojan with Mux.Cool. Turn off multiplexing.",
             e.message,
         )
     }

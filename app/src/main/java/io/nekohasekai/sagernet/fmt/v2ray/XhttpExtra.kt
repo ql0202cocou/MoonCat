@@ -14,7 +14,7 @@ import java.util.Locale
 // XHTTP 的 extra 与 mode 校验。纯函数：不读 DataStore、不碰 Android，导入、编辑器保存与生成器共用。
 //
 // extra 来自远端订阅或分享链接，里面的内容会原样进入 Xray 的 xhttpSettings，所以不能照单全收：
-// 按 Xray SplitHTTPConfig（infra/conf/transport_method.go）的客户端键做白名单；v26.10.31 只加了服务端的 h2Params，v26.11.9 客户端键未变，
+// 按 Xray SplitHTTPConfig（infra/conf/transport_method.go）的客户端键做白名单；v26.12.31 客户端也读 h2Params，尚未纳入允许的字段。
 // 解析后用规范键名与校验过类型的值重建一个新对象，输入里没通过白名单的任何内容都到不了生成器。
 //  - 键名按 ASCII 大小写不敏感匹配（Go 的 encoding/json 大小写不敏感，还会把 Unicode 里的「近似字符」折叠成 ASCII，
 //    如 U+212A 开尔文符号等于 k），所以含非 ASCII 的键一律当未知键拒绝；同一个键的两种大小写写法同时出现算重复；
@@ -161,7 +161,7 @@ private val XMUX_FIELDS = listOf(
     Field("hKeepAlivePeriod", Kind.INT, max = 3600, min = -1),
 )
 
-// 顺序即输出顺序。键名对照 Xray v26.11.9 SplitHTTPConfig 的 json 标签（host / path / mode / downloadSettings / extra 与服务端的 h2Params 不在其中）
+// 顺序即输出顺序。键名对照 Xray v26.12.31 SplitHTTPConfig 的 json 标签（host / path / mode / downloadSettings / extra 与 h2Params 不在其中）
 private val EXTRA_FIELDS = listOf(
     Field("headers", Kind.HEADERS),
     Field("xPaddingBytes", Kind.RANGE, max = 65_536),
@@ -271,7 +271,7 @@ private fun readValue(reader: JsonReader, path: List<String>, field: Field): Jso
         JsonPrimitive(reader.nextBoolean())
     }
 
-    Kind.RANGE -> readRange(reader, path, field.max)
+    Kind.RANGE -> readRange(reader, path, field)
 
     Kind.INT -> {
         val value = readInteger(reader, path) ?: throw reject(path, XhttpRejection.NOT_INTEGER)
@@ -312,7 +312,7 @@ private val RANGE_TEXT = Regex("^([0-9]{1,12})(?:-([0-9]{1,12}))?$")
 
 // Xray 的 Int32Range：整数，或 "from-to" 字符串（空串是 0）。只接受非负；from > to 时 Xray 会对调，规范化时同样对调。
 // 输出：两端相等写整数，否则写 "from-to"
-private fun readRange(reader: JsonReader, path: List<String>, max: Long): JsonElement {
+private fun readRange(reader: JsonReader, path: List<String>, field: Field): JsonElement {
     val (from, to) = when (reader.peek()) {
         JsonToken.NUMBER -> {
             val value = readInteger(reader, path) ?: throw reject(path, XhttpRejection.NOT_INTEGER)
@@ -336,7 +336,10 @@ private fun readRange(reader: JsonReader, path: List<String>, max: Long): JsonEl
     if (from < 0 || to < 0) throw reject(path, XhttpRejection.OUT_OF_RANGE)
     val low = minOf(from, to)
     val high = maxOf(from, to)
-    if (high > max) throw reject(path, XhttpRejection.OUT_OF_RANGE)
+    // 单个 0 保留核心默认值；启用上传大小范围时两端都必须为正数。
+    if (high > field.max || field.name == "scMaxEachPostBytes" && low == 0L && high > 0) {
+        throw reject(path, XhttpRejection.OUT_OF_RANGE)
+    }
     return if (low == high) JsonPrimitive(low) else JsonPrimitive("$low-$high")
 }
 

@@ -1,7 +1,7 @@
 {
   "formatVersion": 3,
   "id": "k1-trojan-xray-mux-cool",
-  "description": "Trojan 手动指定 Xray + Mux.Cool（D10）",
+  "description": "Trojan 手动指定 Xray + Mux.Cool，应报错",
   "mainProfileId": 1,
   "settings": [
     {

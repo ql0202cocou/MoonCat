@@ -68,7 +68,7 @@ enum class KnownDifference(
         mapOf(
             DialCore.XRAY to "不带 X25519MLKEM768 的指纹（ios、edge、qq、360、android、hellochrome_120、hellofirefox_120、" +
                 "helloios_14、hello360_11_0 等）连 v26.9.8 以上的服务端必然失败，客户端报 received real certificate" +
-                "（android、360 自报不支持 TLS 1.3）；random / randomized 看抽到的模板，时通时不通",
+                "（android、360 自报不支持 TLS 1.3）。v26.12.31 的 random 只从五个现代模板中抽取，randomized 的结果仍有变化",
             DialCore.SING_BOX to "同样取决于指纹：chrome、firefox、safari 连 v26.11.9 服务端能通，ios、edge 失败" +
                 "（1.14.6-neko-1 回环实测）；randomized 的权重让首包总带 X25519MLKEM768（SING_BOX_UTLS_RANDOMIZED_SEED）；" +
                 "1.14.4 及以前任何指纹都去掉 X25519MLKEM768",
@@ -80,7 +80,7 @@ enum class KnownDifference(
     UTLS_DEFAULT(
         listOf(ProfileField.UTLS_FINGERPRINT),
         mapOf(
-            DialCore.XRAY to "没填指纹时用 uTLS chrome（GetFingerprint(\"\")）；v26.11.9 的 chrome / hellochrome_auto 为 Chrome 155，" +
+            DialCore.XRAY to "没填指纹时用 uTLS chrome（GetFingerprint(\"\")）；v26.12.31 的 chrome / hellochrome_auto 为 Chrome 155，" +
                 "显式 hellochrome_133 仍使用旧模板",
             DialCore.SING_BOX to "没填指纹时用 Go 标准 TLS（REALITY 除外：生成器补 chrome）",
         ),
@@ -123,13 +123,14 @@ enum class KnownDifference(
     V2RAY_ID_MAPPING(
         listOf(ProfileField.UUID),
         mapOf(
-            DialCore.XRAY to "id 按 common/uuid ParseString 解析：1–30 字节的非 UUID 串用 UUIDv5（命名空间全零）映射；" +
+            DialCore.XRAY to "ID 末尾冒号后恰好四个字符时，须为十六进制，按路由值覆盖 UUID 第三组。" +
+                "其余部分按 common/uuid ParseString 解析：1–30 字节的非 UUID 串用 UUIDv5（命名空间全零）映射；" +
                 "空串、31 字节以上的非 UUID 串、32–36 字节里的非十六进制字符报错；32–36 字节时逐组读十六进制、" +
                 "每组前的连字符可有可无、读满 32 位后其余字符不看",
             DialCore.SING_BOX to "id 按 gofrs/uuid FromString 解析（固定的 sing-vmess 的 VMess 与 VLESS 客户端）：" +
                 "只认 32 / 36 位与带花括号、urn:uuid: 前缀的写法，其余一律用同样的 UUIDv5 映射，从不报错",
         ),
-        "Xray 拒绝的格式只允许 sing-box；两侧都能读却映射成不同身份时须手动选核。标准 UUID 与短别名照常自动选核。",
+        "Xray 拒绝的格式只允许 sing-box；两侧都能读却映射成不同身份时须手动选核。没有路由后缀的标准 UUID 与短别名照常自动选核。",
         DifferenceDecision.DECIDED,
     ),
     MUX_COOL_PADDING(
@@ -144,12 +145,11 @@ enum class KnownDifference(
     XRAY_MUX_CONCURRENCY(
         listOf(ProfileField.ENABLE_MUX, ProfileField.MUX_TYPE, ProfileField.MUX_CONCURRENCY),
         mapOf(
-            DialCore.XRAY to "v26.11.9 的 Mux.Cool 把 concurrency 0–128 都提升为 128，显式 1–127 也不保留；负数仍关闭 TCP 复用。" +
-                "xudpConcurrency 不抬高，TCP / XUDP 的单连接累计复用上限为 1024",
-            DialCore.SING_BOX to "sing-mux 将 muxConcurrency 写成 max_streams，不做 Xray 的最低 128 调整；两者协议族不能互换",
+            DialCore.XRAY to "settings.multiplex 的 maxInnerConns 与 xudpMaxInnerConns 分别控制 TCP 与 XUDP。" +
+                "v26.12.31 只有 XDRIVE 强制至少 128，普通传输的累计复用上限默认 1024",
+            DialCore.SING_BOX to "sing-mux 将 muxConcurrency 写成 max_streams，两者协议族不能互换",
         ),
-        "连接复用策略差异，不改变安全校验与协议族。生成器保留配置原值，不为规避上游行为而自动换核或改写节点；" +
-            "上游 #7375 的修复尚未进入此固定版本，后续升级须复核",
+        "生成器保留显式的正并发数，未指定时用 8。只开 XUDP 时 TCP 并发写 0。",
         DifferenceDecision.BY_PRINCIPLE,
     ),
     VISION_MUX(
@@ -248,7 +248,7 @@ enum class KnownDifference(
     XRAY_MUX_UDP443(
         listOf(ProfileField.ENABLE_MUX, ProfileField.PACKET_ENCODING),
         mapOf(
-            DialCore.XRAY to "有 mux 块（开了 Mux.Cool 或 xudp）时生成器写 xudpProxyUDP443: allow，UDP/443 与其它 UDP 一样经 mux " +
+            DialCore.XRAY to "有 multiplex 块（开了 Mux.Cool 或 xudp）时生成器写 xudpProxyUDP443: allow，UDP/443 与其它 UDP 一样经 mux " +
                 "转发；不写时 Xray 缺省 reject，且拒绝记录只在 info 级",
             DialCore.SING_BOX to "sing-mux 照常转发 UDP/443",
         ),

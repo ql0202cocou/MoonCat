@@ -32,10 +32,23 @@ enum class CoreTransport { TCP, HTTP_HEADER, H2, WS, QUIC, GRPC, HTTPUPGRADE, XH
 // 两种核心的 ID 解析结果，只保存类别，避免将凭据带进需求与诊断。
 enum class V2RayIdMapping { COMMON, XRAY_REJECTED, CORE_DEPENDENT }
 
+internal val xrayRouteSuffix = Regex("[0-9A-Fa-f]{4}")
 private val compactId = Regex("[0-9A-Fa-f]{32}")
 private val xrayIdPrefix = Regex("-?[0-9A-Fa-f]{8}(-?[0-9A-Fa-f]{4}){3}-?[0-9A-Fa-f]{12}")
 
 internal fun v2rayIdMapping(id: String): V2RayIdMapping {
+    // v26.12.31 只把最后一个冒号后恰好四个字符当作路由后缀。sing-box 仍按完整 ID 映射。
+    if (id.length > 41) return V2RayIdMapping.XRAY_REJECTED
+    val colon = id.lastIndexOf(':')
+    if (colon >= 0 && id.codePointCount(colon + 1, id.length) == 4) {
+        if (!xrayRouteSuffix.matches(id.substring(colon + 1))) return V2RayIdMapping.XRAY_REJECTED
+        if (plainIdMapping(id.substring(0, colon)) == V2RayIdMapping.XRAY_REJECTED) return V2RayIdMapping.XRAY_REJECTED
+        return V2RayIdMapping.CORE_DEPENDENT
+    }
+    return plainIdMapping(id)
+}
+
+private fun plainIdMapping(id: String): V2RayIdMapping {
     // Xray 以 UTF-8 字节计长度，32–36 字节时读取五组十六进制数，忽略剩余尾缀。
     if (id.length > 36) return V2RayIdMapping.XRAY_REJECTED
     return when (id.toByteArray(Charsets.UTF_8).size) {
@@ -56,7 +69,7 @@ enum class EchMode { INLINE, AUTO_QUERY }
 enum class MuxFamily { SING_MUX, MUX_COOL, UNKNOWN }
 
 // 生效的 mux：enableMux 为真且不是 vision 流控
-data class MuxRequirement(val family: MuxFamily, val muxType: Int)
+data class MuxRequirement(val family: MuxFamily, val muxType: Int, val concurrency: Int)
 
 enum class PacketEncodingRequirement { PACKETADDR, XUDP, UNKNOWN }
 
@@ -243,7 +256,7 @@ private fun standardRequirements(
         ech = if (tlsOn && bean.enableECH == true) {
             if (bean.echConfig.isNullOrBlank()) EchMode.AUTO_QUERY else EchMode.INLINE
         } else null,
-        mux = if (bean.enableMux == true && !bean.isVisionFlow) muxRequirement(bean.muxType ?: MUX_H2MUX) else null,
+        mux = if (bean.enableMux == true && !bean.isVisionFlow) muxRequirement(bean.muxType ?: MUX_H2MUX, bean.muxConcurrency ?: 0) else null,
         // Trojan 没有 packet encoding，两个核心都不读这个字段（trojan:// 链接可能带进来）
         packetEncoding = if (!v2rayFamily) null else when (packetEncodingValue) {
             0 -> null
@@ -262,7 +275,7 @@ private fun standardRequirements(
     )
 }
 
-private fun muxRequirement(muxType: Int) = MuxRequirement(muxFamilyOf(muxType), muxType)
+private fun muxRequirement(muxType: Int, concurrency: Int) = MuxRequirement(muxFamilyOf(muxType), muxType, concurrency)
 
 // muxType 属于哪个协议族；能力表与编辑器的 mux 选项（MuxTypeChoices）共用这一个划分
 fun muxFamilyOf(muxType: Int): MuxFamily = when (muxType) {

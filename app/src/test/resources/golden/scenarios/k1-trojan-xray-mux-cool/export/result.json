@@ -1,15 +1,18 @@
 {
-  "status": "ok",
-  "exportName": "profiles.txt",
-  "dynamic": {
-    "ports": [
-      46551,
-      42655
-    ],
-    "paths": [],
-    "secrets": [
-      "u69eaf323633faf4e",
-      "p08af9bc2965c87a96c8ee743b4e469e9"
+  "status": "error",
+  "error": {
+    "class": "io.nekohasekai.sagernet.fmt.ProfileBuildException",
+    "message": "golden-k1-trojan-xray-mux: the manually chosen core Xray cannot run this profile: [enableMux, muxType] Xray does not support Trojan with Mux.Cool. Turn off multiplexing.",
+    "causes": [
+      {
+        "class": "java.lang.IllegalStateException",
+        "message": "the manually chosen core Xray cannot run this profile: [enableMux, muxType] Xray does not support Trojan with Mux.Cool. Turn off multiplexing."
+      }
     ]
+  },
+  "dynamic": {
+    "ports": [],
+    "paths": [],
+    "secrets": []
   }
 }

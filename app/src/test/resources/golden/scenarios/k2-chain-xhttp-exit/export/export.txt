@@ -197,13 +197,9 @@
       "tag": "out-0",
       "protocol": "trojan",
       "settings": {
-        "servers": [
-          {
-            "address": "127.0.0.1",
-            "port": 39775,
-            "password": "golden-pass-trojan"
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 39775,
+        "password": "golden-pass-trojan"
       },
       "streamSettings": {
         "network": "xhttp",

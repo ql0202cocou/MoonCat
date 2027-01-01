@@ -30,27 +30,17 @@
       "tag": "out-0",
       "protocol": "vmess",
       "settings": {
-        "vnext": [
-          {
-            "address": "127.0.0.1",
-            "port": 45821,
-            "users": [
-              {
-                "id": "5a0c1e2f-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
-                "alterId": 0,
-                "security": "chacha20-poly1305"
-              }
-            ]
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 45821,
+        "id": "5a0c1e2f-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
+        "security": "chacha20-poly1305",
+        "multiplex": {
+          "maxInnerConns": 3,
+          "xudpProxyUDP443": "allow"
+        }
       },
       "streamSettings": {
         "network": "tcp"
-      },
-      "mux": {
-        "enabled": true,
-        "concurrency": 3,
-        "xudpProxyUDP443": "allow"
       }
     }
   ],

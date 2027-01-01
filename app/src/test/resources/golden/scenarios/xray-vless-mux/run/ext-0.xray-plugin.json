@@ -30,18 +30,14 @@
       "tag": "out-0",
       "protocol": "vless",
       "settings": {
-        "vnext": [
-          {
-            "address": "127.0.0.1",
-            "port": 36567,
-            "users": [
-              {
-                "id": "6b1d2f3a-4c5e-4f7a-9b0c-1d2e3f4a5b6c",
-                "encryption": "none"
-              }
-            ]
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 36567,
+        "id": "6b1d2f3a-4c5e-4f7a-9b0c-1d2e3f4a5b6c",
+        "encryption": "none",
+        "multiplex": {
+          "maxInnerConns": 8,
+          "xudpProxyUDP443": "allow"
+        }
       },
       "streamSettings": {
         "network": "tcp",
@@ -49,11 +45,6 @@
         "tlsSettings": {
           "serverName": "vless.example.com"
         }
-      },
-      "mux": {
-        "enabled": true,
-        "concurrency": 8,
-        "xudpProxyUDP443": "allow"
       }
     }
   ],

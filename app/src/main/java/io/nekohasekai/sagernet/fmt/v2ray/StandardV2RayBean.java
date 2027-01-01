@@ -470,9 +470,9 @@ public abstract class StandardV2RayBean extends AbstractBean {
         return false;
     }
 
-    // for VLESS, `encryption` holds the flow value
+    // VLESS 的 encryption 存放流控，两个 Vision 变体都不能叠加复用。
     public boolean isVisionFlow() {
-        return isVLESS() && FLOW_VISION.equals(encryption);
+        return isVLESS() && (FLOW_VISION.equals(encryption) || (FLOW_VISION + "-udp443").equals(encryption));
     }
 
 }

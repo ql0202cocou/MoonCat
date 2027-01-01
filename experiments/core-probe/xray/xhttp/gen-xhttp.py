@@ -102,7 +102,7 @@ l("dump-host-domain", lb(server=False, cx=cli_xhttp(host="node.example.com")), "
 l("dump-host-v6-raw", lb(server=False, cx=cli_xhttp(host="2001:db8::1")), "dump", "dump:-HOST= && log:+invalid port", "1", "host 写不带方括号的 IPv6：Xray 构造不出请求（invalid port），一个请求都发不出去 → 生成器必须写带方括号的形式")
 l("dump-host-v6-bracket", lb(server=False, cx=cli_xhttp(host="[2001:db8::1]")), "dump", "dump:+Host: [2001:db8::1]", "1", "host 写带方括号的 IPv6")
 d6 = lb(server=False)
-d6["outbounds"][1]["settings"]["vnext"][0]["address"] = "::1"
+d6["outbounds"][1]["settings"]["address"] = "::1"
 l("dump-direct-v6-addr", d6, "dump", "dump:+Host: [::1]", "1", "对照：直连 IPv6 地址、host 为空时 Xray 自己发的 Host 形态（天然形态）", args="-listen [::1]:32000")
 l("dump-host-with-port", lb(server=False, cx=cli_xhttp(host="node.example.com:8443")), "dump", "dump:+Host: node.example.com:8443", "1", "host 带端口：原样")
 l("dump-extra-headers", lb(server=False, cx=cli_xhttp(extra=EXTRA_CANON)), "dump", "dump:+X-K2-Probe: k2-probe-value", "6", "extra.headers 真的发出去了")
@@ -130,7 +130,7 @@ l("tls-nohost-sni-differs", lb(sec="tls", sx={"path": "/xh", "host": "other.exam
 l("tls-explicit-host", lb(sec="tls", sx={"path": "/xh", "host": "cdn.example.net"}, cx=cli_xhttp(host="cdn.example.net")), "tcp", "PASS", "2", "显式 host 优先于 SNI")
 l("tls-explicit-host-vs-sni", lb(sec="tls", sx=SH, cx=cli_xhttp(host="cdn.example.net")), "tcp", "FAIL", "2", "显式 host ≠ 服务端 host → 被拒（显式 host 压过 SNI）")
 a = lb(sec="tls", sx=SH)
-a["outbounds"][1]["settings"]["vnext"][0]["address"] = "localhost"
+a["outbounds"][1]["settings"]["address"] = "localhost"
 l("tls-addr-localhost-sni", a, "tcp", "PASS", "2", "拨号地址是 localhost、serverName 是 node.example.com、host 为空：Host 取 serverName 而不是拨号地址（若 FAIL 则取地址）")
 l("tls-nohost-nosni", lb(sec="tls", sx={"path": "/xh", "host": "127.0.0.1"}, strm_kw={"sni": None}), "tcp", "PASS", "2", "没有 serverName 时 Host 回落到拨号地址（应用里 sni 为空会兜底成 serverAddress，不会走到这里）")
 l("reality-nohost-sni", lb(sec="reality", sx=SH), "tcp", "PASS && log:+" + "host node.example.com", "2", "REALITY：host 为空，Host 取 serverName")
@@ -151,9 +151,10 @@ l("h3-mapped-tcponly", lb(sec="tls", sx=SH, srv_kw=H3S, strm_kw={"alpn": ["h3"]}
 l("h3-mapped-udponly", lb(sec="tls", sx=SH, srv_kw=H3S, strm_kw={"alpn": ["h3"]}, mapping="udp"), "tcp", "PASS && log:+HTTP version 3", "3", "转发入口只有 UDP 也通（QUIC 不用 TCP）")
 l("h3-client-h2-to-h3-server", lb(sec="tls", sx=SH, srv_kw=H3S, strm_kw={"alpn": ["h2"]}), "tcp", "FAIL", "3", "对照：服务端只开 h3，客户端走 h2 → 不通")
 l("h3-server-h2h3", lb(sec="tls", sx=SH, srv_kw={"alpn": ["h3", "h2", "http/1.1"]}, strm_kw={"alpn": ["h2"]}), "tcp", "PASS", "3", "服务端 h3+h2，客户端 h2")
-l("h2-explicit", lb(sec="tls", sx=SH, strm_kw={"alpn": ["h2"]}), "tcp", "PASS && log:+HTTP version 2", "3", "客户端 alpn=[h2]")
-l("h2-default", lb(sec="tls", sx=SH), "tcp", "PASS && log:+HTTP version 2", "3", "客户端不写 alpn")
-l("h1-alpn", lb(sec="tls", sx=SH, strm_kw={"alpn": ["http/1.1"]}), "tcp", "FAIL && log:+HTTP version 1.1 && log:+bogus greeting", "3", "客户端 alpn=[http/1.1]：Xray 客户端走 HTTP/1.1 over TLS，Xray 服务端只按 h2 处理（bogus greeting）→ 不通；只有前面是 CDN / 反代的服务端才可能收")
+# TLS 走 ALPNTransport，日志记录拨号策略 auto，协商后的协议由连接决定。
+l("h2-explicit", lb(sec="tls", sx=SH, strm_kw={"alpn": ["h2"]}), "tcp", "PASS && log:+HTTP version auto", "3", "客户端 alpn=[h2]")
+l("h2-default", lb(sec="tls", sx=SH), "tcp", "PASS && log:+HTTP version auto", "3", "客户端不写 alpn")
+l("h1-alpn", lb(sec="tls", sx=SH, strm_kw={"alpn": ["http/1.1"]}), "tcp", "PASS && log:+HTTP version auto", "3", "默认 uTLS 指纹即使指定 HTTP/1.1 仍可协商 h2")
 
 # ============ 4. Vision
 l("vision-tls-xhttp", lb(sec="tls", sx=SH, server_flow="xtls-rprx-vision", cli_kw={"flow": "xtls-rprx-vision"}), "tcp", "FAIL && log:+XTLS only supports TLS and REALITY directly for now", "4", "Vision + xhttp + TLS：每次连接都失败")
@@ -162,18 +163,18 @@ l("vision-udp443-tls-xhttp", lb(sec="tls", sx=SH, server_flow="xtls-rprx-vision"
 l("novision-tls-xhttp", lb(sec="tls", sx=SH), "tcp", "PASS", "4", "对照：同样的节点不带 flow → 通")
 
 # ============ 5. Mux.Cool 与 XUDP
-MUXC = {"enabled": True, "concurrency": 8, "xudpProxyUDP443": "allow"}
-XUDP = {"enabled": True, "concurrency": -1, "xudpConcurrency": 16, "xudpProxyUDP443": "allow"}
+MUXC = {"maxInnerConns": 8, "xudpProxyUDP443": "allow"}
+XUDP = {"maxInnerConns": 0, "xudpMaxInnerConns": 16, "xudpProxyUDP443": "allow"}
 for proto in ("vless", "vmess", "trojan"):
-    l(f"mux-cool-{proto}", lb(proto=proto, cli_kw={"mux": MUXC}, loglevel="debug"), "tcp", "FAIL", "5", f"{proto} + xhttp + Mux.Cool：TCP 能不能通（服务端的反应见日志）")
-    l(f"mux-cool-tls-{proto}", lb(proto=proto, sec="tls", sx=SH, cli_kw={"mux": MUXC}, loglevel="debug"), "tcp", "FAIL", "5", f"{proto} + xhttp + TLS + Mux.Cool")
-    l(f"mux-xudponly-tcp-{proto}", lb(proto=proto, sec="tls", sx=SH, cli_kw={"mux": XUDP}, loglevel="debug"), "tcp", "PASS", "5", f"{proto}：只开 XUDP（concurrency=-1），TCP 不复用 → 通")
+    l(f"mux-cool-{proto}", lb(proto=proto, cli_kw={"mux": MUXC}, loglevel="debug"), "tcp", "PASS", "5", f"{proto} 新版服务端接受复用，Trojan 忽略此字段")
+    l(f"mux-cool-tls-{proto}", lb(proto=proto, sec="tls", sx=SH, cli_kw={"mux": MUXC}, loglevel="debug"), "tcp", "PASS", "5", f"{proto} + xhttp + TLS + Mux.Cool")
+    l(f"mux-xudponly-tcp-{proto}", lb(proto=proto, sec="tls", sx=SH, cli_kw={"mux": XUDP}, loglevel="debug"), "tcp", "PASS", "5", f"{proto}：只开 XUDP（maxInnerConns=0），TCP 不复用 → 通")
 l("mux-xudponly-udp-vless", lb(proto="vless", sec="tls", sx=SH, cli_kw={"mux": XUDP}, udp_client=True, loglevel="debug"), "udp", "UDP:REPLY", "5", "VLESS：XUDP 承载 UDP，经 xhttp → 服务端 → 回显",
   args=UDP_ARGS)
 l("mux-xudponly-udp-vmess", lb(proto="vmess", sec="tls", sx=SH, cli_kw={"mux": XUDP}, udp_client=True, loglevel="debug"), "udp", "UDP:REPLY", "5", "VMess：同",
   args=UDP_ARGS)
 l("nomux-udp-vless", lb(proto="vless", sec="tls", sx=SH, udp_client=True, loglevel="debug"), "udp", "UDP:REPLY", "5", "对照：不写 mux，UDP（5353）默认走 XUDP", args=UDP_ARGS)
-l("mux-cool-udp-vless", lb(proto="vless", sec="tls", sx=SH, cli_kw={"mux": MUXC}, udp_client=True, loglevel="debug"), "udp", "UDP:REPLY", "5", "Mux.Cool 下的 UDP 仍由 XUDP 承载，能通（失败的是 Mux.Cool 里的 TCP 子连接）", args=UDP_ARGS)
+l("mux-cool-udp-vless", lb(proto="vless", sec="tls", sx=SH, cli_kw={"mux": MUXC}, udp_client=True, loglevel="debug"), "udp", "UDP:REPLY", "5", "Mux.Cool 下的 UDP 仍由 XUDP 承载，能通", args=UDP_ARGS)
 
 # ============ 6. extra 往返
 l("extra-canonical-vless", lb(sec="tls", sx=SH, cx=cli_xhttp(extra=EXTRA_CANON)), "tcp", "PASS", "6", "规范 extra（headers + xPaddingBytes + xmux）× 默认服务端：通")
@@ -264,11 +265,11 @@ t("padding-swap-pb", tcfg(cli_xhttp(extra={"xPaddingBytes": "500-300"})), "pb", 
 t("download-settings-pb", tcfg(cli_xhttp(extra={"downloadSettings": {"address": "dl.example.org", "port": 443, "network": "xhttp"}})), "pb", "PB:+dl.example.org", "6", "downloadSettings 被解析并生效（独立拨号目标）→ 校验器必须拒绝，生成器不写")
 t("xhttp-reality", tcfg(cli_xhttp(path="/xh"), sec="reality"), "test", "OK", "2", "xhttp + REALITY 通过")
 vis = tcfg(cli_xhttp())
-vis["outbounds"][1]["settings"]["vnext"][0]["users"][0]["flow"] = "xtls-rprx-vision"
+vis["outbounds"][1]["settings"]["flow"] = "xtls-rprx-vision"
 t("xhttp-vision-test", vis, "test", "OK", "4", "run -test 不拒绝 xhttp + Vision（只在运行时失败，所以必须靠应用的冲突规则挡）")
 mx = tcfg(cli_xhttp())
-mx["outbounds"][1]["mux"] = MUXC
-t("xhttp-mux-test", mx, "test", "OK", "5", "run -test 不拒绝 xhttp + Mux.Cool（同上）")
+mx["outbounds"][1]["settings"]["multiplex"] = MUXC
+t("xhttp-mux-test", mx, "test", "OK", "5", "新服务端接受 TCP 复用，客户端给出警告")
 h3 = lb(server=False, sec="tls", strm_kw={"alpn": ["h3"]})
 t("xhttp-alpn-h3-test", h3, "test", "OK", "3", "alpn=[h3] 配置通过")
 t("xhttp-reality-alpn-test", lb(server=False, sec="reality"), "test", "OK", "3", "REALITY 无 alpn 键")
@@ -301,13 +302,13 @@ for m in ("packet-up", "stream-up", "stream-one"):
 extra_samples = {f.removesuffix(".json") for f in os.listdir(GENOUT)} - {g[0] for g in G}
 assert not extra_samples, f"genout/ 里这些样本没有用例：{sorted(extra_samples)}"
 
-# v26.11.9 复核 v26.10.31 引入的行为；追加编号，不改应用 extra 白名单。
+# v26.12.31 客户端也读 h2Params，应用仍只接收已核对的字段。
 for sec in ("none", "tls"):
     l(f"options-uplink-{sec}", lb(sec=sec, cx=cli_xhttp(mode="packet-up", extra={"uplinkHTTPMethod": "OPTIONS"})),
       "tcp", "PASS", "20", "不带 Access-Control-Request-Method 的 OPTIONS 作为正常上行")
 for sec in ("tls", "reality"):
-    l(f"h2params-client-ignored-{sec}", lb(sec=sec, cx=cli_xhttp(extra={"h2Params": "invalid-type"})),
-      "tcp", "PASS", "20", "客户端连不可解码为 HTTP2Config 的 h2Params 也忽略；仅服务端 ListenXH 读取")
+    l(f"h2params-client-invalid-{sec}", lb(sec=sec, cx=cli_xhttp(extra={"h2Params": "invalid-type"})),
+      "tcp", "FAIL && log:+failed to parse HTTP2Config", "20", "新版客户端解析 h2Params，拒绝错误类型")
 
 # 上面 options-uplink 两条只证明连接成功：去掉 extra 后与普通 packet-up 用例相同。追加编号，不改已有用例。
 # 客户端实际用的上行方法由 httpdump 直接观察。方法只取决于 uplinkHTTPMethod，与安全层无关（Xray v26.11.9
@@ -318,6 +319,13 @@ l("dump-uplink-options", lb(server=False, cx=cli_xhttp(mode="packet-up", extra={
   f"dump:+{UPLINK[0]} && dump:-{UPLINK[1]}", "20", "uplinkHTTPMethod=OPTIONS：上行请求确实用 OPTIONS，没有 POST")
 l("dump-uplink-post", lb(server=False, cx=cli_xhttp(mode="packet-up")), "dump",
   f"dump:+{UPLINK[1]} && dump:-{UPLINK[0]}", "20", "对照：不设 uplinkHTTPMethod 时上行是 POST")
+
+# 仅启用 h2 的对端，确认 auto 日志对应的连接能完成实际请求。
+l("alpn-h2-only", lb(sec="tls", sx=SH, srv_kw={"alpn": ["h2"]}), "tcp",
+  "PASS && log:+HTTP version auto", "3", "默认客户端与只提供 h2 的服务端")
+
+for value, slug, expected in [(0, "default", "OK"), ("1-100", "valid", "OK"), ("0-100", "zero-low", "ERR:`scMaxEachPostBytes` must be greater than 0")]:
+    t("post-bytes-" + slug, tcfg(cli_xhttp(extra={"scMaxEachPostBytes": value})), "test", expected, "20", "单个零表示默认值，正数范围的下限不得为零")
 
 write_suite(LBGEN, "XG", LOOPBACK_COLUMNS, G)
 write_suite(TEST, "XT", TEST_COLUMNS, T)

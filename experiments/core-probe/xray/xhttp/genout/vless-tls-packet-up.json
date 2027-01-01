@@ -1,18 +1,10 @@
 {
   "protocol": "vless",
   "settings": {
-    "vnext": [
-      {
-        "address": "127.0.0.1",
-        "port": 32000,
-        "users": [
-          {
-            "id": "64d988ac-52d8-4e06-8fff-a5120f441a72",
-            "encryption": "none"
-          }
-        ]
-      }
-    ]
+    "address": "127.0.0.1",
+    "port": 32000,
+    "id": "64d988ac-52d8-4e06-8fff-a5120f441a72",
+    "encryption": "none"
   },
   "streamSettings": {
     "network": "xhttp",

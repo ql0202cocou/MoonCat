@@ -106,50 +106,30 @@ fun buildXrayOutbound(
     settings: ExternalCoreSettings,
 ): LinkedHashMap<String, Any?> {
     requireXrayCarries(TYPE_VMESS, bean, settings.globalAllowInsecure)
-    val user = LinkedHashMap<String, Any?>().apply {
-        put("id", bean.uuid)
-        if (bean.isVLESS) {
-            put("encryption", "none")
-            if (bean.encryption.isNotBlank() && bean.encryption != "auto") {
-                put("flow", bean.encryption)
-            }
-        } else {
-            put("alterId", bean.alterId)
-            put("security", bean.encryption.takeIf { it.isNotBlank() } ?: "auto")
+    val target = linkedMapOf<String, Any?>("address" to dialAddress, "port" to dialPort, "id" to bean.uuid)
+    if (bean.isVLESS) {
+        target["encryption"] = "none"
+        if (bean.encryption.isNotBlank() && bean.encryption != "auto") target["flow"] = bean.encryption
+    } else {
+        target["security"] = bean.encryption.ifBlank { "auto" }
+    }
+    // 新版忽略出站顶层的 mux。纯 XUDP 用零关闭 TCP 复用，UDP/443 显式放行，交给应用路由。
+    if (!bean.isVisionFlow && (bean.enableMux || bean.packetEncoding == 2)) {
+        target["multiplex"] = linkedMapOf<String, Any?>(
+            "maxInnerConns" to if (bean.enableMux) bean.muxConcurrency.takeIf { it > 0 } ?: 8 else 0,
+        ).apply {
+            if (bean.packetEncoding == 2) put("xudpMaxInnerConns", 16)
+            put("xudpProxyUDP443", "allow")
         }
     }
-
-    return LinkedHashMap<String, Any?>().apply {
-        put("protocol", if (bean.isVLESS) "vless" else "vmess")
-        put("settings", LinkedHashMap<String, Any?>().apply {
-            put("vnext", ArrayList<Any?>().apply {
-                add(LinkedHashMap<String, Any?>().apply {
-                    put("address", dialAddress)
-                    put("port", dialPort)
-                    put("users", ArrayList<Any?>().apply { add(user) })
-                })
-            })
-        })
-        put("streamSettings", buildXrayStreamSettings(bean))
-        // packetEncoding = xudp 经 Xray 的 mux 配置表达（xudpConcurrency）；Xray 没有 packetaddr。另外 Xray 的 VMess / VLESS
-        // 出站默认就把 53、443 端口以外的 UDP 改走 XUDP，与 packetEncoding 无关。vision 流控不支持 mux，整个不写。
-        // 写了 mux 块就写 xudpProxyUDP443 = allow，见 xrayMuxUdp443
-        if (!bean.isVisionFlow && (bean.enableMux || bean.packetEncoding == 2)) {
-            put("mux", LinkedHashMap<String, Any?>().apply {
-                put("enabled", true)
-                // 只开 xudp 时写 -1：TCP 不复用，只把 UDP 改走 XUDP（与 sing-box 的 packet_encoding 含义相同）；
-                // TCP 走 Mux.Cool 要显式开 enableMux
-                put("concurrency", if (bean.enableMux) bean.xrayMuxConcurrency() else -1)
-                if (bean.packetEncoding == 2) put("xudpConcurrency", 16)
-                xrayMuxUdp443()
-            })
-        }
-    }
+    return linkedMapOf(
+        "protocol" to if (bean.isVLESS) "vless" else "vmess",
+        "settings" to target,
+        "streamSettings" to buildXrayStreamSettings(bean),
+    )
 }
 
-// Trojan 节点的 Xray 出站，tag 与拨号目标同 VMess / VLESS。settings.servers 只放一项（Xray 只许一个），
-// 不写 flow（Xray 对 Trojan 的 flow 一律报已移除）；传输与 TLS / REALITY 与 VMess / VLESS 共用一套生成。
-// Xray 对每个 Trojan 出站都打一条弃用警告，run -test 的退出码仍是 0，校验照常通过
+// Trojan 不支持 multiplex，选核时就拒绝该组合。
 fun buildXrayOutbound(
     bean: TrojanBean,
     dialAddress: String,
@@ -157,31 +137,12 @@ fun buildXrayOutbound(
     settings: ExternalCoreSettings,
 ): LinkedHashMap<String, Any?> {
     requireXrayCarries(TYPE_TROJAN, bean, settings.globalAllowInsecure)
-    // Xray 自己也拒绝空密码，在这里报出来，调用方能带上节点名
     if (bean.password.isNullOrEmpty()) error("Trojan password is empty")
-
-    return LinkedHashMap<String, Any?>().apply {
-        put("protocol", "trojan")
-        put("settings", LinkedHashMap<String, Any?>().apply {
-            put("servers", ArrayList<Any?>().apply {
-                add(LinkedHashMap<String, Any?>().apply {
-                    put("address", dialAddress)
-                    put("port", dialPort)
-                    put("password", bean.password)
-                })
-            })
-        })
-        put("streamSettings", buildXrayStreamSettings(bean))
-        // 只有 enableMux 打开 Mux.Cool，写法同 VMess / VLESS。Trojan 没有 packet encoding：trojan:// 链接可能带进
-        // packetEncoding，这里不读，不因它写 xudpConcurrency；Trojan 也没有 vision 流控
-        if (bean.enableMux) {
-            put("mux", LinkedHashMap<String, Any?>().apply {
-                put("enabled", true)
-                put("concurrency", bean.xrayMuxConcurrency())
-                xrayMuxUdp443()
-            })
-        }
-    }
+    return linkedMapOf(
+        "protocol" to "trojan",
+        "settings" to linkedMapOf("address" to dialAddress, "port" to dialPort, "password" to bean.password),
+        "streamSettings" to buildXrayStreamSettings(bean),
+    )
 }
 
 // 生成器的最后一道防线：判定之外的调用方把 Xray 承载不了的节点交给 Xray 时，生成前报错，不生成 run -test 能过、
@@ -196,7 +157,7 @@ private fun requireXrayCarries(type: Int, bean: StandardV2RayBean, globalAllowIn
 }
 
 // ws / httpupgrade / xhttp 的 Host 用户没写时的兜底。Xray 依次取 host、TLS 的 serverName、拨号地址
-// （v26.11.9 transport/internet/websocket/dialer.go、httpupgrade/dialer.go）：有 TLS / REALITY 时 serverName 已由应用
+// （v26.12.31 transport/internet/websocket/dialer.go、httpupgrade/dialer.go）：有 TLS / REALITY 时 serverName 已由应用
 // 兜底成服务器地址，不用补；没有 TLS 时取拨号地址，经映射就是 127.0.0.1，前面有 CDN、按 Host 分流的反代或服务端设了
 // host 校验时请求会被拒，所以补上服务器地址，与直连时 Xray 自己发的相同（IPv6 带方括号，同 Xray 的地址写法）
 private fun StandardV2RayBean.xrayHostFallback(): String =
@@ -222,17 +183,6 @@ private fun buildXhttpSettings(bean: StandardV2RayBean): Map<String, Any?> {
     }
 }
 
-// 开 mux 时 Mux.Cool 每条连接的子连接上限；没填（≤0）时取 8
-private fun StandardV2RayBean.xrayMuxConcurrency(): Int = if (muxConcurrency > 0) muxConcurrency else 8
-
-// 有 mux 块时 UDP/443 怎么走（VMess / VLESS / Trojan 一致）：写 allow，与其它 UDP 一样经 mux（XUDP），与 sing-box 一致。
-// Xray 缺省（不写）是 reject：只开 Mux.Cool 时 UDP/443 被丢，拒绝记录只在 info 级，应用缺省的 warning 级下看不到
-// （回环实测 v26.3.27 与 v26.9.30 相同；reject / allow / skip 的解析见 Xray infra/conf/xray.go 的 MuxConfig）。
-// 要不要挡 QUIC 由路由规则（缺省的「屏蔽 QUIC」）决定，不该由外核替用户决定。维护者 2026-10-06 定
-private fun LinkedHashMap<String, Any?>.xrayMuxUdp443() {
-    put("xudpProxyUDP443", "allow")
-}
-
 private fun buildXrayStreamSettings(bean: StandardV2RayBean): Map<String, Any?> {
     // 经 mapping 外核只能拨到本地地址，TLS SNI 需要显式兜底；
     // 与 sing-box 对齐：sni 为空时兜底为 serverAddress（IP 也一样）
@@ -240,9 +190,7 @@ private fun buildXrayStreamSettings(bean: StandardV2RayBean): Map<String, Any?> 
         ?: bean.serverAddress.takeIf { it.isNotBlank() }
     return LinkedHashMap<String, Any?>().apply {
         // transport；存量节点的未知传输方式明确报错，不退成 TCP。
-        // Xray v24.9.30 起把 tcp 改名为 raw，tcp / tcpSettings 仍作别名（infra/conf/transport_internet.go 的
-        // TransportProtocol.Build 与 StreamConfig.Build）；编辑器显示为 raw。输出仍写旧名：受信任的外部 xray-plugin
-        // 优先于内置核心（Plugins.getPlugin），MatsuriDayo 官方插件最后一版是 Xray v1.7.5，不认识 raw
+        // 新版仍接受 tcp / tcpSettings 作为 raw 的别名。
         when (requireV2RayTransport(bean.type)) {
             "ws" -> {
                 put("network", "ws")

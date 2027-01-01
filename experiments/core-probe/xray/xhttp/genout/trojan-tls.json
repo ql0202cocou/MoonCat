@@ -1,13 +1,9 @@
 {
   "protocol": "trojan",
   "settings": {
-    "servers": [
-      {
-        "address": "127.0.0.1",
-        "port": 32000,
-        "password": "tp-3a38db6d347563d9"
-      }
-    ]
+    "address": "127.0.0.1",
+    "port": 32000,
+    "password": "tp-3a38db6d347563d9"
   },
   "streamSettings": {
     "network": "xhttp",

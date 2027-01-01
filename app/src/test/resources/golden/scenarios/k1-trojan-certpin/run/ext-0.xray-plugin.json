@@ -30,13 +30,9 @@
       "tag": "out-0",
       "protocol": "trojan",
       "settings": {
-        "servers": [
-          {
-            "address": "127.0.0.1",
-            "port": 34241,
-            "password": "golden-pass-trojan"
-          }
-        ]
+        "address": "127.0.0.1",
+        "port": 34241,
+        "password": "golden-pass-trojan"
       },
       "streamSettings": {
         "network": "tcp",

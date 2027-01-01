@@ -28,17 +28,6 @@ private fun keys(vararg required: String, optional: Set<String> = emptySet(), fo
 
 private fun forbid(reason: String, vararg names: String): Map<String, String> = names.associateWith { reason }
 
-/** Xray 出站协议的写法：settings 里放节点的那个数组、数组项的键集，以及（有的话）数组项里 users 一级的键集。 */
-class XrayOutboundSpec(
-    val settings: Keys,
-    val listKey: String,
-    val entry: Keys,
-    val userKey: String? = null,
-    val user: Keys? = null,
-    /** 对 user 的取值约束，返回违例说明。 */
-    val checkUser: (Map<String, Any?>) -> List<String> = { emptyList() },
-)
-
 object ExternalCoreInvariants {
 
     // ================= Xray 的表 =================
@@ -75,26 +64,15 @@ object ExternalCoreInvariants {
     // 第一个出站是 blackhole：没有规则命中的流量走它
     val XRAY_BLOCK_OUTBOUND = keys("tag", "protocol")
 
-    // 出站：键按协议，下面是各协议 settings 的写法。trojan 为 K1 接入 Trojan 预留（只有一个 server，没有 flow）
+    // 新版协议参数直接写到 settings，出站顶层的旧 mux 会被静默忽略。
     val XRAY_OUTBOUND = keys(
         "tag", "protocol", "settings", "streamSettings",
-        optional = setOf("mux"),
         forbidden = forbid("会引入额外拨号路径或改变出口", "sendThrough", "proxySettings", "targetStrategy"),
     )
-    val XRAY_OUTBOUND_PROTOCOLS: Map<String, XrayOutboundSpec> = mapOf(
-        "vmess" to XrayOutboundSpec(
-            settings = keys("vnext"), listKey = "vnext", entry = keys("address", "port", "users"),
-            userKey = "users", user = keys("id", "alterId", "security"),
-        ),
-        "vless" to XrayOutboundSpec(
-            settings = keys("vnext"), listKey = "vnext", entry = keys("address", "port", "users"),
-            userKey = "users", user = keys("id", "encryption", optional = setOf("flow")),
-            // VLESS 的 encryption 固定写 none
-            checkUser = { u -> if (u["encryption"] == "none") emptyList() else listOf("encryption 是 ${u["encryption"]}，应为 none") },
-        ),
-        "trojan" to XrayOutboundSpec(
-            settings = keys("servers"), listKey = "servers", entry = keys("address", "port", "password"),
-        ),
+    val XRAY_OUTBOUND_PROTOCOLS = mapOf(
+        "vmess" to keys("address", "port", "id", "security", optional = setOf("multiplex")),
+        "vless" to keys("address", "port", "id", "encryption", optional = setOf("flow", "multiplex")),
+        "trojan" to keys("address", "port", "password"),
     )
 
     // streamSettings：不得出现 sockopt、dialerProxy 之类引入额外拨号路径或改变出口的键
@@ -137,7 +115,7 @@ object ExternalCoreInvariants {
     val XRAY_CERTIFICATE = keys("usage", "certificate")
     val XRAY_REALITY = keys("publicKey", optional = setOf("serverName", "shortId", "mldsa65Verify", "fingerprint"))
     // xudpProxyUDP443 必须写且为 allow：不写时 Xray 缺省 reject，外核自己丢掉 UDP/443，哑管道不许替路由做决定
-    val XRAY_MUX = keys("enabled", "concurrency", "xudpProxyUDP443", optional = setOf("xudpConcurrency"))
+    val XRAY_MUX = keys("maxInnerConns", "xudpProxyUDP443", optional = setOf("xudpMaxInnerConns"))
 
     // ================= 入口 =================
 
@@ -189,9 +167,8 @@ object ExternalCoreInvariants {
             return null
         }
 
-        @Suppress("UNCHECKED_CAST")
         fun list(path: String, value: Any?): List<Any?>? {
-            if (value is List<*>) return value as List<Any?>
+            if (value is List<*>) return value
             bad(path, "不是数组")
             return null
         }
@@ -314,31 +291,17 @@ object ExternalCoreInvariants {
                 settings(path, outbound["settings"], spec)
             }
             outbound["streamSettings"]?.let { stream("$path.streamSettings", it) }
-            outbound["mux"]?.let { mux("$path.mux", it) }
         }
 
-        // settings：只有一个节点，没有 flow（trojan）等多余写法
-        fun settings(path: String, value: Any?, spec: XrayOutboundSpec) {
-            val settings = objectWithKeys("$path.settings", value, spec.settings) ?: return
-            val entries = settings[spec.listKey]?.let { list("$path.settings.${spec.listKey}", it) } ?: return
-            if (entries.size != 1) bad("$path.settings.${spec.listKey}", "有 ${entries.size} 项，应恰好一项")
-            entries.forEachIndexed { n, entry ->
-                val at = "$path.settings.${spec.listKey}[$n]"
-                val e = objectWithKeys(at, entry, spec.entry) ?: return@forEachIndexed
-                if (e["address"] !is String || e["address"] == "") bad("$at.address", "不是非空字符串")
-                if (!isInt(e["port"])) bad("$at.port", "不是整数")
-                if ("password" in spec.entry.required && (e["password"] !is String || e["password"] == "")) {
-                    bad("$at.password", "不是非空字符串")
-                }
-                val userKey = spec.userKey ?: return@forEachIndexed
-                val users = e[userKey]?.let { list("$at.$userKey", it) } ?: return@forEachIndexed
-                if (users.size != 1) bad("$at.$userKey", "有 ${users.size} 项，应恰好一项")
-                users.forEachIndexed { u, user ->
-                    objectWithKeys("$at.$userKey[$u]", user, spec.user!!)?.let { m ->
-                        spec.checkUser(m).forEach { bad("$at.$userKey[$u]", it) }
-                    }
-                }
+        fun settings(path: String, value: Any?, spec: Keys) {
+            val at = "$path.settings"
+            val settings = objectWithKeys(at, value, spec) ?: return
+            for (key in listOf("address", "id", "password")) {
+                if (key in spec.required && (settings[key] as? String).isNullOrEmpty()) bad("$at.$key", "不是非空字符串")
             }
+            if (!isInt(settings["port"])) bad("$at.port", "不是整数")
+            if ("encryption" in spec.required) requireEquals("$at.encryption", settings["encryption"], "none")
+            settings["multiplex"]?.let { mux("$at.multiplex", it) }
         }
 
         fun stream(path: String, value: Any?) {
@@ -440,8 +403,9 @@ object ExternalCoreInvariants {
 
         fun mux(path: String, value: Any?) {
             val mux = objectWithKeys(path, value, XRAY_MUX) ?: return
-            requireEquals("$path.enabled", mux["enabled"], true)
-            if (!isInt(mux["concurrency"])) bad("$path.concurrency", "不是整数")
+            val tcp = mux["maxInnerConns"] as? Long
+            if (tcp == null || tcp !in 0L..32767L) bad("$path.maxInnerConns", "超出范围")
+            if ("xudpMaxInnerConns" in mux || tcp == 0L) requireEquals("$path.xudpMaxInnerConns", mux["xudpMaxInnerConns"], 16L)
             if ("xudpProxyUDP443" in mux) requireEquals("$path.xudpProxyUDP443", mux["xudpProxyUDP443"], "allow")
         }
     }

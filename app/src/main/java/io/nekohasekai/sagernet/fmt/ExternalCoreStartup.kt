@@ -78,7 +78,7 @@ class ExternalCoreCheck(
     }
 }
 
-// Xray v26.9.30 的 run -test（v26.10.10、v26.10.17、v26.10.21、v26.10.31 实测格式相同）：配置有错时退出码 23，标准输出里一行
+// Xray v26.12.31 的配置校验与运行都以退出码 23 拒绝坏配置。重复出站 tag 可能由 multierr 包裹。
 // 「Failed to start: main: failed to load config files: [<文件>] > infra/conf: failed to build outbound config
 // with tag out-2 > infra/conf: …」，各层用 " > " 连接、每层前面是 Go 包路径；tag 重复时是
 // 「Failed to start: main: failed to create server > app/proxyman/outbound: existing tag found: out-1」
@@ -89,10 +89,13 @@ private val XRAY_TAG = Regex("""(?:failed to build (?:outbound|inbound) config w
 fun xrayCheckErrors(output: String): List<ExternalCheckError> = output.lineSequence().mapNotNull { line ->
     val at = line.indexOf(XRAY_FAILED)
     if (at < 0) return@mapNotNull null
-    val layers = line.substring(at + XRAY_FAILED.length).split(" > ")
+    val layers = line.substring(at + XRAY_FAILED.length).trimEnd().removeSuffix(" |").split(" > ")
     val tag = layers.firstNotNullOfOrNull { XRAY_TAG.find(it)?.groupValues?.get(1) }
     val reason = layers.firstNotNullOfOrNull { layer ->
         when {
+            layer == "common/uuid: invalid UUID route suffix: expected four hex digits" -> "invalid UUID route suffix"
+            layer.startsWith("proxy/vless: multiplex ") -> "invalid multiplex settings"
+            layer == "infra/conf: `scMaxEachPostBytes` must be greater than 0" -> "invalid XHTTP upload size"
             layer.startsWith("common/uuid: invalid UUID:") -> "invalid UUID: ***"
             layer.startsWith("encoding/hex: invalid byte:") -> "invalid byte: ***"
             layer.startsWith("infra/conf: invalid \"shortId\":") -> "invalid \"shortId\": ***"
