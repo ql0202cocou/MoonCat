@@ -85,7 +85,7 @@ internal fun importedVmessAlterId(text: String?): Int? {
 }
 
 // 传输方式不认识、alterId 无效时格式已经认准，直接报错；继续试下一种格式只会换成无关的报错
-private inline fun tryLenientFormat(name: String, parse: () -> StandardV2RayBean): StandardV2RayBean? = try {
+private inline fun <T> tryLenientFormat(name: String, parse: () -> T): T? = try {
     parse()
 } catch (e: Exception) {
     if (e is UnsupportedTransportException || e is InvalidVmessAlterId) throw e
@@ -93,9 +93,18 @@ private inline fun tryLenientFormat(name: String, parse: () -> StandardV2RayBean
     null
 }
 
-fun parseV2Ray(link: String): StandardV2RayBean {
+fun parseV2Ray(link: String): StandardV2RayBean = parseV2Ray(link, ::parseCsvVMess)
+
+internal fun parseV2Ray(link: String, csvParser: (String) -> VMessBean): StandardV2RayBean {
     // 先试 v2rayN、Kitsunebi 等非标准格式
-    if (!link.contains("?")) tryLenientFormat("v2rayN") { parseV2RayN(link) }?.let { return it }
+    if (!link.contains("?")) {
+        val decoded = tryLenientFormat("v2rayN") { link.substringAfter("vmess://").decodeBase64UrlSafe() }
+        if (decoded != null) {
+            // 已识别的 CSV 按原格式拒绝坏记录，不能再拿残片尝试其它格式。
+            if (vmessCsvMarker(decoded) != null) return csvParser(decoded)
+            tryLenientFormat("v2rayN") { parseV2RayNJson(decoded) }?.let { return it }
+        }
+    }
     tryLenientFormat("Kitsunebi") { tryResolveVmess4Kitsunebi(link) }?.let { return it }
 
     // "std" format
@@ -361,16 +370,14 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
 // Do not support some format and then throw exception
 fun parseV2RayN(link: String): VMessBean {
     val result = link.substringAfter("vmess://").decodeBase64UrlSafe()
-    if (result.contains("= vmess")) {
-        return parseCsvVMess(result)
-    }
+    if (vmessCsvMarker(result) != null) return parseCsvVMess(result)
     return parseV2RayNJson(result)
 }
 
 // v2rayN JSON 的解析与生成共用一个默认配置的 Gson，不在每条 vmess 链接上重建
 private val v2rayNGson = Gson()
 
-// 解码后的 v2rayN JSON 分享内容（拆出来便于 JVM 单测，base64 解码走 JNI）
+// 解码后的 v2rayN JSON 分享内容，便于 JVM 单测绕过 Android Base64。
 internal fun parseV2RayNJson(result: String): VMessBean {
     val bean = VMessBean()
     val vmessQRCode = v2rayNGson.fromJson(result, VmessQRCode::class.java)
@@ -440,44 +447,6 @@ internal fun parseV2RayNJson(result: String): VMessBean {
     }
 
     return bean
-}
-
-internal fun parseCsvVMess(csv: String): VMessBean {
-
-    // Quantumult writes "name = vmess, host, port, ..." with a space after every
-    // comma; untrimmed, the port never parsed and the host kept its leading space
-    val args = csv.split(",").map { it.trim() }
-
-    val bean = VMessBean()
-
-    bean.serverAddress = args[1]
-    bean.serverPort = args[2].toIntOrNull() ?: error("invalid port in csv vmess")
-    bean.encryption = args[3]
-    bean.uuid = args[4].replace("\"", "")
-
-    args.subList(5, args.size).forEach {
-
-        when {
-            it == "over-tls=true" -> bean.security = "tls"
-            it.startsWith("tls-host=") -> bean.host = it.substringAfter("=")
-            // Quantumult 的 CSV 行带不了 XHTTP 的参数
-            it.startsWith("obfs=") -> bean.type = requireV2RayTransportWithoutXhttp(it.substringAfter("="))
-            it.startsWith("obfs-path=") || it.contains("Host:") -> {
-                // 同一字段可能同时包含 obfs-path 和 Host，提取路径后仍要检查 Host。
-                if (it.startsWith("obfs-path=")) {
-                    bean.path = it.substringAfter("obfs-path=\"").substringBefore("\"obfs")
-                }
-                if (it.contains("Host:")) {
-                    bean.host = it.substringAfter("Host:").substringBefore("[")
-                }
-            }
-
-        }
-
-    }
-
-    return bean
-
 }
 
 fun VMessBean.toV2rayN(): String = "vmess://" + NGUtil.encode(toV2rayNJson())

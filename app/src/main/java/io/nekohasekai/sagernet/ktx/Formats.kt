@@ -16,6 +16,8 @@ import io.nekohasekai.sagernet.fmt.trojan.parseTrojan
 import io.nekohasekai.sagernet.fmt.tuic.parseTuic
 import io.nekohasekai.sagernet.fmt.trojan_go.parseTrojanGo
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
+import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
+import io.nekohasekai.sagernet.fmt.v2ray.parseCsvVMess
 import io.nekohasekai.sagernet.fmt.v2ray.parseV2Ray
 import moe.matsuri.nb4a.proxy.anytls.parseAnytls
 import moe.matsuri.nb4a.utils.JavaUtil.gson
@@ -84,13 +86,16 @@ class SubscriptionFoundException(val link: String) : RuntimeException()
 
 private val httpLinkRegex = "(http|https)://.*".toRegex()
 
-internal fun profileLinkParsers(globalAllowInsecure: () -> Boolean): Map<String, (String) -> AbstractBean> = mapOf(
+internal fun profileLinkParsers(
+    csvParser: (String) -> VMessBean = ::parseCsvVMess,
+    globalAllowInsecure: () -> Boolean,
+): Map<String, (String) -> AbstractBean> = mapOf(
     "sn" to { link -> parseUniversal(link, globalAllowInsecure) },
     "socks" to ::parseSOCKS,
     "socks4" to ::parseSOCKS,
     "socks4a" to ::parseSOCKS,
     "socks5" to ::parseSOCKS,
-    "vmess" to ::parseV2Ray,
+    "vmess" to { link -> parseV2Ray(link, csvParser) },
     "vless" to ::parseV2Ray,
     "trojan" to ::parseTrojan,
     "trojan-go" to ::parseTrojanGo,
@@ -108,6 +113,12 @@ internal fun profileLinkParsers(globalAllowInsecure: () -> Boolean): Map<String,
 suspend fun parseProxies(
     text: String,
     globalAllowInsecure: () -> Boolean = { DataStore.globalAllowInsecure },
+): List<AbstractBean> = parseProxyLinks(text, ::parseCsvVMess, globalAllowInsecure)
+
+internal suspend fun parseProxyLinks(
+    text: String,
+    csvParser: (String) -> VMessBean,
+    globalAllowInsecure: () -> Boolean = { DataStore.globalAllowInsecure },
 ): List<AbstractBean> {
     val links = text.split('\n').flatMap { it.trim().split(' ') }
     val linksByLine = text.split('\n').map { it.trim() }
@@ -121,7 +132,7 @@ suspend fun parseProxies(
     var nonProxyHttpLink: String? = null
 
     val global by lazy(globalAllowInsecure)
-    val linkParsers = profileLinkParsers { global }
+    val linkParsers = profileLinkParsers(csvParser) { global }
 
     fun String.parseLink(entities: ArrayList<AbstractBean>) {
         if (startsWith("clash://install-config?") || startsWith("sn://subscription?")) {

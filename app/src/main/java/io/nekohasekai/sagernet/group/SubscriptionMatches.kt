@@ -41,7 +41,7 @@ internal class SubscriptionNames {
 }
 
 // 已确认由订阅下发的字段始终参与比较。旧行无法区分来源，跨名使用兼容键时还需核对原身份。
-private fun ProxyEntity.subscriptionKey(): Any {
+internal fun ProxyEntity.subscriptionKey(): Any {
     val bean = requireBean()
     // 旧库里的跳端口仍可能是连字符写法。只在订阅匹配时换算，写库时仍应识别格式变化并清除旧测速。
     val normalized = (bean as? ConfigBean)?.normalizedHysteriaConfig()
@@ -180,6 +180,7 @@ internal class SubscriptionMatches(
     private val anonymous: Set<AbstractBean>,
     private val forceResolve: Boolean,
     hoppingSources: IdentityHashMap<AbstractBean, ConfigBean>,
+    csvMatches: Map<AbstractBean, ProxyEntity>,
 ) {
     private val rows = IdentityHashMap<AbstractBean, ProxyEntity>()
     private val used = HashSet<Long>()
@@ -196,13 +197,17 @@ internal class SubscriptionMatches(
     }
 
     init {
-        if (anonymous.isNotEmpty() || hoppingSources.isNotEmpty()) {
+        // 已核实的旧 CSV 与新配置的摘要可以不同，必须先占用原行，再按当前配置记录来源。
+        for ((bean, row) in csvMatches) bind(bean, row)
+        if (anonymous.isNotEmpty() || hoppingSources.isNotEmpty() || csvMatches.isNotEmpty()) {
             // 关闭强制解析的首轮也要按原始配置认回旧行。写库时域名恢复原文后即可清除摘要。
             val known = existing.filter { it.subscriptionSource != null }
             val digest = MessageDigest.getInstance("SHA-256")
             for (bean in incoming) {
                 val original = hoppingSources[bean]
-                if (bean !in anonymous && original == null) continue
+                // CSV 升级补上名称后，仍需在下次 DNS 改写前认回同一账号的原始配置。
+                val keepSource = forceResolve && csvMatches[bean]?.subscriptionSource != null
+                if (bean !in anonymous && original == null && !keepSource) continue
                 if (!forceResolve && known.isEmpty() && !bean.isLiteralShadowsocks()) continue
                 val type = ProxyEntity().putBean(bean).type
                 val key = "$type:" + bean.comparisonDigest(digest).toHexString()

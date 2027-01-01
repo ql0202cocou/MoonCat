@@ -41,6 +41,52 @@ class ProtocolAndroidContractTest : UiTestBase() {
     }
 
     @Test
+    fun `Quantumult VMess 链接经 Base64 和订阅分派保留路径与 Host`() {
+        val uuid = "00000000-0000-4000-8000-000000000001"
+        val csv = """n = vmess, node.example.org, 8443, auto, "$uuid", over-tls=true, obfs=websocket, """ +
+            """obfs-header="Host: cdn.example.org", obfs-path="/ws?ed=2048""""
+        val encoded = Base64.encodeToString(csv.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val bean = ui.bg { parseProxies("vmess://$encoded") { false }.single() } as VMessBean
+
+        assertEquals("node.example.org", bean.serverAddress)
+        assertEquals("n", bean.name)
+        assertEquals(8443, bean.serverPort)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("tls", bean.security)
+        assertEquals("ws", bean.type)
+        assertEquals("/ws?ed=2048", bean.path)
+        assertEquals("cdn.example.org", bean.host)
+    }
+
+    @Test
+    fun `普通 VMess JSON 的名称含协议标记时仍走 JSON`() {
+        val json = """{"v":"2","ps":"Lab = vmess, 01","add":"node.example.org","port":"443","id":"custom-id","net":"ws","path":"/a,b"}"""
+        val encoded = Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
+        val bean = ui.bg { parseProxies("vmess://$encoded") { false }.single() } as VMessBean
+        assertEquals("Lab = vmess, 01", bean.name)
+        assertEquals("/a,b", bean.path)
+    }
+
+    @Test
+    fun `Quantumult 订阅的多行头与 TLS 名称经存储及分享后独立保留`() {
+        val csv = """Tokyo, 6" Screen = vmess, 192.0.2.8, 443, chacha20-ietf-poly1305, "custom-id", """ +
+            """over-tls=true, tls-host=cert.example.org, obfs=ws, obfs-path="/ws,a?x=y", """ +
+            """obfs-header="Host: edge.example.org[Rr][Nn]User-Agent:client, 1""""
+        val link = "vmess://" + Base64.encodeToString(csv.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+        val text = Base64.encodeToString(link.toByteArray(), Base64.NO_WRAP)
+        val bean = ui.bg { io.nekohasekai.sagernet.group.RawUpdater.parseRaw(text)!!.single() } as VMessBean
+        val saved = KryoConverters.deserialize(VMessBean(), KryoConverters.serialize(bean))
+        val shared = ui.bg { parseProxies(saved.toV2rayN()) { false }.single() } as VMessBean
+        for (profile in listOf(bean, saved, shared)) {
+            assertEquals("Tokyo, 6\" Screen", profile.name)
+            assertEquals("cert.example.org", profile.sni)
+            assertEquals("edge.example.org", profile.host)
+            assertEquals("/ws,a?x=y", profile.path)
+            assertEquals("chacha20-poly1305", profile.encryption)
+        }
+    }
+
+    @Test
     fun `Kitsunebi 的 VMess 链接分开读取编码段和 WebSocket 查询参数`() {
         val uuid = "00000000-0000-4000-8000-000000000001"
         val endpoint = "auto:$uuid@node.example.org:8443"

@@ -11,6 +11,8 @@ import io.nekohasekai.sagernet.fmt.http.HttpBean
 import io.nekohasekai.sagernet.fmt.putBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.v2ray.UnsupportedTransportException
+import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
+import io.nekohasekai.sagernet.fmt.v2ray.parseCsvVMess
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
@@ -92,6 +94,7 @@ object RawUpdater : GroupUpdater() {
         // 只在本次更新保留需要核对旧入库表示的 JSON。别名可能相等，必须按对象身份对应。
         val legacyJson = IdentityHashMap<AbstractBean, JSONObject>()
         val hoppingSources = IdentityHashMap<AbstractBean, ConfigBean>()
+        val csv = VMessCsvSubscription()
         var isClash = false
         var parsedNameserver: String? = null
         fun readClashDns(root: Map<*, *>) {
@@ -100,6 +103,7 @@ object RawUpdater : GroupUpdater() {
         }
         suspend fun parseSubscription(text: String) = parseRaw(
             text, onLegacyJson = { bean, source -> legacyJson[bean] = source },
+            csvParser = csv::parse,
             onHoppingSource = { bean, original -> hoppingSources[bean] = original }, onClashYaml = ::readClashDns,
         )
         var remoteGroupName: String? = null
@@ -201,21 +205,25 @@ object RawUpdater : GroupUpdater() {
         fun uniquifyNames(list: List<AbstractBean>) {
             val names = SubscriptionNames()
             fun generatedSs(bean: AbstractBean) = bean is ShadowsocksBean && bean in anonymous
-            val ordered = if (anonymous.isEmpty()) list.asSequence() else
-                list.asSequence().filterNot(::generatedSs) + list.asSequence().filter(::generatedSs)
+            val entries = csv.namingOrder(list)
+            val ordered = if (anonymous.isEmpty()) entries else
+                entries.filterNot(::generatedSs) + entries.filter(::generatedSs)
             for (proxy in ordered) names.numberIfTaken(proxy.displayName())?.let { proxy.name = it }
         }
         uniquifyNames(proxies)
 
+        val beforeDeduplication = proxies
+        val csvMatches = csv.match(exists, beforeDeduplication, subscription.deduplication)
         val duplicate = ArrayList<String>()
         if (subscription.deduplication) {
             Logs.d("Before deduplication: ${proxies.size}")
-            // 去掉名字后整份配置相同才算重复（AbstractBean.comparisonKey）：只比服务器、端口与协议时，
-            // 同一 CDN 入口后 uuid / path / host 不同的节点会被当成重复删掉。保留每组的第一个
+            // 用去掉名字后的完整配置判重，避免合并同一 CDN 后不同的账号、路径和 Host。
             val counts = HashMap<Any, Int>()
+            // 路径或请求头纠正后原来不同的行可能变成同一配置，不能顺手删除已绑定的记录。
+            for (retained in csvMatches.keys) counts[retained.comparisonKey()] = 1
             proxies = proxies.filter { proxy ->
+                if (proxy in csvMatches) return@filter true
                 val key = proxy.comparisonKey()
-                // 之前出现的次数恰好是本次丢弃的副本序号，首次出现时为零。
                 val index = counts[key] ?: 0
                 counts[key] = index + 1
                 if (index > 0) duplicate.add("${proxy.displayName()} ($index)")
@@ -223,7 +231,9 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
-        val matches = SubscriptionMatches(exists, proxies, legacyJson, anonymous, subscription.forceResolve, hoppingSources)
+        val matches = SubscriptionMatches(
+            exists, proxies, legacyJson, anonymous, subscription.forceResolve, hoppingSources, csvMatches
+        )
         if (subscription.forceResolve) {
             // 先按订阅原文匹配，查询之前就要尊重旧行的解析器与插件覆写。
             matches.match(beforeResolution = true)
@@ -233,6 +243,7 @@ object RawUpdater : GroupUpdater() {
         // 旧行也可能只保存了解析后的地址，再补匹配这些行。
         matches.match()
         val toDelete = matches.deletions()
+        csv.checkDeletions(toDelete, beforeDeduplication, matches)
         val renamedFrom = mutableMapOf<Long, Pair<String, ProxyConfigSnapshot>>()
         Logs.d("New profiles: ${proxies.size}")
         Logs.d("toDelete profiles: ${toDelete.size}")
@@ -440,6 +451,7 @@ object RawUpdater : GroupUpdater() {
         base64Depth: Int = 0,
         onLegacyJson: ((AbstractBean, JSONObject) -> Unit)? = null,
         onHoppingSource: ((ConfigBean, ConfigBean) -> Unit)? = null,
+        csvParser: (String) -> VMessBean = ::parseCsvVMess,
         onClashYaml: (Map<*, *>) -> Unit = {},
     ): List<AbstractBean>? {
 
@@ -500,9 +512,9 @@ object RawUpdater : GroupUpdater() {
             // parseProxies，这里不再重复
             val beans = if (base64Depth == 0) {
                 parseRaw(decoded, fileName, base64Depth = 1, onLegacyJson = onLegacyJson,
-                    onHoppingSource = onHoppingSource, onClashYaml = onClashYaml)
+                    onHoppingSource = onHoppingSource, csvParser = csvParser, onClashYaml = onClashYaml)
             } else {
-                parseProxies(decoded).takeIf { it.isNotEmpty() }
+                parseProxyLinks(decoded, csvParser).takeIf { it.isNotEmpty() }
             }
             return beans ?: error("Not found")
         } catch (e: Exception) {
@@ -511,7 +523,7 @@ object RawUpdater : GroupUpdater() {
         }
 
         try {
-            return parseProxies(text).takeIf { it.isNotEmpty() } ?: error("Not found")
+            return parseProxyLinks(text, csvParser).takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: Exception) {
             if (e.isImportVerdict()) throw e
         }
