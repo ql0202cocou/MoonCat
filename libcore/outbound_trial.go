@@ -25,6 +25,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	sblog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/protocol/wireguard"
 	"github.com/sagernet/sing/service"
 )
 
@@ -139,6 +140,23 @@ type outboundTrial struct {
 	logger    sblog.ContextLogger
 }
 
+// 试建实例没有整份配置的引用表。当前注册的协议只有 WireGuard 支持参数引用，
+// 先校验参数，再按普通 tag 构造拨号器，真实配置仍由原管理器绑定和检查对端。
+type trialOutboundManager struct {
+	adapter.OutboundManager
+	ctx context.Context
+}
+
+func (m trialOutboundManager) BindReference(ref option.OutboundReference, tag *string) error {
+	if len(ref.Parameters) > 0 {
+		if _, err := wireguard.ParsePeerTag(m.ctx, ref.Parameters); err != nil {
+			return err
+		}
+		ref.Parameters = nil
+	}
+	return m.OutboundManager.BindReference(ref, tag)
+}
+
 func newOutboundTrial() (*outboundTrial, error) {
 	outbounds, endpoints := nekoboxAndroidOutboundRegistry(), nekoboxAndroidEndpointRegistry()
 	// 不调 waitAssetsReady：试建不用 geo 资产，也不做 TLS 握手。DNS 本地传输用 sing-box 自带的实现，
@@ -161,8 +179,10 @@ func newOutboundTrial() (*outboundTrial, error) {
 	if err != nil {
 		return nil, err
 	}
+	trialCtx := service.ExtendContext(ctx)
+	service.MustRegister[adapter.OutboundManager](trialCtx, trialOutboundManager{instance.Outbound(), ctx})
 	return &outboundTrial{
-		ctx:       ctx,
+		ctx:       trialCtx,
 		router:    instance.Router(),
 		outbounds: outbounds,
 		endpoints: endpoints,

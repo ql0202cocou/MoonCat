@@ -21,6 +21,56 @@ func wireGuardTestKey(fill byte) string {
 	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, 32))
 }
 
+// 单跳能检查引用的结构。对端是否存在、是否允许按标签选取，要到整份配置初始化时才能确定。
+func TestBoxInstanceWireGuardPeerReferenceTrial(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		detour              any
+		badField, badTarget bool
+	}{
+		{"string", "wg", false, false},
+		{"tag", map[string]any{"tag": "wg"}, false, false},
+		{"first", map[string]any{"tag": "wg", "peer": "first"}, false, false},
+		{"second", map[string]any{"tag": "wg", "peer": "second"}, false, false},
+		{"unknown-peer", map[string]any{"tag": "wg", "peer": "absent"}, false, true},
+		{"wrong-target", map[string]any{"tag": "direct", "peer": "second"}, false, true},
+		{"allowed-ips", map[string]any{"tag": "wg", "peer": "first"}, false, true},
+		{"no-tag", map[string]any{"peer": "first"}, true, true},
+		{"empty", map[string]any{"tag": "wg", "peer": ""}, true, true},
+		{"type", map[string]any{"tag": "wg", "peer": 42}, true, true},
+		{"extra", map[string]any{"tag": "wg", "peer": "first", "unknown": true}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := map[string]any{"type": "socks", "tag": "proxy", "server": "192.0.2.8", "server_port": 1080, "detour": tc.detour}
+			if got := TrialSingBoxOutbound("outbound", trialJSON(out)); (got != "") != tc.badField || got == "PANIC" || got == "UNAVAILABLE" {
+				t.Errorf("trial=%q, invalid field=%t", got, tc.badField)
+			}
+			peers := []map[string]any{
+				{"address": "127.0.0.1", "port": 41999, "tag": "first", "public_key": wireGuardTestKey(8)},
+				{"address": "127.0.0.1", "port": 41998, "tag": "second", "public_key": wireGuardTestKey(9)},
+			}
+			if tc.name == "allowed-ips" {
+				peers = peers[:1]
+				delete(peers[0], "tag")
+				peers[0]["allowed_ips"] = []string{"0.0.0.0/0"}
+			}
+			wg := map[string]any{"type": "wireguard", "tag": "wg", "address": []string{"10.0.0.1/32"}, "private_key": wireGuardTestKey(7), "peers": peers}
+			config := trialJSON(map[string]any{
+				"log": map[string]any{"disabled": true}, "endpoints": []any{wg},
+				"outbounds": []any{out, map[string]any{"type": "direct", "tag": "direct"}},
+			})
+			instance, err := NewSingBoxInstance(config, nil)
+			if err == nil {
+				defer instance.Close()
+				err = instance.Start()
+			}
+			if (err != nil) != tc.badTarget {
+				t.Errorf("full config rejected=%t, want %t", err != nil, tc.badTarget)
+			}
+		})
+	}
+}
+
 // count 个 WireGuard 端点（对端都在本机没有监听的端口上），detour 非空时都经它拨号；
 // extraOutbounds 追加在 direct 之后
 func wireGuardTestConfig(t *testing.T, count int, detour string, keepalive int, extraOutbounds ...map[string]any) string {

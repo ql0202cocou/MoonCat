@@ -1151,7 +1151,10 @@ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, tra
 	if port, origin, found := strings.Cut(domain, "._https."); found && question.Qtype == mDNS.TypeHTTPS && strings.HasPrefix(port, "_") {
 		domain = origin
 	}
-	var foundPublicName bool
+	var (
+		addresses       []netip.Addr
+		foundPublicName bool
+	)
 	for _, answer := range response.Answer {
 		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
 		if record, isHTTPS := answer.(*mDNS.HTTPS); isHTTPS {
@@ -1168,23 +1171,15 @@ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, tra
 		if r.dnsReverseMapping == nil {
 			continue
 		}
-		var address netip.Addr
-		switch record := answer.(type) {
-		case *mDNS.A:
-			address = M.AddrFromIP(record.A)
-		case *mDNS.AAAA:
-			address = M.AddrFromIP(record.AAAA)
-		default:
-			continue
+		// HTTPS 提示地址可能直接用于 ECH 连接，按各条记录自己的 TTL 建立反查。
+		addresses = adapter.AppendDNSRecordAddresses(addresses[:0], answer)
+		for _, address := range addresses {
+			mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
+			if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
+				continue
+			}
+			r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
 		}
-		if !address.IsValid() {
-			continue
-		}
-		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
-		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
-			continue
-		}
-		r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
 	}
 	if question.Qtype == mDNS.TypeHTTPS && !foundPublicName {
 		r.dnsECHPublicNames.Remove(domain)

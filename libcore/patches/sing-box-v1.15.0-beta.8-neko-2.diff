@@ -1,6 +1,6 @@
 diff -ruN --exclude=.git --exclude=NEKO.md a/adapter/dns.go b/adapter/dns.go
---- a/adapter/dns.go	2027-01-02 00:32:53
-+++ b/adapter/dns.go	2027-01-02 00:36:13
+--- a/adapter/dns.go	2027-01-02 01:46:23
++++ b/adapter/dns.go	2027-01-02 01:46:24
 @@ -20,6 +20,7 @@
  	Lookup(ctx context.Context, domain string, options DNSQueryOptions) ([]netip.Addr, error)
  	ClearCache()
@@ -9,9 +9,24 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/adapter/dns.go b/adapter/dns.go
  	ResetNetwork()
  }
  
+diff -ruN --exclude=.git --exclude=NEKO.md a/adapter/endpoint.go b/adapter/endpoint.go
+--- a/adapter/endpoint.go	2027-01-02 01:46:23
++++ b/adapter/endpoint.go	2027-01-02 01:46:24
+@@ -19,6 +19,11 @@
+ 	SetKeepIdleConnections(keep bool)
+ }
+ 
++// 选择器切换与按需端点拨号之间可能还差一次引用更新。
++type EndpointReferenceUpdater interface {
++	RefreshEndpointReferences(ctx context.Context) error
++}
++
+ type EndpointRegistry interface {
+ 	option.EndpointOptionsRegistry
+ 	Create(ctx context.Context, router Router, logger log.ContextLogger, tag string, endpointType string, options any) (Endpoint, error)
 diff -ruN --exclude=.git --exclude=NEKO.md a/adapter/inbound.go b/adapter/inbound.go
---- a/adapter/inbound.go	2027-01-02 00:32:53
-+++ b/adapter/inbound.go	2027-01-02 00:36:13
+--- a/adapter/inbound.go	2027-01-02 01:46:23
++++ b/adapter/inbound.go	2027-01-02 01:46:24
 @@ -63,12 +63,13 @@
  
  	// sniffer
@@ -32,9 +47,76 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/adapter/inbound.go b/adapter/inboun
  
  	// cache
  
+@@ -148,34 +149,39 @@
+ 		return nil
+ 	}
+ 	addresses := make([]netip.Addr, 0, len(response.Answer))
+-	for _, rawRecord := range response.Answer {
+-		switch record := rawRecord.(type) {
+-		case *dns.A:
+-			addr := M.AddrFromIP(record.A)
+-			if addr.IsValid() {
+-				addresses = append(addresses, addr)
+-			}
+-		case *dns.AAAA:
+-			addr := M.AddrFromIP(record.AAAA)
+-			if addr.IsValid() {
+-				addresses = append(addresses, addr)
+-			}
+-		case *dns.HTTPS:
+-			for _, value := range record.SVCB.Value {
+-				switch hint := value.(type) {
+-				case *dns.SVCBIPv4Hint:
+-					for _, ip := range hint.Hint {
+-						addr := M.AddrFromIP(ip).Unmap()
+-						if addr.IsValid() {
+-							addresses = append(addresses, addr)
+-						}
++	for _, record := range response.Answer {
++		addresses = AppendDNSRecordAddresses(addresses, record)
++	}
++	return addresses
++}
++
++func AppendDNSRecordAddresses(addresses []netip.Addr, rawRecord dns.RR) []netip.Addr {
++	switch record := rawRecord.(type) {
++	case *dns.A:
++		addr := M.AddrFromIP(record.A)
++		if addr.IsValid() {
++			addresses = append(addresses, addr)
++		}
++	case *dns.AAAA:
++		addr := M.AddrFromIP(record.AAAA)
++		if addr.IsValid() {
++			addresses = append(addresses, addr)
++		}
++	case *dns.HTTPS:
++		for _, value := range record.SVCB.Value {
++			switch hint := value.(type) {
++			case *dns.SVCBIPv4Hint:
++				for _, ip := range hint.Hint {
++					addr := M.AddrFromIP(ip).Unmap()
++					if addr.IsValid() {
++						addresses = append(addresses, addr)
+ 					}
+-				case *dns.SVCBIPv6Hint:
+-					for _, ip := range hint.Hint {
+-						addr := M.AddrFromIP(ip)
+-						if addr.IsValid() {
+-							addresses = append(addresses, addr)
+-						}
++				}
++			case *dns.SVCBIPv6Hint:
++				for _, ip := range hint.Hint {
++					addr := M.AddrFromIP(ip)
++					if addr.IsValid() {
++						addresses = append(addresses, addr)
+ 					}
+ 				}
+ 			}
 diff -ruN --exclude=.git --exclude=NEKO.md a/box.go b/box.go
---- a/box.go	2027-01-02 00:32:53
-+++ b/box.go	2027-01-02 00:35:20
+--- a/box.go	2027-01-02 01:46:23
++++ b/box.go	2027-01-02 01:46:24
 @@ -151,7 +151,7 @@
  	var needCacheFile bool
  	var needClashAPI bool
@@ -56,8 +138,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/box.go b/box.go
  		service.MustRegisterPtr(ctx, trafficManager)
  		router.AppendTracker(trafficManager)
 diff -ruN --exclude=.git --exclude=NEKO.md a/common/sniff/quic.go b/common/sniff/quic.go
---- a/common/sniff/quic.go	2027-01-02 00:32:53
-+++ b/common/sniff/quic.go	2027-01-02 00:36:13
+--- a/common/sniff/quic.go	2027-01-02 01:46:23
++++ b/common/sniff/quic.go	2027-01-02 01:46:24
 @@ -315,7 +315,7 @@
  		metadata.SniffContext = fragments
  		return E.Cause1(ErrNeedMoreData, err)
@@ -68,8 +150,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/common/sniff/quic.go b/common/sniff
  	}
  	for metadata.Client == "" {
 diff -ruN --exclude=.git --exclude=NEKO.md a/common/sniff/tls.go b/common/sniff/tls.go
---- a/common/sniff/tls.go	2027-01-02 00:32:53
-+++ b/common/sniff/tls.go	2027-01-02 00:36:13
+--- a/common/sniff/tls.go	2027-01-02 01:46:23
++++ b/common/sniff/tls.go	2027-01-02 01:46:24
 @@ -5,6 +5,7 @@
  	"crypto/tls"
  	"errors"
@@ -98,7 +180,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/common/sniff/tls.go b/common/sniff/
  		return nil
 diff -ruN --exclude=.git --exclude=NEKO.md a/common/tls/utls_randomized_neko_test.go b/common/tls/utls_randomized_neko_test.go
 --- a/common/tls/utls_randomized_neko_test.go	1970-01-01 07:30:00
-+++ b/common/tls/utls_randomized_neko_test.go	2027-01-02 00:35:21
++++ b/common/tls/utls_randomized_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,36 @@
 +//go:build with_utls
 +
@@ -137,16 +219,16 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/common/tls/utls_randomized_neko_tes
 +	}
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/constant/version.go b/constant/version.go
---- a/constant/version.go	2027-01-02 00:32:53
-+++ b/constant/version.go	2027-01-02 00:35:21
+--- a/constant/version.go	2027-01-02 01:46:23
++++ b/constant/version.go	2027-01-02 01:46:24
 @@ -1,3 +1,3 @@
  package constant
  
 -var Version = "unknown"
-+var Version = "1.15.0-beta.8-neko-1"
++var Version = "1.15.0-beta.8-neko-2"
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
---- a/dns/router.go	2027-01-02 00:32:53
-+++ b/dns/router.go	2027-01-02 00:36:13
+--- a/dns/router.go	2027-01-02 01:46:23
++++ b/dns/router.go	2027-01-02 01:46:24
 @@ -5,6 +5,7 @@
  	"errors"
  	"maps"
@@ -229,7 +311,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  		cancelDNSFutures(state)
  		pending := suspension.pending
  		r.client.ExchangeAsync(adapter.OverrideContext(ctx), pending.transport, message, r.finalizeExchangeOptions(pending.options), nil, func(response *mDNS.Msg, err error) {
-@@ -1120,14 +1140,34 @@
+@@ -1120,33 +1140,91 @@
  }
  
  func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, transport adapter.DNSTransport) {
@@ -246,8 +328,19 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
 +	if port, origin, found := strings.Cut(domain, "._https."); found && question.Qtype == mDNS.TypeHTTPS && strings.HasPrefix(port, "_") {
 +		domain = origin
 +	}
-+	var foundPublicName bool
++	var (
++		addresses       []netip.Addr
++		foundPublicName bool
++	)
  	for _, answer := range response.Answer {
+-		var address netip.Addr
+-		switch record := answer.(type) {
+-		case *mDNS.A:
+-			address = M.AddrFromIP(record.A)
+-		case *mDNS.AAAA:
+-			address = M.AddrFromIP(record.AAAA)
+-		default:
+-			continue
 +		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
 +		if record, isHTTPS := answer.(*mDNS.HTTPS); isHTTPS {
 +			publicName := echPublicName(record)
@@ -259,37 +352,38 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
 +					r.dnsECHPublicNames.AddWithLifetime(domain, publicName, publicNameLifetime)
 +				}
 +			}
-+		}
+ 		}
+-		if !address.IsValid() {
 +		if r.dnsReverseMapping == nil {
-+			continue
-+		}
- 		var address netip.Addr
- 		switch record := answer.(type) {
- 		case *mDNS.A:
-@@ -1140,15 +1180,58 @@
- 		if !address.IsValid() {
  			continue
  		}
 -		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
- 		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
- 		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
- 			continue
- 		}
- 		r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
- 	}
+-		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
+-		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
++		// HTTPS 提示地址可能直接用于 ECH 连接，按各条记录自己的 TTL 建立反查。
++		addresses = adapter.AppendDNSRecordAddresses(addresses[:0], answer)
++		for _, address := range addresses {
++			mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
++			if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
++				continue
++			}
++			r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
++		}
++	}
 +	if question.Qtype == mDNS.TypeHTTPS && !foundPublicName {
 +		r.dnsECHPublicNames.Remove(domain)
 +	}
- }
- 
++}
++
 +// 保留 beta.1 的公共名解析，避免使用 ECH 的连接按外层 SNI 分流。
 +func echPublicName(record *mDNS.HTTPS) string {
 +	const extensionEncryptedClientHello = 0xfe0d
 +	for _, value := range record.Value {
 +		echConfig, isECHConfig := value.(*mDNS.SVCBECHConfig)
 +		if !isECHConfig {
-+			continue
-+		}
+ 			continue
+ 		}
+-		r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
 +		configList := cryptobyte.String(echConfig.ECH)
 +		var configs cryptobyte.String
 +		if !configList.ReadUint16LengthPrefixed(&configs) {
@@ -319,14 +413,12 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
 +				return string(publicName)
 +			}
 +		}
-+	}
+ 	}
 +	return ""
-+}
-+
+ }
+ 
  func (r *Router) exchangeLegacy(ctx context.Context, exchangeCtx *dnsExchangeContext, message *mDNS.Msg, options adapter.DNSQueryOptions) (*mDNS.Msg, adapter.DNSTransport, error) {
- 	var (
- 		transport adapter.DNSTransport
-@@ -1159,7 +1242,8 @@
+@@ -1159,7 +1237,8 @@
  	for {
  		dnsCtx := adapter.OverrideContext(ctx)
  		dnsOptions := options
@@ -336,7 +428,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  		if rule != nil {
  			switch action := rule.Action().(type) {
  			case *R.RuleActionReject:
-@@ -1199,6 +1283,13 @@
+@@ -1199,6 +1278,13 @@
  		if responseCheck != nil && rejected {
  			continue
  		}
@@ -350,7 +442,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  		return response, transport, err
  	}
  }
-@@ -1359,10 +1450,15 @@
+@@ -1359,10 +1445,15 @@
  				dnsOptions.Strategy = r.defaultDomainStrategy
  			}
  			responseAddrs, err = r.client.Lookup(dnsCtx, transport, domain, dnsOptions, responseCheck)
@@ -367,7 +459,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  		}
  	}
  response:
-@@ -1377,6 +1473,15 @@
+@@ -1377,6 +1468,15 @@
  	return question.Qtype == mDNS.TypeSVCB && len(question.Name) > 5 && strings.EqualFold(question.Name[:5], "_dns.")
  }
  
@@ -383,7 +475,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  func isAddressQuery(message *mDNS.Msg) bool {
  	for _, question := range message.Question {
  		if question.Qtype == mDNS.TypeA || question.Qtype == mDNS.TypeAAAA || question.Qtype == mDNS.TypeHTTPS {
-@@ -1386,6 +1491,15 @@
+@@ -1386,6 +1486,15 @@
  	return false
  }
  
@@ -399,7 +491,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  func addressLimitResponseCheck(rule adapter.DNSRule, metadata *adapter.InboundContext) func(response *mDNS.Msg) bool {
  	if rule == nil || !rule.WithAddressLimit() {
  		return nil
-@@ -1406,6 +1520,9 @@
+@@ -1406,6 +1515,9 @@
  	if r.dnsReverseMapping != nil {
  		r.dnsReverseMapping.Purge()
  	}
@@ -409,7 +501,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  }
  
  func (r *Router) LookupReverseMapping(ip netip.Addr) (string, bool) {
-@@ -1414,6 +1531,14 @@
+@@ -1414,6 +1526,14 @@
  	}
  	domain, loaded := r.dnsReverseMapping.Get(ip)
  	return domain, loaded
@@ -426,7 +518,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router.go b/dns/router.go
  func (r *Router) ResetNetwork() {
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fakeip_neko_test.go b/dns/router_fakeip_neko_test.go
 --- a/dns/router_fakeip_neko_test.go	1970-01-01 07:30:00
-+++ b/dns/router_fakeip_neko_test.go	2027-01-02 00:51:33
++++ b/dns/router_fakeip_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,115 @@
 +package dns
 +
@@ -545,7 +637,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fakeip_neko_test.go b/dn
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fallback_test.go b/dns/router_fallback_test.go
 --- a/dns/router_fallback_test.go	1970-01-01 07:30:00
-+++ b/dns/router_fallback_test.go	2027-01-02 00:35:21
++++ b/dns/router_fallback_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,302 @@
 +package dns
 +
@@ -850,8 +942,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/dns/router_fallback_test.go b/dns/r
 +	require.Equal(t, int32(0), final.queryCount.Load())
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/go.mod b/go.mod
---- a/go.mod	2027-01-02 00:32:53
-+++ b/go.mod	2027-01-02 00:35:20
+--- a/go.mod	2027-01-02 01:46:23
++++ b/go.mod	2027-01-02 01:46:24
 @@ -1,33 +1,33 @@
  module github.com/sagernet/sing-box
  
@@ -1010,8 +1102,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/go.mod b/go.mod
  )
  
 diff -ruN --exclude=.git --exclude=NEKO.md a/go.sum b/go.sum
---- a/go.sum	2027-01-02 00:32:53
-+++ b/go.sum	2027-01-02 00:35:20
+--- a/go.sum	2027-01-02 01:46:23
++++ b/go.sum	2027-01-02 01:46:24
 @@ -1,10 +1,10 @@
 -c2sp.org/CCTV/age v0.0.0-20251208015420-e9274a7bdbfd h1:ZLsPO6WdZ5zatV4UfVpr7oAwLGRZ+sebTUruuM4Ra3M=
 -c2sp.org/CCTV/age v0.0.0-20251208015420-e9274a7bdbfd/go.mod h1:SrHC2C7r5GkDk8R+NFVzYy/sdj0Ypg9htaPXQq5Cqeo=
@@ -1424,14 +1516,14 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/go.sum b/go.sum
  zombiezen.com/go/capnproto2 v2.18.2+incompatible/go.mod h1:XO5Pr2SbXgqZwn0m0Ru54QBqpOf4K5AYBO+8LAOBQEQ=
 diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/callback.go b/nekoutils/callback.go
 --- a/nekoutils/callback.go	1970-01-01 07:30:00
-+++ b/nekoutils/callback.go	2027-01-02 00:35:21
++++ b/nekoutils/callback.go	2027-01-02 01:46:24
 @@ -0,0 +1,3 @@
 +package nekoutils
 +
 +var Selector_OnProxySelected func(selectorTag string, tag string)
 diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/srs.go b/nekoutils/srs.go
 --- a/nekoutils/srs.go	1970-01-01 07:30:00
-+++ b/nekoutils/srs.go	2027-01-02 00:35:21
++++ b/nekoutils/srs.go	2027-01-02 01:46:24
 @@ -0,0 +1,7 @@
 +package nekoutils
 +
@@ -1441,8 +1533,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/nekoutils/srs.go b/nekoutils/srs.go
 +
 +var GetGeoSiteHeadlessRules func(name string) ([]option.HeadlessRule, error)
 diff -ruN --exclude=.git --exclude=NEKO.md a/option/rule_action.go b/option/rule_action.go
---- a/option/rule_action.go	2027-01-02 00:32:53
-+++ b/option/rule_action.go	2027-01-02 00:35:20
+--- a/option/rule_action.go	2027-01-02 01:46:23
++++ b/option/rule_action.go	2027-01-02 01:46:24
 @@ -247,6 +247,8 @@
  type DNSRouteActionOptions struct {
  	Server      string `json:"server,omitempty" reference:"dns_server"`
@@ -1453,8 +1545,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/option/rule_action.go b/option/rule
  }
  
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector.go b/protocol/group/selector.go
---- a/protocol/group/selector.go	2027-01-02 00:32:53
-+++ b/protocol/group/selector.go	2027-01-02 00:35:20
+--- a/protocol/group/selector.go	2027-01-02 01:46:23
++++ b/protocol/group/selector.go	2027-01-02 01:46:24
 @@ -4,6 +4,7 @@
  	"context"
  	"io"
@@ -1503,7 +1595,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector.go b/protoc
  	}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector_neko_test.go b/protocol/group/selector_neko_test.go
 --- a/protocol/group/selector_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/group/selector_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/group/selector_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,164 @@
 +// 本仓库新增的测试（1.14.7-neko-3 补丁「Selector.SelectOutbound 串行化」，见 libcore/sing-box/NEKO.md）。
 +// 应用按 nekoutils.Selector_OnProxySelected 回调的先后结算标题与流量，最后一次回调的 tag 必须是实际选中的出站。
@@ -1670,8 +1762,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/group/selector_neko_test.g
 +	}
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound.go b/protocol/http/outbound.go
---- a/protocol/http/outbound.go	2027-01-02 00:32:53
-+++ b/protocol/http/outbound.go	2027-01-02 00:35:20
+--- a/protocol/http/outbound.go	2027-01-02 01:46:23
++++ b/protocol/http/outbound.go	2027-01-02 01:46:24
 @@ -86,10 +86,17 @@
  	return nil
  }
@@ -1702,7 +1794,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound.go b/protoco
  }
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound_neko_test.go b/protocol/http/outbound_neko_test.go
 --- a/protocol/http/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/http/outbound_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/http/outbound_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,204 @@
 +// 本仓库新增的测试（neko 补丁「SOCKS / HTTP 出站恢复握手超时」，见 libcore/sing-box/NEKO.md）。
 +// 服务端接了 TCP 却不回 CONNECT 的响应时，DialContext 要在期限到时返回 context.DeadlineExceeded；
@@ -1908,9 +2000,27 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/http/outbound_neko_test.go
 +		t.Fatal(err)
 +	}
 +}
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/masque/client.go b/protocol/masque/client.go
+--- a/protocol/masque/client.go	2027-01-02 01:46:23
++++ b/protocol/masque/client.go	2027-01-02 01:46:24
+@@ -240,6 +240,14 @@
+ 	}
+ 	waitCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
+ 	defer cancel()
++	// 切换后首次拨号可能早于异步唤醒。由引用管理器核对当前选择和休眠状态，不能直接唤醒已切走的节点。
++	if c.client.Suspended() {
++		if updater := service.FromContext[adapter.EndpointReferenceUpdater](c.ctx); updater != nil {
++			if err := updater.RefreshEndpointReferences(waitCtx); err != nil {
++				return err
++			}
++		}
++	}
+ 	return c.client.WaitReady(waitCtx)
+ }
+ 
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound.go b/protocol/socks/outbound.go
---- a/protocol/socks/outbound.go	2027-01-02 00:32:53
-+++ b/protocol/socks/outbound.go	2027-01-02 00:35:20
+--- a/protocol/socks/outbound.go	2027-01-02 01:46:23
++++ b/protocol/socks/outbound.go	2027-01-02 01:46:24
 @@ -3,6 +3,7 @@
  import (
  	"context"
@@ -2049,7 +2159,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound.go b/protoc
  }
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound_neko_test.go b/protocol/socks/outbound_neko_test.go
 --- a/protocol/socks/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/socks/outbound_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/socks/outbound_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,464 @@
 +// 本仓库新增的测试（neko-2 补丁「SOCKS5 出站在 UDP ASSOCIATE 里声明未指定来源」，见 libcore/sing-box/NEKO.md）。
 +// 用假 SOCKS5 服务端抓 UDP ASSOCIATE 请求的原始字节，断言声明的 DST 一律是 [::]:0，且数据报头仍是原目标；
@@ -2516,8 +2626,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/socks/outbound_neko_test.g
 +	return outbound.(*Outbound)
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound.go b/protocol/ssh/outbound.go
---- a/protocol/ssh/outbound.go	2027-01-02 00:32:53
-+++ b/protocol/ssh/outbound.go	2027-01-02 00:35:20
+--- a/protocol/ssh/outbound.go	2027-01-02 01:46:23
++++ b/protocol/ssh/outbound.go	2027-01-02 01:46:24
 @@ -57,6 +57,11 @@
  	client            *ssh.Client
  	streams           int
@@ -2620,7 +2730,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound.go b/protocol
  }
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound_neko_test.go b/protocol/ssh/outbound_neko_test.go
 --- a/protocol/ssh/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/ssh/outbound_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/ssh/outbound_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,170 @@
 +// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「SSH 出站的 clientConn 加锁」，见 libcore/sing-box/NEKO.md）。
 +// 切网（InterfaceUpdated）原本不加锁读 clientConn，空闲清理加锁清空它，-race 报数据竞争；
@@ -2793,8 +2903,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/ssh/outbound_neko_test.go 
 +	<-connectDone
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound.go b/protocol/vless/outbound.go
---- a/protocol/vless/outbound.go	2027-01-02 00:32:53
-+++ b/protocol/vless/outbound.go	2027-01-02 00:35:20
+--- a/protocol/vless/outbound.go	2027-01-02 01:46:23
++++ b/protocol/vless/outbound.go	2027-01-02 01:46:24
 @@ -96,11 +96,15 @@
  			return nil, E.New("unknown packet encoding: ", *options.PacketEncoding)
  		}
@@ -2894,7 +3004,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound.go b/protoc
  			return nil, err
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound_neko_test.go b/protocol/vless/outbound_neko_test.go
 --- a/protocol/vless/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/vless/outbound_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/vless/outbound_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,117 @@
 +// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「VMess / VLESS packetaddr 拒绝域名在拨号之前」，见 libcore/sing-box/NEKO.md）。
 +// 上游拨通服务器后才拒绝域名目标、直接返回，已拨通的连接留在连接管理器里直到 CloseAll；
@@ -3014,8 +3124,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vless/outbound_neko_test.g
 +	dialer.assertNoLeak(t, 1)
 +}
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound.go b/protocol/vmess/outbound.go
---- a/protocol/vmess/outbound.go	2027-01-02 00:32:53
-+++ b/protocol/vmess/outbound.go	2027-01-02 00:35:20
+--- a/protocol/vmess/outbound.go	2027-01-02 01:46:23
++++ b/protocol/vmess/outbound.go	2027-01-02 01:46:24
 @@ -227,11 +227,18 @@
  	case N.NetworkUDP:
  		return h.client.DialEarlyPacketConn(conn, destination), nil
@@ -3047,7 +3157,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound.go b/protoc
  		return h.client.DialEarlyXUDPPacketConn(conn, destination), nil
 diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound_neko_test.go b/protocol/vmess/outbound_neko_test.go
 --- a/protocol/vmess/outbound_neko_test.go	1970-01-01 07:30:00
-+++ b/protocol/vmess/outbound_neko_test.go	2027-01-02 00:35:20
++++ b/protocol/vmess/outbound_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,98 @@
 +// 本仓库新增的测试（1.15.0-beta.1-neko-3 补丁「VMess / VLESS packetaddr 拒绝域名在拨号之前」，见 libcore/sing-box/NEKO.md）。
 +// 上游拨通服务器后才拒绝域名目标、直接返回，已拨通的连接留在连接管理器里直到 CloseAll。
@@ -3147,9 +3257,58 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/vmess/outbound_neko_test.g
 +		t.Fatalf("opened %d, closed %d; the dialed connection must be closed", opened, closed)
 +	}
 +}
+diff -ruN --exclude=.git --exclude=NEKO.md a/protocol/wireguard/peer.go b/protocol/wireguard/peer.go
+--- a/protocol/wireguard/peer.go	2027-01-02 01:46:23
++++ b/protocol/wireguard/peer.go	2027-01-02 01:46:24
+@@ -20,22 +20,30 @@
+ 
+ var _ adapter.ParameterizedOutbound = (*Endpoint)(nil)
+ 
+-func (w *Endpoint) DeriveOutbound(parameters json.RawMessage) (adapter.Outbound, error) {
++// 单跳试建与整份配置共用参数校验。对端和路由模式由实际端点检查。
++func ParsePeerTag(ctx context.Context, parameters json.RawMessage) (string, error) {
+ 	var options struct {
+ 		Peer string `json:"peer"`
+ 	}
+-	err := json.UnmarshalContextDisallowUnknownFields(w.ctx, parameters, &options)
++	if err := json.UnmarshalContextDisallowUnknownFields(ctx, parameters, &options); err != nil {
++		return "", err
++	}
++	if options.Peer == "" {
++		return "", E.New("missing peer tag")
++	}
++	return options.Peer, nil
++}
++
++func (w *Endpoint) DeriveOutbound(parameters json.RawMessage) (adapter.Outbound, error) {
++	peerTag, err := ParsePeerTag(w.ctx, parameters)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	if w.legacyRouting {
+ 		return nil, E.New("peer selection is not supported with allowed_ips")
+ 	}
+-	if options.Peer == "" {
+-		return nil, E.New("missing peer tag")
+-	}
+ 	for i, peer := range w.peers {
+-		if peer.tag != options.Peer {
++		if peer.tag != peerTag {
+ 			continue
+ 		}
+ 		if i == 0 {
+@@ -44,7 +52,7 @@
+ 		tag := w.Tag() + "[peer=" + peer.tag + "]"
+ 		return device.NewPeerOutbound(w.ctx, w, tag, peer.stack.prepare), nil
+ 	}
+-	return nil, E.New("WireGuard peer not found: ", options.Peer)
++	return nil, E.New("WireGuard peer not found: ", peerTag)
+ }
+ 
+ type peerStack struct {
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/network.go b/route/network.go
---- a/route/network.go	2027-01-02 00:32:53
-+++ b/route/network.go	2027-01-02 00:36:13
+--- a/route/network.go	2027-01-02 01:46:23
++++ b/route/network.go	2027-01-02 01:46:24
 @@ -256,8 +256,7 @@
  				r.interfaceUpdateAccess.Lock()
  				r.initialInterface = nil
@@ -3188,9 +3347,78 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/network.go b/route/network.go
  		return
  	}
  	r.pauseManager.NetworkWake()
+diff -ruN --exclude=.git --exclude=NEKO.md a/route/reference.go b/route/reference.go
+--- a/route/reference.go	2027-01-02 01:46:23
++++ b/route/reference.go	2027-01-02 01:46:24
+@@ -25,6 +25,7 @@
+ 	staticTransports       []string
+ 	domainResolvers        map[string]string
+ 	subscriber             *observable.Subscriber[struct{}]
++	refresh                chan chan struct{}
+ 	pauseManager           pause.Manager
+ 	keepIdle               map[any]bool
+ 	unreferencedTransports map[string]bool
+@@ -77,6 +78,7 @@
+ 		staticTransports: staticTransports,
+ 		domainResolvers:  domainResolvers,
+ 		subscriber:       observable.NewSubscriber[struct{}](1),
++		refresh:          make(chan chan struct{}),
+ 		pauseManager:     service.FromContext[pause.Manager](ctx),
+ 	}
+ }
+@@ -119,18 +121,49 @@
+ 	}
+ 	m.update()
+ 	go m.loop()
++	// 端点的 PostStart 早于引用管理器，循环就绪后才允许拨号方等待刷新。
++	service.MustRegister[adapter.EndpointReferenceUpdater](m.ctx, m)
+ 	return nil
+ }
+ 
++// 引用只由原有循环更新。不能只等下一次历史通知，切换回调可能还没返回，通知也可能已被合并。
++func (m *ReferenceManager) RefreshEndpointReferences(ctx context.Context) error {
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	_, done := m.subscriber.Subscription()
++	refreshed := make(chan struct{})
++	select {
++	case m.refresh <- refreshed:
++	case <-ctx.Done():
++		return ctx.Err()
++	case <-done:
++		return context.Canceled
++	}
++	select {
++	case <-refreshed:
++		return nil
++	case <-ctx.Done():
++		return ctx.Err()
++	case <-done:
++		return context.Canceled
++	}
++}
++
+ func (m *ReferenceManager) loop() {
+ 	subscription, done := m.subscriber.Subscription()
+ 	for {
++		var refreshed chan struct{}
+ 		select {
+ 		case <-subscription:
++		case refreshed = <-m.refresh:
+ 		case <-done:
+ 			return
+ 		}
+ 		m.update()
++		if refreshed != nil {
++			close(refreshed)
++		}
+ 	}
+ }
+ 
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/route.go b/route/route.go
---- a/route/route.go	2027-01-02 00:32:53
-+++ b/route/route.go	2027-01-02 00:36:13
+--- a/route/route.go	2027-01-02 01:46:23
++++ b/route/route.go	2027-01-02 01:46:24
 @@ -605,12 +605,14 @@
  				Port: metadata.Destination.Port,
  			}
@@ -3207,8 +3435,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/route.go b/route/route.go
  		}
  	}
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_action.go b/route/rule/rule_action.go
---- a/route/rule/rule_action.go	2027-01-02 00:32:53
-+++ b/route/rule/rule_action.go	2027-01-02 00:35:20
+--- a/route/rule/rule_action.go	2027-01-02 01:46:23
++++ b/route/rule/rule_action.go	2027-01-02 01:46:24
 @@ -112,6 +112,8 @@
  		return &RuleActionDNSRoute{
  			Server:      action.RouteOptions.Server,
@@ -3228,8 +3456,8 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_action.go b/route/r
  }
  
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local.go b/route/rule/rule_set_local.go
---- a/route/rule/rule_set_local.go	2027-01-02 00:32:53
-+++ b/route/rule/rule_set_local.go	2027-01-02 00:35:20
+--- a/route/rule/rule_set_local.go	2027-01-02 01:46:23
++++ b/route/rule/rule_set_local.go	2027-01-02 01:46:24
 @@ -10,6 +10,7 @@
  	"github.com/sagernet/sing-box/adapter"
  	"github.com/sagernet/sing-box/common/srs"
@@ -3269,7 +3497,7 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local.go b/rout
  		ruleSet.path = filePath
 diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local_neko_test.go b/route/rule/rule_set_local_neko_test.go
 --- a/route/rule/rule_set_local_neko_test.go	1970-01-01 07:30:00
-+++ b/route/rule/rule_set_local_neko_test.go	2027-01-02 00:35:20
++++ b/route/rule/rule_set_local_neko_test.go	2027-01-02 01:46:24
 @@ -0,0 +1,68 @@
 +// 本仓库新增的测试（「nekoutils: add geoip geosite」补丁，见 libcore/sing-box/NEKO.md）。
 +// geoip: / geosite: 路径的本地 rule-set 由 nekoutils 从 libcore 的 geo 数据库生成规则，没有文件可监视。
@@ -3339,3 +3567,19 @@ diff -ruN --exclude=.git --exclude=NEKO.md a/route/rule/rule_set_local_neko_test
 +	require.Len(t, updater.localRuleSets, 1)
 +	require.NoError(t, updater.Close())
 +}
+diff -ruN --exclude=.git --exclude=NEKO.md a/transport/masque/client.go b/transport/masque/client.go
+--- a/transport/masque/client.go	2027-01-02 01:46:23
++++ b/transport/masque/client.go	2027-01-02 01:46:24
+@@ -242,6 +242,12 @@
+ 	return current.ready
+ }
+ 
++func (c *Client) Suspended() bool {
++	c.access.Lock()
++	defer c.access.Unlock()
++	return c.suspended
++}
++
+ func (c *Client) WaitReady(ctx context.Context) error {
+ 	for {
+ 		c.access.Lock()

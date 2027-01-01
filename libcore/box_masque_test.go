@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,8 +15,11 @@ import (
 	"libcore/internal/anytlstest"
 
 	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/nekoutils"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/service"
 )
 
 // 使用本机生成的证书和文档地址。连接只发往测试进程的回环端口。
@@ -58,12 +62,46 @@ func TestBoxInstanceMASQUETrial(t *testing.T) {
 	}
 }
 
-func TestBoxInstanceMASQUEOnDemand(t *testing.T) {
-	t.Run("explicit-host", func(t *testing.T) { testMASQUEOnDemand(t, true) })
-	t.Run("tls-server-name", func(t *testing.T) { testMASQUEOnDemand(t, false) })
+func TestBoxInstanceEndpointReferenceLifecycle(t *testing.T) {
+	b := newTestBox(t)
+	defer b.Close()
+	if service.FromContext[adapter.EndpointReferenceUpdater](b.ctx) != nil {
+		t.Fatal("reference updater exposed before start")
+	}
+	runWithin(t, "start", 5*time.Second, b.Start)
+	updater := service.FromContext[adapter.EndpointReferenceUpdater](b.ctx)
+	if updater == nil {
+		t.Fatal("reference updater missing after start")
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := updater.RefreshEndpointReferences(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled refresh: %v", err)
+	}
+	runWithin(t, "close", 5*time.Second, b.Close)
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if err := updater.RefreshEndpointReferences(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh after shutdown: %v", err)
+	}
 }
 
-func testMASQUEOnDemand(t *testing.T, explicitHost bool) {
+func TestBoxInstanceMASQUEOnDemand(t *testing.T) {
+	t.Run("explicit-host", func(t *testing.T) { testMASQUEOnDemand(t, true, afterConnect) })
+	t.Run("tls-server-name", func(t *testing.T) { testMASQUEOnDemand(t, false, afterConnect) })
+	t.Run("during-switch", func(t *testing.T) { testMASQUEOnDemand(t, true, duringSwitch) })
+	t.Run("after-switch", func(t *testing.T) { testMASQUEOnDemand(t, false, afterSwitch) })
+}
+
+type masqueDialTiming int
+
+const (
+	afterConnect masqueDialTiming = iota
+	duringSwitch
+	afterSwitch
+)
+
+func testMASQUEOnDemand(t *testing.T, explicitHost bool, timing masqueDialTiming) {
 	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +128,31 @@ func testMASQUEOnDemand(t *testing.T, explicitHost bool) {
 	}
 	defer b.Close()
 	runWithin(t, "start", 5*time.Second, b.Start)
+
+	destination := M.ParseSocksaddr("192.0.2.1:1234")
+	tunnel, _ := b.Outbound().Outbound("tunnel")
+	requireSuspended := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		conn, err := tunnel.DialContext(ctx, "udp", destination)
+		if conn != nil {
+			conn.Close()
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("inactive endpoint did not stay suspended: %v", err)
+		}
+	}
+	requireSuspended()
+	b.Sleep()
+	if !b.SelectOutbound("tunnel") {
+		t.Fatal("cannot select endpoint during sleep")
+	}
+	requireSuspended()
+	if !b.SelectOutbound("direct") {
+		t.Fatal("cannot switch away during sleep")
+	}
+	b.Wake()
 
 	// 直接检查 QUIC 首包，不能只看是否完成了握手。
 	if err = socket.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
@@ -157,17 +220,43 @@ func testMASQUEOnDemand(t *testing.T, explicitHost bool) {
 	}
 	go server.Serve(socket)
 	defer server.Close()
+	var conn net.Conn
+	dial := func() {
+		conn, err = b.Outbound().Default().DialContext(ctx, "udp", destination)
+		if err != nil {
+			t.Fatalf("first dial after selection failed: %v", err)
+		}
+	}
+	if timing != afterConnect {
+		previous := nekoutils.Selector_OnProxySelected
+		defer func() { nekoutils.Selector_OnProxySelected = previous }()
+		nekoutils.Selector_OnProxySelected = func(selector, tag string) {
+			if selector == "proxy" && tag == "tunnel" {
+				// 保留应用切入时的网络重置。回调还没返回时，引用管理器尚未收到历史通知。
+				b.Network().ResetNetwork(ctx)
+				if timing == duringSwitch {
+					dial()
+				}
+			}
+		}
+	}
 	if !b.SelectOutbound("tunnel") {
 		t.Fatal("cannot select endpoint")
+	}
+	if timing == afterSwitch {
+		dial()
 	}
 	select {
 	case <-connected:
 	case <-ctx.Done():
 		t.Fatal("selection did not wake the endpoint")
 	}
-	conn, err := b.Outbound().Default().DialContext(ctx, "udp", M.ParseSocksaddr("192.0.2.1:1234"))
-	if err != nil {
-		t.Fatal(err)
+	if timing == afterConnect {
+		// 即使没有拨号，选中也应主动建立隧道。
+		dial()
+	}
+	if conn == nil {
+		t.Fatal("missing first connection")
 	}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
@@ -189,4 +278,5 @@ func testMASQUEOnDemand(t *testing.T, explicitHost bool) {
 	case <-ctx.Done():
 		t.Fatal("unused endpoint did not suspend")
 	}
+	requireSuspended()
 }

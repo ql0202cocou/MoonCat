@@ -381,17 +381,23 @@ private fun buildCustomOption(bean: ConfigBean): SingBoxOption {
 }
 
 // 订阅原文与出站覆写分别转换，再按原优先级合并，避免同一开关以两个相反的键传给内核。
-private fun normalizeMasqueCapsule(options: MutableMap<String, Any?>) {
+private fun normalizeMasqueCapsule(options: MutableMap<String, Any?>, allowClear: Boolean = false) {
     val disable = "disable_capsule_context_id"
     val include = "capsule_include_context_id"
-    require(disable !in options || options[disable] is Boolean) { "Invalid $disable" }
+    // 只有覆写中的 null 表示清除，两个别名同时出现时也必须表达同一操作。
+    fun flag(key: String): Boolean? {
+        val value = options[key]
+        require(value is Boolean || allowClear && value == null) { "Invalid $key" }
+        return value as Boolean?
+    }
+    val disabled = if (disable in options) flag(disable) else null
     if (include !in options) return
-    val enabled = options.remove(include)
-    require(enabled is Boolean) { "Invalid $include" }
-    require(disable !in options || options[disable] == !enabled) {
+    val converted = flag(include)?.not()
+    require(disable !in options || disabled == converted) {
         "Conflicting MASQUE capsule context ID options"
     }
-    options[disable] = !enabled
+    options.remove(include)
+    options[disable] = converted
 }
 
 internal fun SingBoxOption.outboundOverrides(bean: AbstractBean): String? {
@@ -399,7 +405,7 @@ internal fun SingBoxOption.outboundOverrides(bean: AbstractBean): String? {
     if (this !is CustomEndpoint || options["type"] != MASQUE_CLIENT || json.isNullOrBlank()) return json
     val overrides = CustomSingBoxOption(json).options
     val legacy = "capsule_include_context_id" in overrides
-    normalizeMasqueCapsule(overrides)
+    normalizeMasqueCapsule(overrides, allowClear = true)
     // 合并前不能丢掉用户用于清除原值的 null。
     return if (legacy) gson.newBuilder().serializeNulls().create().toJson(overrides) else json
 }

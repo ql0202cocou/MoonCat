@@ -240,6 +240,14 @@ func (c *ClientEndpoint) waitReady(ctx context.Context) error {
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, C.TCPTimeout)
 	defer cancel()
+	// 切换后首次拨号可能早于异步唤醒。由引用管理器核对当前选择和休眠状态，不能直接唤醒已切走的节点。
+	if c.client.Suspended() {
+		if updater := service.FromContext[adapter.EndpointReferenceUpdater](c.ctx); updater != nil {
+			if err := updater.RefreshEndpointReferences(waitCtx); err != nil {
+				return err
+			}
+		}
+	}
 	return c.client.WaitReady(waitCtx)
 }
 

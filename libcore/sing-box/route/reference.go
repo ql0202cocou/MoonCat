@@ -25,6 +25,7 @@ type ReferenceManager struct {
 	staticTransports       []string
 	domainResolvers        map[string]string
 	subscriber             *observable.Subscriber[struct{}]
+	refresh                chan chan struct{}
 	pauseManager           pause.Manager
 	keepIdle               map[any]bool
 	unreferencedTransports map[string]bool
@@ -77,6 +78,7 @@ func NewReferenceManager(ctx context.Context, logger log.ContextLogger, options 
 		staticTransports: staticTransports,
 		domainResolvers:  domainResolvers,
 		subscriber:       observable.NewSubscriber[struct{}](1),
+		refresh:          make(chan chan struct{}),
 		pauseManager:     service.FromContext[pause.Manager](ctx),
 	}
 }
@@ -119,18 +121,49 @@ func (m *ReferenceManager) Start(stage adapter.StartStage, scope *adapter.Scope)
 	}
 	m.update()
 	go m.loop()
+	// 端点的 PostStart 早于引用管理器，循环就绪后才允许拨号方等待刷新。
+	service.MustRegister[adapter.EndpointReferenceUpdater](m.ctx, m)
 	return nil
+}
+
+// 引用只由原有循环更新。不能只等下一次历史通知，切换回调可能还没返回，通知也可能已被合并。
+func (m *ReferenceManager) RefreshEndpointReferences(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, done := m.subscriber.Subscription()
+	refreshed := make(chan struct{})
+	select {
+	case m.refresh <- refreshed:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return context.Canceled
+	}
+	select {
+	case <-refreshed:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return context.Canceled
+	}
 }
 
 func (m *ReferenceManager) loop() {
 	subscription, done := m.subscriber.Subscription()
 	for {
+		var refreshed chan struct{}
 		select {
 		case <-subscription:
+		case refreshed = <-m.refresh:
 		case <-done:
 			return
 		}
 		m.update()
+		if refreshed != nil {
+			close(refreshed)
+		}
 	}
 }
 

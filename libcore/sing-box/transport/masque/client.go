@@ -242,6 +242,12 @@ func (c *Client) Ready() bool {
 	return current.ready
 }
 
+func (c *Client) Suspended() bool {
+	c.access.Lock()
+	defer c.access.Unlock()
+	return c.suspended
+}
+
 func (c *Client) WaitReady(ctx context.Context) error {
 	for {
 		c.access.Lock()

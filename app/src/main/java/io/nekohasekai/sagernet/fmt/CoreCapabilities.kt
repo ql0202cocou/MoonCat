@@ -13,7 +13,7 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // 结论写回能力表、组合规则、已知差异、生成器和相关测试。CoreCapabilitiesTest 核对 DialCore.version
 // 与 buildScript/lib/plugins.sh 固定的 Xray 版本、仓内 sing-box 的上游版本是否一致。
 //
-// sing-box 1.15.0-beta.8-neko-1：REALITY 仍自报 1.8.2，保留模板的 X25519MLKEM768。uTLS 指纹、
+// sing-box 1.15.0-beta.8-neko-2：REALITY 仍自报 1.8.2，保留模板的 X25519MLKEM768。uTLS 指纹、
 // SS 方法与插件、VMess 加密及 TUIC 拥塞控制名单未变。TLS 下 ws 的默认 Host 改为优先使用 SNI。
 // 版本以 libcore/sing-box、NEKO.md 与 libcore/go.mod 为准，生成器以 buildSingBoxOutbound*、
 // buildXrayOutbound 及其测试为准。uTLS 指纹名单、VLESS flow、ws early data 的上游源码位置写在各常量上。

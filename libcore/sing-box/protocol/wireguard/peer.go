@@ -20,22 +20,30 @@ import (
 
 var _ adapter.ParameterizedOutbound = (*Endpoint)(nil)
 
-func (w *Endpoint) DeriveOutbound(parameters json.RawMessage) (adapter.Outbound, error) {
+// 单跳试建与整份配置共用参数校验。对端和路由模式由实际端点检查。
+func ParsePeerTag(ctx context.Context, parameters json.RawMessage) (string, error) {
 	var options struct {
 		Peer string `json:"peer"`
 	}
-	err := json.UnmarshalContextDisallowUnknownFields(w.ctx, parameters, &options)
+	if err := json.UnmarshalContextDisallowUnknownFields(ctx, parameters, &options); err != nil {
+		return "", err
+	}
+	if options.Peer == "" {
+		return "", E.New("missing peer tag")
+	}
+	return options.Peer, nil
+}
+
+func (w *Endpoint) DeriveOutbound(parameters json.RawMessage) (adapter.Outbound, error) {
+	peerTag, err := ParsePeerTag(w.ctx, parameters)
 	if err != nil {
 		return nil, err
 	}
 	if w.legacyRouting {
 		return nil, E.New("peer selection is not supported with allowed_ips")
 	}
-	if options.Peer == "" {
-		return nil, E.New("missing peer tag")
-	}
 	for i, peer := range w.peers {
-		if peer.tag != options.Peer {
+		if peer.tag != peerTag {
 			continue
 		}
 		if i == 0 {
@@ -44,7 +52,7 @@ func (w *Endpoint) DeriveOutbound(parameters json.RawMessage) (adapter.Outbound,
 		tag := w.Tag() + "[peer=" + peer.tag + "]"
 		return device.NewPeerOutbound(w.ctx, w, tag, peer.stack.prepare), nil
 	}
-	return nil, E.New("WireGuard peer not found: ", options.Peer)
+	return nil, E.New("WireGuard peer not found: ", peerTag)
 }
 
 type peerStack struct {

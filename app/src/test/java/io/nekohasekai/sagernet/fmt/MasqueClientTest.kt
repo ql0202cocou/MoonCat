@@ -100,6 +100,43 @@ class MasqueClientTest {
     }
 
     @Test
+    fun nullClearsEitherCapsuleOverrideWithoutChangingTheSource() {
+        val legacy = "capsule_include_context_id"
+        val current = "disable_capsule_context_id"
+        for (source in listOf(""""$legacy":false""", """"$current":true""")) {
+            val main = client(source)
+            val bean = main.configBean!!
+            val original = bean.config
+            for (override in listOf("""{"$legacy":null}""", """{"$current":null}""", """{"$legacy":null,"$current":null}""")) {
+                bean.customOutboundJson = override
+                for (mode in ConfigBuildMode.entries) {
+                    val platform = FakeConfigPlatform()
+                    val result = build(main, mode, platform)
+                    val endpoint = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("endpoints").single().asJsonObject
+                    assertFalse(endpoint.has(legacy) || endpoint.has(current))
+                    endpoint.addProperty("tag", SING_BOX_TRIAL_TAG)
+                    assertEquals(JsonParser.parseString(platform.trialQueries.single().second), endpoint)
+                    assertEquals(original, bean.config)
+                    assertEquals(override, bean.customOutboundJson)
+                }
+            }
+        }
+        for (field in listOf(legacy, current)) {
+            assertThrows(ProfileBuildException::class.java) { build(client(""""$field":null""")) }
+        }
+        val valid = client(""""$legacy":false""", 2)
+        valid.requireBean().customOutboundJson = """{"$legacy":null}"""
+        val invalid = client(""""$legacy":false""", 3)
+        for (override in listOf("""{"$legacy":null,"$current":true}""", """{"$legacy":false,"$current":null}""")) {
+            invalid.requireBean().customOutboundJson = override
+            val result = build(socks(1), others = listOf(valid, invalid), selector = true)
+            assertTrue(result.selectorMemberTags.containsKey(2))
+            assertFalse(result.selectorMemberTags.containsKey(3))
+            assertEquals(3L, (result.diagnostics.single() as ConfigBuildDiagnostic.ProfileSkipped).profileId)
+        }
+    }
+
+    @Test
     fun capsuleDefaultsAndOverridesMatchTrialInEveryMode() {
         val main = client(""""on_demand":true""")
         fun endpoint(mode: ConfigBuildMode): JsonObject {

@@ -46,7 +46,7 @@ MoonCat manages the Android UI, data, configuration and service lifecycle. **Moo
 
 | 核心 / Core | 版本 / Version | 用途 / Role |
 | --- | --- | --- |
-| [sing-box](https://github.com/SagerNet/sing-box) | v1.15.0-beta.8（本仓库补丁 1.15.0-beta.8-neko-1），uTLS v1.9.0-alpha.1 | 负责 TUN、路由、DNS、多数协议及全部 AnyTLS 节点。 Handles TUN, routing, DNS, most protocols and all AnyTLS profiles. |
+| [sing-box](https://github.com/SagerNet/sing-box) | v1.15.0-beta.8（本仓库补丁 1.15.0-beta.8-neko-2），uTLS v1.9.0-alpha.1 | 负责 TUN、路由、DNS、多数协议及全部 AnyTLS 节点。 Handles TUN, routing, DNS, most protocols and all AnyTLS profiles. |
 | [Xray-core](https://github.com/XTLS/Xray-core) | v26.12.31 | XHTTP 必需，自动选核时优先处理 REALITY 或 `mldsa65Verify`。 Required for XHTTP and preferred for REALITY or `mldsa65Verify`. |
 
 VMess、VLESS 和 Trojan 支持手动指定核心。所选核心不支持节点设置时，应用会列出冲突字段，不会自动切换核心。
