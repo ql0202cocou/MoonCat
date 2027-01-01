@@ -1,5 +1,7 @@
 package io.nekohasekai.sagernet.fmt.v2ray
 
+import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.ktx.isServerAddress
 
 // 名称在协议标记之前，可以含逗号、等号和英寸符号。只有标记后的部分才按字段拆分。
@@ -9,8 +11,16 @@ private val optionInId = Regex(
 )
 
 internal fun vmessCsvMarker(text: String): IntRange? {
-    if (text.trimStart().startsWith('{')) return null
-    return csvMarker.find(text)?.range
+    val marker = csvMarker.find(text) ?: return null
+    // JSON 备注里也能出现协议标记，CSV 名称则可能以 {HK} 之类的地区名开头。
+    if (text.trimStart().startsWith('{')) {
+        try {
+            if (JsonParser.parseString(text).isJsonObject) return null
+        } catch (_: JsonParseException) {
+            // 非完整 JSON 对象，继续按 CSV 校验。
+        }
+    }
+    return marker.range
 }
 
 // 只在列首或选项值开头进入引号，组名中间的双引号不改变后续列的边界。

@@ -15,6 +15,9 @@ import moe.matsuri.nb4a.proxy.config.ConfigBean.MASQUE_CLIENT
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal class InvalidSubscriptionSection(section: String) :
+    IllegalArgumentException("Expected an array for $section")
+
 internal fun JSONObject.singBoxOutbound(label: String? = getStr("tag")) = ConfigBean().apply {
     type = 1
     config = toStringPretty()
@@ -180,10 +183,11 @@ fun parseJSON(
     val proxies = ArrayList<AbstractBean>()
 
     fun JSONObject.importShadowsocks() = typedShadowsocks().also { onLegacyJson?.invoke(it, this) }
+    fun JSONObject.importMasque() = masqueClient().also { onLegacyJson?.invoke(it, this) }
 
     if (json is JSONObject) {
         when {
-            json.getStr("type") == MASQUE_CLIENT -> proxies.add(json.masqueClient())
+            json.getStr("type") == MASQUE_CLIENT -> proxies.add(json.importMasque())
             json.getStr("type") == "masque-server" -> Unit
 
             // 必须排在 hysteria 1 分支之前：sing-box 的 hysteria2 outbound
@@ -229,16 +233,18 @@ fun parseJSON(
             }
 
             json.has("outbounds") || json.has("endpoints") -> {
-                // 保持原有出站顺序，再提取客户端端点。旧转换器也可能把客户端放在 outbounds 里。
-                for (section in listOf("outbounds", "endpoints")) {
-                    val nodes = json.optJSONArray(section) ?: continue
+                // 已声明的列表必须完整。只解析另一段会把损坏列表里的旧节点当作已撤下。
+                val sections = listOf("outbounds", "endpoints").filter(json::has).associateWith {
+                    json.optJSONArray(it) ?: throw InvalidSubscriptionSection(it)
+                }
+                for ((section, nodes) in sections) {
                     for (node in nodes.filterIsInstance<JSONObject>()) {
                         val type = node.getStr("type")
                         if (section == "endpoints" && type != MASQUE_CLIENT) continue
                         runCatching {
                             when (type) {
                                 null, "dns", "block", "direct", "selector", "urltest", "masque-server" -> null
-                                MASQUE_CLIENT -> node.masqueClient()
+                                MASQUE_CLIENT -> node.importMasque()
                                 "shadowsocks" -> node.importShadowsocks()
                                 "hysteria2" -> if (node.needsRawHysteria2()) node.rawHysteria2(onHoppingSource) else node.singBoxOutbound()
                                 else -> node.singBoxOutbound()
@@ -261,7 +267,10 @@ fun parseJSON(
         json.forEach { _, entry ->
             if (entry is JSONObject || entry is JSONArray) {
                 runCatching { parseJSON(entry, depth + 1, onLegacyJson, onHoppingSource) }
-                    .onFailure { Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}") }
+                    .onFailure {
+                        if (it is InvalidSubscriptionSection) throw it
+                        Logs.w("Subscription entry rejected: ${it.javaClass.simpleName}")
+                    }
                     .getOrNull()?.let { proxies.addAll(it) }
             }
         }

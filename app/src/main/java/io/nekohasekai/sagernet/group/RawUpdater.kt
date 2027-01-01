@@ -502,6 +502,8 @@ object RawUpdater : GroupUpdater() {
             // come back as "0 nodes": doUpdate would delete the whole group.
             parseJSON(json, onLegacyJson = onLegacyJson, onHoppingSource = onHoppingSource)
                 .takeIf { it.isNotEmpty() }?.let { return it }
+        } catch (e: InvalidSubscriptionSection) {
+            throw e
         } catch (ignored: Exception) {
         }
 
@@ -535,7 +537,7 @@ object RawUpdater : GroupUpdater() {
 
     // 认准了格式的结论，原样抛给调用方，而不是笼统的「没找到节点」：
     // 内容是订阅链接、分享链接全因传输方式不支持被拒、Clash 订阅一个节点都没导入
-    private fun Exception.isImportVerdict() = this is SubscriptionFoundException ||
+    private fun Exception.isImportVerdict() = this is InvalidSubscriptionSection || this is SubscriptionFoundException ||
             this is UnsupportedTransportException || this is ClashImportException
 
     // mihomo/clash 订阅里 dns.proxy-server-nameserver（或顶层同名字段）的地址列表，

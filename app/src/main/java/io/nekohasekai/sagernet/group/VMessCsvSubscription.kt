@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.parseCsvVMess
 import io.nekohasekai.sagernet.fmt.v2ray.requireV2RayTransportWithoutXhttp
 import io.nekohasekai.sagernet.fmt.v2ray.vmessCsvMarker
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.IdentityHashMap
 
 // 仅用于认回 1.9.6-a1 实际写入的行。旧版的尾引号、字段分隔和 Host 截断也必须重现。
@@ -42,11 +43,13 @@ private fun previousVMessCsv(csv: String): VMessBean? {
 
 // 只在一次订阅更新中保存原文，按对象身份关联。名称、配置相同的不同条目不能互相覆盖。
 internal class VMessCsvSubscription {
-    private val inputs = IdentityHashMap<AbstractBean, String>()
+    private class Input(val csv: String, val label: String)
+    private val inputs = IdentityHashMap<AbstractBean, Input>()
+    private val discardedCopies = Collections.newSetFromMap(IdentityHashMap<AbstractBean, Boolean>())
     private var rejected = false
 
     fun parse(csv: String): VMessBean = try {
-        parseCsvVMess(csv).also { inputs[it] = csv }
+        parseCsvVMess(csv).also { inputs[it] = Input(csv, it.displayName()) }
     } catch (e: IllegalArgumentException) {
         rejected = true
         throw e
@@ -58,15 +61,16 @@ internal class VMessCsvSubscription {
         return if (inputs.isEmpty()) entries else entries.filterNot { it in inputs } + entries.filter { it in inputs }
     }
 
+    // 地址、端口与 ID 只用来发现冲突，不能据此转移覆写或历史数据。
+    private fun VMessBean.account() = Triple(serverAddress, serverPort, uuid)
+
     fun checkDeletions(deletions: List<ProxyEntity>, incoming: List<AbstractBean>, matches: SubscriptionMatches) {
         if (deletions.isEmpty() || (!rejected && inputs.isEmpty())) return
         val removed = deletions.mapNotNull { it.vmessBean }.filterNot { it.isVLESS }
         if (removed.isEmpty()) return
         check(!rejected) { "Invalid VMess CSV entry. Subscription unchanged to protect existing profiles." }
-        // 旧行可能有手工修改。相同地址、端口和 ID 只能提示冲突，不能据此转移覆写或历史数据。
-        fun VMessBean.account() = Triple(serverAddress, serverPort, uuid)
         val added = incoming.asSequence().filterIsInstance<VMessBean>()
-            .filter { it in inputs && matches[it] == null }.map { it.account() }.toHashSet()
+            .filter { it in inputs && it !in discardedCopies && matches[it] == null }.map { it.account() }.toHashSet()
         check(removed.none { it.account() in added }) {
             "Cannot safely replace existing VMess profiles. Subscription unchanged."
         }
@@ -94,6 +98,9 @@ internal class VMessCsvSubscription {
         val used = hashSetOf<Long>()
         val legacy = HashMap<Any, MutableList<VMessBean>>()
         val normalized = HashMap<Any, MutableList<VMessBean>>()
+        val originalKeys = IdentityHashMap<VMessBean, Any>()
+        val changedAccounts = hashSetOf<Triple<String, Int, String>>()
+        val changedSources = hashSetOf<String>()
         fun index(map: MutableMap<Any, MutableList<VMessBean>>, value: VMessBean, bean: VMessBean) {
             map.getOrPut(value.key()) { mutableListOf() }.add(bean)
             if (withSource) map.getOrPut(value.source()) { mutableListOf() }.add(bean)
@@ -108,8 +115,15 @@ internal class VMessCsvSubscription {
                     used += row.id
                 }
             }
-            val previous = inputs[bean]?.let(::previousVMessCsv)
-            index(legacy, previous?.takeIf { it.uuid == bean.uuid } ?: bean, bean)
+            val previous = inputs[bean]?.csv?.let(::previousVMessCsv)
+            if (previous != null && previous.uuid != bean.uuid) {
+                // 旧版会截断带逗号的 ID 或删掉字面引号。旧表示仅作冲突证据，不能据此换账号。
+                changedAccounts += previous.account()
+                if (withSource) changedSources += previous.source()
+            }
+            val original = previous?.takeIf { it.uuid == bean.uuid } ?: bean
+            originalKeys[bean] = original.key()
+            index(legacy, original, bean)
             index(normalized, bean, bean)
         }
         // 每一轮都检查新旧全集的唯一性。只按剩余条目判重会让重名节点在换序后串用覆写。
@@ -140,6 +154,77 @@ internal class VMessCsvSubscription {
         }
         bindUnique(legacy, previous = true)
         bindUnique(normalized, previous = false)
+        if (changedAccounts.isNotEmpty()) {
+            // 手动改过路径时原配置已不相等。强制解析还可能将地址改成 IP，需要同时检查来源。
+            check(old.none { it.id !in used &&
+                    (it.vmessBean!!.account() in changedAccounts || it.subscriptionSource in changedSources) }) {
+                "Conflicting VMess CSV account. Subscription unchanged."
+            }
+        }
+        matchNumberedPaths(old, profiles, bound, used) { it.source() }
+        if (deduplicate) {
+            // 只保护原来不同、修正后才变成相同的配置。普通副本仍按订阅顺序保留第一行，
+            // 且不能把已丢弃的绑定带入后续匹配，否则旧行会被误记为已使用。
+            val retained = hashSetOf<Pair<Any, Any>>()
+            for (bean in profiles) {
+                if (bean !in bound || retained.add(bean.key() to originalKeys.getValue(bean))) continue
+                bound.remove(bean)
+                discardedCopies.add(bean)
+            }
+        }
         return bound
+    }
+
+    // 同名节点的编号来自本轮顺序。仅改 WebSocket 路径时，仍可用其余完整配置认回账号。
+    // 两侧都要在全集中唯一，不能排除已绑定的行后再猜测剩余节点。
+    private fun matchNumberedPaths(
+        old: List<ProxyEntity>, profiles: List<VMessBean>,
+        bound: IdentityHashMap<AbstractBean, ProxyEntity>, used: MutableSet<Long>,
+        source: (VMessBean) -> String,
+    ) {
+        val pending = profiles.filter { it in inputs && it !in bound }
+        if (pending.isEmpty()) return
+        val labels = profiles.mapNotNull { inputs[it]?.label }.groupingBy { it }.eachCount()
+        val families = mutableMapOf<String, MutableSet<Long>>()
+        for (row in old) {
+            val name = row.displayName()
+            families.getOrPut(name) { hashSetOf() }.add(row.id)
+            val start = name.lastIndexOf(" (")
+            if (start >= 0 && name.endsWith(')') && (name.substring(start + 2, name.lastIndex).toIntOrNull() ?: 0) > 0) {
+                families.getOrPut(name.substring(0, start)) { hashSetOf() }.add(row.id)
+            }
+        }
+        val collisions = pending.groupBy { inputs.getValue(it).label }.filter { (label, beans) ->
+            val family = families[label] ?: return@filter false
+            (labels.getValue(label) > 1 || family.size > 1 || beans.any { it.displayName() != label }) &&
+                    family.any { it !in used }
+        }
+        if (collisions.isEmpty()) return
+        fun VMessBean.withoutPath(row: ProxyEntity? = null) = (clone() as VMessBean).apply {
+            path = ""
+            if (row?.keepOutboundJson() == true) customOutboundJson = ""
+            if (row?.keepConfigJson() == true) customConfigJson = ""
+        }.comparisonKey()
+        val previous = old.filter { it.vmessBean!!.type == "ws" }.groupBy { it.vmessBean!!.withoutPath(it) }
+        val candidates = profiles.filter { it.type == "ws" }.groupBy { it.withoutPath() }
+        for ((label, beans) in collisions) {
+            val family = families.getValue(label)
+            for (bean in beans) {
+                val key = bean.withoutPath()
+                val row = previous[key]?.singleOrNull() ?: continue
+                if (row.id !in family || row.id in used || candidates[key]?.singleOrNull() !== bean) continue
+                // 对带来源摘要的旧行，把路径还原后再核对解析前的整份配置。
+                if (row.subscriptionSource != null) {
+                    val original = (bean.clone() as VMessBean).apply { path = row.vmessBean!!.path }
+                    if (row.subscriptionSource != source(original)) continue
+                }
+                used += row.id
+                bound[bean] = row
+            }
+            // 旧行均已确认后才允许加入同名新成员，不能让未认领的两侧再按编号配对。
+            check(beans.all { it in bound } || family.all { it in used }) {
+                "Ambiguous VMess CSV profiles. Subscription unchanged."
+            }
+        }
     }
 }

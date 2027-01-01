@@ -194,6 +194,84 @@ class SubscriptionUpdateTest : UiTestBase() {
             .single { it.optString("tag") == "proxy" }
     }
 
+    private fun masqueNode() = JSONObject().put("type", "masque-client")
+        .put("server", "192.0.2.10").put("server_port", 443)
+        .put("tls", JSONObject().put("enabled", true).put("server_name", "edge.example.org"))
+
+    @Test fun masqueRemarksUpgradePreservesLocalState() =
+        checkMasqueUpgrade(masqueNode().put("remarks", "Edge"))
+
+    @Test fun masqueQuotedPortUpgradePreservesLocalState() =
+        checkMasqueUpgrade(masqueNode().put("server_port", "443").put("tag", "Edge"))
+
+    @Test fun ambiguousMasqueUpgradeLeavesOldDataIntact() = ambiguousMasqueUpgrade("443")
+
+    @Test fun ambiguousMasqueRenameLeavesOldDataIntact() = ambiguousMasqueUpgrade(443)
+
+    private fun ambiguousMasqueUpgrade(port: Any) = jsonSubscription {
+        val node = masqueNode().put("server_port", port)
+        val a = JSONObject(node.toString()).put("tag", "A")
+        val b = JSONObject(node.toString()).put("tag", "B")
+        val old = ProfileRepository.createProfile(groupId, a.singBoxOutbound(null))
+        selectWithTraffic(old)
+        file.writeText(JSONArray().put(b).put(a).toString())
+        val before = snapshot()
+        assertTrue(runCatching { update() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, snapshot())
+    }
+
+    private fun checkMasqueUpgrade(node: JSONObject) = jsonSubscription {
+        // 1.9.5 的独立对象按原文入库，没有把 tag 或 remarks 取作名称。
+        val old = ProfileRepository.createProfile(groupId, node.singBoxOutbound(null).apply {
+            customOutboundJson = """{"tcp_fast_open":true}"""
+            customConfigJson = """{"log":{"disabled":true}}"""
+        })
+        selectWithTraffic(old)
+        file.writeText(node.toString())
+        repeat(2) {
+            val report = update()
+            assertEquals(0, report.added)
+            assertEquals(0, report.deleted)
+            assertEquals(if (it == 0) 1 else 0, report.updated)
+            val row = ProfileRepository.getProfilesByGroup(groupId).single()
+            assertSelectedRow(old, row, 0)
+            assertEquals("Edge", row.displayName())
+            val saved = JSONObject(row.configBean!!.config)
+            assertFalse(saved.has("remarks"))
+            assertEquals(443, saved.get("server_port"))
+            assertEquals("edge.example.org", saved.getJSONObject("tls").getString("server_name"))
+        }
+    }
+
+    @Test fun brokenOutboundOrEndpointContainersCannotDeleteOtherRows() = jsonSubscription {
+        val socks = JSONObject().put("type", "socks").put("tag", "Socks")
+            .put("server", "192.0.2.12").put("server_port", 1080)
+        val valid = JSONObject().put("outbounds", JSONArray().put(socks))
+            .put("endpoints", JSONArray().put(masqueNode().put("tag", "Edge")))
+        file.writeText(valid.toString())
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, rows.size)
+        selectWithTraffic(rows.first())
+        val before = snapshot()
+        for (section in listOf("outbounds", "endpoints")) {
+            for (invalid in listOf(socks, JSONObject.NULL, "invalid")) {
+                val broken = JSONObject(valid.toString()).put(section, invalid)
+                val mixed = JSONArray().put(socks).put(broken)
+                for (input in listOf(broken.toString(), mixed.toString(),
+                    android.util.Base64.encodeToString(mixed.toString().toByteArray(), android.util.Base64.NO_WRAP))) {
+                    file.writeText(input)
+                    assertTrue(runCatching { update() }.exceptionOrNull() is InvalidSubscriptionSection)
+                    assertEquals(before, snapshot())
+                }
+            }
+        }
+        // 容器形态正确时仍跳过单个坏节点。
+        valid.getJSONArray("endpoints").put(masqueNode().put("server_port", 0))
+        file.writeText(valid.toString())
+        assertEquals(0, update().deleted)
+    }
+
     @Test
     fun legacySocksAddressCannotBeClaimedByExplicitTag() = checkSocksTagCollision(true)
 

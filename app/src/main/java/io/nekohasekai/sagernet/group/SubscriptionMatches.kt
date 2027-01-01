@@ -20,6 +20,7 @@ import io.nekohasekai.sagernet.ktx.getStr
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.unwrapIPV6Host
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import moe.matsuri.nb4a.proxy.config.ConfigBean.MASQUE_CLIENT
 import java.security.MessageDigest
 import java.util.IdentityHashMap
 import org.json.JSONObject
@@ -199,6 +200,7 @@ internal class SubscriptionMatches(
     init {
         // 已核实的旧 CSV 与新配置的摘要可以不同，必须先占用原行，再按当前配置记录来源。
         for ((bean, row) in csvMatches) bind(bean, row)
+        matchLegacyMasque()
         if (anonymous.isNotEmpty() || hoppingSources.isNotEmpty() || csvMatches.isNotEmpty()) {
             // 关闭强制解析的首轮也要按原始配置认回旧行。写库时域名恢复原文后即可清除摘要。
             val known = existing.filter { it.subscriptionSource != null }
@@ -243,6 +245,31 @@ internal class SubscriptionMatches(
                 if (row.id in used || row.type != ProxyEntity.TYPE_SS) continue
                 val address = row.displayAddress()
                 if (!seen.add(address)) legacySsDuplicates.add(address)
+            }
+        }
+    }
+
+    // 1.9.5 的独立 MASQUE 对象未取名，端口和 remarks 也原样入库。趁 DNS 尚未改写，
+    // 用原文核对旧行，不能靠默认名的短哈希或单独的服务器地址转移本地覆写。
+    private fun matchLegacyMasque() {
+        if (existing.isEmpty() || legacyJson.isEmpty()) return
+        val clients = incoming.filterIsInstance<ConfigBean>().filter { legacyJson[it]?.getStr("type") == MASQUE_CLIENT }
+        if (clients.isEmpty()) return
+        val previous = existing.filter { it.configBean?.nodeOutbound()?.get("type")?.asString == MASQUE_CLIENT }
+            .groupBy { it.cachedSubscriptionKey() }
+        if (previous.isEmpty()) return
+        val originals = clients.groupBy { legacyJson.getValue(it).singBoxOutbound(null).applyDefaultValues().comparisonKey() }
+        for ((key, entries) in originals) {
+            val candidates = previous[key] ?: continue
+            if (candidates.none { it.requireBean().name.isBlank() }) continue
+            if (entries.size == 1 && candidates.size == 1) {
+                bind(entries.single(), candidates.single())
+            } else {
+                // 普通重复刷新保留原名即可。匿名旧行要改名时，若同配置有多个别名则无法确认归属。
+                val unchanged = entries.filter { it.comparisonKey() == key }.mapTo(hashSetOf()) { it.displayName() }
+                check(candidates.all { it.requireBean().name.isNotBlank() || it.displayName() in unchanged }) {
+                    "Ambiguous MASQUE profiles. Subscription unchanged."
+                }
             }
         }
     }

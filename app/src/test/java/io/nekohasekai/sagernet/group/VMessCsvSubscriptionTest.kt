@@ -145,6 +145,123 @@ class VMessCsvSubscriptionTest : UiTestBase() {
         }
     }
 
+    @Test fun reorderedNamesWithChangedPathsKeepTheirOwnAccounts() = checkPathChange(false)
+
+    @Test fun numberedPathChangeRechecksSourceAfterUpgrade() = checkPathChange(true)
+
+    private fun checkPathChange(upgrade: Boolean) = subscription(force = upgrade) {
+        fun entry(address: String, account: String, path: String) = link(
+            """Same = vmess, $address, 443, auto, "$account", over-tls=true, obfs=ws, obfs-path="$path", obfs-header="Host: cdn.example.org""""
+        )
+        val other = user.dropLast(1) + "2"
+        fun a(path: String) = entry(server, user, path)
+        fun b(path: String) = entry("192.0.2.11", other, path)
+        if (upgrade) {
+            previous(force = true)
+            previous(other, force = true, address = "192.0.2.11")
+        }
+        file.writeText(a("/ws") + "\n" + b("/ws"))
+        update()
+        val (first, second) = ProfileRepository.getProfilesByGroup(groupId)
+        val refs = protect(first)
+        val extra = entry("192.0.2.12", user.dropLast(1) + "3", "/extra")
+        for ((path, links) in listOf(
+            "/new" to listOf(b("/new"), a("/new")),
+            "/v3" to listOf(extra, a("/v3"), b("/v3")),
+        )) {
+            file.writeText(links.joinToString("\n"))
+            val result = update()
+            assertEquals(0, result.deleted)
+            assertEquals(if (extra in links) 1 else 0, result.added)
+            assertProtected(first.id, refs)
+            val retained = ProfileRepository.getProfile(first.id)!!
+            assertEquals(server, retained.vmessBean!!.serverAddress)
+            assertEquals(path, retained.vmessBean!!.path)
+            assertEquals(upgrade, retained.subscriptionSource != null)
+            assertEquals(0, retained.ping)
+            assertEquals(other, ProfileRepository.getProfile(second.id)!!.vmessBean!!.uuid)
+        }
+    }
+
+    @Test fun newQuotedIdsAreNotTreatedAsAnUpgradeOnSecondRefresh() = subscription {
+        file.writeText(node("Tokyo", "part,second") + "\n" + node("Other", "part\"\"second"))
+        update()
+        val rows = ProfileRepository.getProfilesByGroup(groupId)
+        assertEquals(2, rows.size)
+        assertTrue(rows[0].vmessBean!!.uuid == "part,second")
+        assertTrue(rows[1].vmessBean!!.uuid == "part\"second")
+        assertEquals(0, update().changed)
+    }
+
+    @Test fun ambiguousPathChangesDoNotGuessByNumber() = subscription {
+        fun entry(path: String) = link(
+            """Same = vmess, $server, 443, auto, "$user", obfs=ws, obfs-path="$path""""
+        )
+        file.writeText(entry("/a") + "\n" + entry("/b"))
+        update()
+        val first = ProfileRepository.getProfilesByGroup(groupId).first()
+        val refs = protect(first)
+        file.writeText(entry("/c") + "\n" + entry("/d"))
+        val before = snapshot()
+        assertTrue(runCatching { update() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, snapshot())
+        assertProtected(first.id, refs)
+    }
+
+    @Test fun bracesInLabelAreNotAJsonObject() = subscription {
+        val first = previous()
+        val refs = protect(first)
+        val other = user.dropLast(1) + "2"
+        previous(other, name = "$server:443 (1)")
+        file.writeText(node("{HK} Tokyo") + "\n" + node("Other", other))
+        repeat(2) {
+            val report = update()
+            assertEquals(0, report.deleted)
+            assertEquals(0, report.added)
+            assertProtected(first.id, refs)
+            assertEquals("{HK} Tokyo", ProfileRepository.getProfile(first.id)!!.displayName())
+        }
+    }
+
+    @Test fun commaTruncatedLegacyIdCannotBeSilentlyReplaced() =
+        changedLegacyId("part", "part,second", false)
+
+    @Test fun unescapedLegacyIdWithSourceCannotBeSilentlyReplaced() =
+        changedLegacyId("partsecond", "part\"\"second", true)
+
+    @Test fun manuallyEditedTruncatedIdIsStillProtected() =
+        changedLegacyId("part", "part,second", false, edited = true)
+
+    private fun changedLegacyId(oldId: String, quoted: String, force: Boolean, edited: Boolean = false) = subscription(force) {
+        val first = previous(oldId, force)
+        if (edited) first.vmessBean!!.path = "/local"
+        val refs = protect(first)
+        file.writeText(node("Tokyo", quoted) + "\n" + node("Other", user))
+        val before = snapshot()
+        val error = runCatching { update() }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertFalse(error?.message.orEmpty().contains("part"))
+        assertEquals(before, snapshot())
+        assertProtected(first.id, refs, oldId)
+    }
+
+    @Test fun turningOnDedupRemovesOrdinaryCopiesAfterImport() = subscription {
+        file.writeText(node("First") + "\n" + node("Second"))
+        update()
+        val first = ProfileRepository.getProfilesByGroup(groupId).first()
+        val refs = protect(first)
+        val group = GroupRepository.getGroup(groupId)!!
+        group.subscription!!.deduplication = true
+        GroupRepository.updateGroup(group)
+        repeat(2) {
+            val report = update()
+            assertEquals(if (it == 0) 1 else 0, report.deleted)
+            assertEquals(1, report.duplicates.size)
+            assertEquals(first.id, ProfileRepository.getProfilesByGroup(groupId).single().id)
+            assertProtected(first.id, refs)
+        }
+    }
+
     @Test fun ambiguousUpgradeDoesNotAssignLocalSettingsByOrder() = subscription {
         val old = previous()
         val refs = protect(old)
