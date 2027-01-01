@@ -61,7 +61,9 @@
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:baselineAligned="false"
                             android:gravity="center_vertical"
+                            android:minHeight="22dp"
                             android:orientation="horizontal">
 
                             <View
@@ -85,56 +87,91 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="7dp"
-                                android:layout_marginEnd="7dp"
                                 android:layout_weight="1"
                                 android:ellipsize="end"
                                 android:maxLines="1"
                                 android:textColor="?attr/streetPanelDetail"
                                 android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/street_action"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:textColor="?attr/streetPanelDetail"
-                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
+                            android:baselineAligned="false"
                             android:gravity="center_vertical"
+                            android:minHeight="22dp"
                             android:orientation="horizontal">
 
-                            <TextView
+                            <androidx.appcompat.widget.AppCompatTextView
                                 android:id="@+id/tx"
-                                android:drawablePadding="4dp"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:drawablePadding="2dp"
+                                android:ellipsize="end"
+                                android:gravity="center_vertical"
+                                android:maxLines="1"
+                                android:textColor="?attr/streetPanelDetail"
+                                android:textSize="12.5sp"
+                                app:autoSizeMaxTextSize="12.5sp"
+                                app:autoSizeMinTextSize="9sp"
+                                app:autoSizeStepGranularity="0.5sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <androidx.appcompat.widget.AppCompatTextView
+                                android:id="@+id/rx"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:drawablePadding="2dp"
+                                android:ellipsize="end"
+                                android:gravity="center_vertical"
+                                android:maxLines="1"
+                                android:textColor="?attr/streetPanelDetail"
+                                android:textSize="12.5sp"
+                                app:autoSizeMaxTextSize="12.5sp"
+                                app:autoSizeMinTextSize="9sp"
+                                app:autoSizeStepGranularity="0.5sp"
+                                app:autoSizeTextType="uniform"
+                                app:drawableStartCompat="@drawable/street_down" />
+
+                            <!-- 波纹与小猫使用固定位置，按猫身和尾巴的重心校正小猫。 -->
+                            <FrameLayout
+                                android:id="@+id/street_test_icon"
+                                android:layout_width="34dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="noHideDescendants">
+
+                                <io.nekohasekai.sagernet.widget.StreetTestWave
+                                    android:id="@+id/street_wave"
+                                    android:layout_width="32dp"
+                                    android:layout_height="20dp"
+                                    android:layout_gravity="center"
+                                    android:visibility="invisible" />
+
+                                <ImageView
+                                    android:id="@+id/street_cat"
+                                    android:layout_width="32dp"
+                                    android:layout_height="20dp"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:translationX="-1.5dp"
+                                    android:translationY="-0.9dp"
+                                    android:visibility="invisible"
+                                    app:srcCompat="@drawable/street_cat" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:id="@+id/street_action"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="12dp"
+                                android:ellipsize="end"
+                                android:gravity="end"
+                                android:maxLines="1"
                                 android:textColor="?attr/streetPanelDetail"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/rx"
-                                android:drawablePadding="4dp"
-                                app:drawableStartCompat="@drawable/street_down"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:textColor="?attr/streetPanelDetail"
-                                android:textSize="13sp" />
-
-                            <ImageView
-                                android:id="@+id/street_cat"
-                                android:layout_width="34dp"
-                                android:layout_height="21dp"
-                                android:importantForAccessibility="no"
-                                android:visibility="gone"
-                                app:srcCompat="@drawable/street_cat" />
+                                android:textSize="12sp" />
                         </LinearLayout>
                     </LinearLayout>
 

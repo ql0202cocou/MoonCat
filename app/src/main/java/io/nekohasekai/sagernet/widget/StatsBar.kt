@@ -27,6 +27,7 @@ import io.nekohasekai.sagernet.database.ProfileRepository
 import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.ui.MainActivity
+import io.nekohasekai.sagernet.ui.StatusColors.latencyColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.ceil
 
 /**
  * 主界面的状态卡片：悬浮在 Dock 上方，显示上下行速率与连接状态，点按测试连通性。
@@ -56,6 +58,8 @@ class StatsBar @JvmOverloads constructor(
     private val pinned = context.isStreet
     private val action by lazy { findViewById<TextView>(R.id.street_action) }
     private val profile by lazy { findViewById<TextView>(R.id.street_profile) }
+    private val testIcon by lazy { findViewById<View>(R.id.street_test_icon) }
+    private val wave by lazy { findViewById<StreetTestWave>(R.id.street_wave) }
     private val cat by lazy { findViewById<View>(R.id.street_cat) }
     private val dot by lazy { findViewById<View>(R.id.street_dot) }
     private var profileJob: Job? = null
@@ -70,9 +74,13 @@ class StatsBar @JvmOverloads constructor(
         val compactStatus get() = this == SINGLE || this == STACKED
     }
     private var lines = StreetLines.NORMAL
+    private var statusWidth = 0
+    private var connectedWidth = 0
+    private var headerScale = 1f
     private val inlineProfileParams by lazy { profile.layoutParams as LinearLayout.LayoutParams }
     private val labelSizes by lazy { listOf(profile, action, statusText).associateWith { it.textSize } }
     private var connected = false
+    private var stopping = false
     private var passed = false
 
     /**
@@ -104,39 +112,67 @@ class StatsBar @JvmOverloads constructor(
         if (!pinned) behavior.slideDown(this, false)
     }
 
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        if (!pinned) return
+        // 按当前语言和字号给状态、测速各留一列。切换连接状态或显示四位延迟时，其余文字不挪位。
+        fun TextView.widthFor(vararg labels: String) = ceil(labels.maxOf { paint.measureText(it) }).toInt()
+        statusWidth = statusText.widthFor(
+            context.getString(R.string.not_connected), context.getString(R.string.street_connecting),
+            context.getString(R.string.street_connected), context.getString(R.string.street_stopping),
+        )
+        statusText.minWidth = statusWidth
+        connectedWidth = statusText.widthFor(context.getString(R.string.street_connected))
+        action.minWidth = maxOf(context.streetDp(57), action.widthFor(
+            context.getString(R.string.street_tap), context.getString(R.string.street_testing),
+            context.getString(R.string.street_latency, 8888),
+        ))
+        // 速率文字会随宽度自动缩放，预留最大字号的一行，避免重新测量时高度随上次字号波动。
+        (txText.parent as View).minimumHeight = maxOf(context.streetDp(22), ceil(txText.textSize * 1.6f).toInt())
+    }
+
     // 宽度已经减去两侧系统栏和并排的导航。跨断点时复用控件，保留测速和连接状态。
-    internal fun arrangeStreet(width: Int, height: Int, compact: Boolean, singleRow: Boolean) {
-        val limit = if (compact) 1 else Int.MAX_VALUE
-        if (txText.maxLines != limit) txText.maxLines = limit
-        if (rxText.maxLines != limit) rxText.maxLines = limit
+    internal fun arrangeStreet(width: Int, height: Int, columnWidth: Int, singleRow: Boolean) {
+        val end = context.streetDp(if (singleRow) 2 else 10)
+        val room = columnWidth - end
+        // 第二行除去测速图案、结果和间隔，两列速率各需至少 68dp。
+        val ratesFit = room - action.minWidth - testIcon.layoutParams.width >= context.streetDp(2 * 68 + 4)
         // 底栏并排时，扣除电源、圆点和间距后，两列文字各自可能连省略号都放不下。
         // 改成上下两行，节点名和测速提示共用触摸区，电源保持独立。
         val next = when {
-            singleRow && width < context.streetDp(70) + 6 * labelSizes.getValue(profile) -> StreetLines.STACKED
+            singleRow && (width < context.streetDp(70) + 6 * labelSizes.getValue(profile) ||
+                    room - context.streetDp(14) < action.minWidth * 2) -> StreetLines.STACKED
             singleRow -> StreetLines.SINGLE
-            width >= context.streetDp(350) * resources.configuration.fontScale -> StreetLines.NORMAL
+            ratesFit && width >= context.streetDp(350) * resources.configuration.fontScale -> StreetLines.NORMAL
             height < context.streetDp(320) -> StreetLines.SINGLE
             else -> StreetLines.SEPARATE_PROFILE
         }
         // 同样是单行，底栏并排时文字列可能只剩 70dp。先收缩间距，保留节点名和测速文字。
         val margin = context.streetDp(if (singleRow) 2 else 7)
-        if (next == lines && inlineProfileParams.marginStart == margin) return
+        // 大字号下节点名已独占一行。给圆点和间距留 22dp，按状态和测速的总宽度调整字号。
+        val scale = if (next == StreetLines.SEPARATE_PROFILE) {
+            ((room - context.streetDp(22)).toFloat() / (connectedWidth + action.minWidth)).coerceIn(0.65f, 1f)
+        } else 1f
+        if (next == lines && inlineProfileParams.marginStart == margin && scale == headerScale) return
         val row = statusText.parent as LinearLayout
         val column = row.parent as LinearLayout
         val speeds = txText.parent as LinearLayout
-        column.updatePaddingRelative(end = context.streetDp(if (singleRow) 2 else 10))
+        column.updatePaddingRelative(end = end)
         dot.updateLayoutParams<LinearLayout.LayoutParams> {
             marginEnd = context.streetDp(if (singleRow) 2 else 8)
         }
         inlineProfileParams.marginStart = margin
-        inlineProfileParams.marginEnd = margin
+        inlineProfileParams.marginEnd = if (next == StreetLines.NORMAL) 0 else margin
         val stacked = next == StreetLines.STACKED
-        if (stacked != (lines == StreetLines.STACKED)) {
+        if (stacked != (lines == StreetLines.STACKED) || headerScale != scale) {
+            headerScale = scale
             for ((text, size) in labelSizes) {
                 // 两行各占一半高度，大字体只在超出行高时缩小，离开窄窗口恢复系统字号。
                 text.includeFontPadding = !stacked
-                val scale = if (stacked) minOf(1f, context.streetDp(48) / 2f / text.paint.fontSpacing) else 1f
-                text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * scale)
+                text.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (text == profile) size else size * scale)
+                if (stacked && text.paint.fontSpacing > context.streetDp(24)) {
+                    text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * context.streetDp(24) / text.paint.fontSpacing)
+                }
             }
         }
         if (next.separateProfile && !lines.separateProfile) {
@@ -145,18 +181,25 @@ class StatsBar @JvmOverloads constructor(
             params.marginStart = 0
             params.marginEnd = 0
             row.removeView(profile)
-            speeds.removeView(cat)
+            speeds.removeView(testIcon)
             profileRow.addView(profile, params)
-            profileRow.addView(cat)
+            profileRow.addView(testIcon)
             column.addView(profileRow, 1)
         } else if (!next.separateProfile && lines.separateProfile) {
             val profileRow = profile.parent as LinearLayout
             profileRow.removeAllViews()
             column.removeView(profileRow)
-            row.addView(profile, row.indexOfChild(action), inlineProfileParams)
-            speeds.addView(cat)
+            row.addView(profile, row.indexOfChild(statusText) + 1, inlineProfileParams)
+            speeds.addView(testIcon)
+        }
+        // 常规宽度：第一行只放状态和节点名，测速跟在速率后。空间不足时复用原来的紧凑布局。
+        val actionRow = if (next == StreetLines.NORMAL) speeds else row
+        if (action.parent !== actionRow) {
+            (action.parent as LinearLayout).removeView(action)
+            actionRow.addView(action)
         }
         lines = next
+        statusText.minWidth = if (next == StreetLines.NORMAL) statusWidth else 0
         fun textParams(fill: Boolean) = if (fill) {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -173,6 +216,12 @@ class StatsBar @JvmOverloads constructor(
         // 极矮分屏保留节点名和连接操作，在线状态由圆点及其无障碍名称表示。
         statusText.isVisible = !connected || !lines.compactStatus
         dot.contentDescription = if (statusText.isVisible) null else statusText.text
+        testIcon.isVisible = !lines.compactStatus && (connected || stopping || lines.separateProfile)
+        action.visibility = when {
+            connected -> VISIBLE
+            stopping && lines == StreetLines.NORMAL -> INVISIBLE
+            else -> GONE
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -322,7 +371,7 @@ class StatsBar @JvmOverloads constructor(
             if (id == null) return@collectLatest
             val names = onIoDispatcher { ProfileRepository.observeProfileName(id) }
             names.collect { name ->
-                if (observedId.value == id) profile.text = name
+                if (observedId.value == id) showProfile(name)
             }
         }
     }
@@ -340,7 +389,7 @@ class StatsBar @JvmOverloads constructor(
         observedId.value = null
         val test = testProfile?.takeIf { it.get() != null }
         val previous = displayedProfile
-        if (serviceName != null) profile.text = serviceName
+        if (serviceName != null) showProfile(serviceName)
         profileJob = activity.lifecycleScope.launch {
             val current = onIoDispatcher {
                 val running = activity.runningProfile(serviceName)
@@ -363,15 +412,56 @@ class StatsBar @JvmOverloads constructor(
                 resetTest()
             }
             displayedProfile = current
-            profile.text = current.name.orEmpty()
+            showProfile(current.name)
+        }
+    }
+
+    private fun View.canFade() =
+        isLaidOut && isShown && windowVisibility == VISIBLE && context.animatorsEnabled()
+
+    private fun View.fadeIn(animate: Boolean, from: Float = 0.15f) {
+        animate().cancel()
+        if (!animate || !canFade()) {
+            alpha = 1f
+            return
+        }
+        alpha = from
+        animate().alpha(1f)
+            .setDuration(context.motionDuration(com.google.android.material.R.attr.motionDurationShort4, 200))
+            .setInterpolator(context.motionEasingStandard()).start()
+    }
+
+    private fun showProfile(name: String?) {
+        val title = name.orEmpty()
+        if (profile.text.toString() == title) return
+        val replacing = profile.text.isNotEmpty()
+        profile.text = title
+        profile.fadeIn(replacing)
+    }
+
+    // 复测时波纹与小猫原位交叉淡入淡出。取消、切换节点或断开连接时立即清除，不保留旧结果。
+    private fun View.showIcon(show: Boolean, fade: Boolean) {
+        animate().cancel()
+        when {
+            show -> {
+                val from = if (isVisible) alpha else 0f
+                visibility = VISIBLE
+                fadeIn(fade && from < 1f, from)
+            }
+            fade && canFade() -> animate().alpha(0f)
+                .setDuration(context.motionDuration(com.google.android.material.R.attr.motionDurationShort2, 100))
+                .withEndAction { visibility = INVISIBLE }.start()
+            else -> visibility = INVISIBLE
         }
     }
 
     fun refreshCat() {
-        if (pinned) cat.isVisible = passed && lines != StreetLines.STACKED && DataStore.streetCat
+        if (pinned) cat.showIcon(passed && DataStore.streetCat, fade = passed)
     }
 
     private fun showTestHint() {
+        action.fadeIn(false)
+        action.setTextColor(context.getColorAttr(R.attr.streetPanelDetail))
         action.setText(if (lines == StreetLines.STACKED) R.string.street_test_short else R.string.street_tap)
     }
 
@@ -379,6 +469,7 @@ class StatsBar @JvmOverloads constructor(
         testJob?.cancel()
         testProfile = null
         passed = false
+        wave.showIcon(false, fade = false)
         refreshCat()
         showTestHint()
     }
@@ -389,34 +480,55 @@ class StatsBar @JvmOverloads constructor(
         else -> R.string.not_connected
     }
 
-    private fun renderPinned(state: BaseService.State, profileName: String?) {
+    private fun renderPinned(state: BaseService.State, profileName: String?, animate: Boolean) {
         connected = state.connected
         displayedProfile = null
         resetTest()
         isClickable = connected
         isFocusable = connected
-        val label = if (connected) R.string.street_connected else disconnectedStatus(state)
-        setStatus(context.getText(label))
-        action.isVisible = connected
-        rxText.isVisible = connected
+        val connecting = state == BaseService.State.Connecting
+        stopping = state == BaseService.State.Stopping
+        val label = context.getText(when {
+            connected -> R.string.street_connected
+            connecting -> R.string.street_connecting
+            stopping -> R.string.street_stopping
+            else -> R.string.not_connected
+        })
+        val changed = statusText.text != label
+        setStatus(label)
+        rxText.isVisible = connected || stopping
         updateStreetStatus()
         dot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(context.getColorAttr(if (connected) R.attr.streetOnline else R.attr.streetPanelDetail))
+            setColor(when {
+                connected -> context.getColorAttr(R.attr.streetOnline)
+                connecting || stopping -> wave.ink
+                else -> context.getColorAttr(R.attr.streetPanelDetail)
+            })
         }
-        txText.isVisible = connected || !(state.started || state == BaseService.State.Stopping)
-        txText.setCompoundDrawablesRelativeWithIntrinsicBounds(if (connected) R.drawable.street_up else 0, 0, 0, 0)
-        if (connected) {
-            updateSpeed(0, 0)
-        } else {
-            txText.setText(R.string.street_connect_hint)
+        txText.setCompoundDrawablesRelativeWithIntrinsicBounds(if (connected || stopping) R.drawable.street_up else 0, 0, 0, 0)
+        when {
+            connected -> updateSpeed(0, 0)
+            stopping -> {
+                txText.setText(R.string.street_rate_idle)
+                rxText.setText(R.string.street_rate_idle)
+            }
+            connecting -> txText.setText(R.string.street_cancel_hint)
+            else -> txText.setText(R.string.street_connect_hint)
+        }
+        if (changed) {
+            statusText.fadeIn(animate)
+            dot.fadeIn(animate)
+            txText.fadeIn(animate)
+            rxText.fadeIn(animate)
+            if (connected) action.fadeIn(animate)
         }
         refreshProfile(profileName?.takeIf { connected && it.isNotBlank() })
     }
 
     /** [animate] 为假时（启动、重建后首次拿到服务状态）直接到位，不播滑动动画 */
     fun changeState(state: BaseService.State, animate: Boolean, profileName: String? = null) {
-        if (pinned) return renderPinned(state, profileName)
+        if (pinned) return renderPinned(state, profileName, animate)
         val activity = context.unwrapTo<MainActivity>()
         fun postWhenStarted(what: () -> Unit) = activity.lifecycleScope.launch(Dispatchers.Main) {
             delay(100L)
@@ -458,9 +570,8 @@ class StatsBar @JvmOverloads constructor(
         val activity = context.unwrapTo<MainActivity>()
         if (pinned) {
             if (!connected || testJob?.isActive == true) return
-            passed = false
-            refreshCat()
-            action.setText(R.string.connection_test_testing)
+            action.animate().cancel()
+            action.alpha = 0.55f
         } else {
             isEnabled = false
             setStatus(app.getText(R.string.connection_test_testing))
@@ -469,6 +580,16 @@ class StatsBar @JvmOverloads constructor(
         val test = if (pinned) AtomicReference<RunningProfile?>() else null
         testProfile = test
         testJob = activity.lifecycleScope.launch {
+            // 只延后显示等待提示，不推迟探测。快速复测直接更新数字，原有小猫不闪烁。
+            val waiting = if (pinned) launch {
+                delay(150L)
+                passed = false
+                cat.showIcon(false, fade = true)
+                action.setText(R.string.street_testing)
+                action.setTextColor(wave.ink)
+                action.fadeIn(true)
+                wave.showIcon(true, fade = true)
+            } else null
             try {
                 val elapsed = withContext(Dispatchers.Default) {
                     if (test == null) return@withContext activity.urlTest()
@@ -485,7 +606,10 @@ class StatsBar @JvmOverloads constructor(
                     return@launch
                 }
                 if (pinned) {
+                    wave.showIcon(false, fade = true)
                     action.text = context.getString(R.string.street_latency, elapsed)
+                    action.setTextColor(context.latencyColor(elapsed))
+                    action.fadeIn(true)
                     passed = true
                     refreshCat()
                     return@launch
@@ -508,8 +632,10 @@ class StatsBar @JvmOverloads constructor(
                 isEnabled = true
                 // 失败要落回失败文案：重置成「测试中」会让状态栏永久停在错误状态
                 val message = app.getString(R.string.connection_test_error, e.readableMessage)
-                if (pinned) showTestHint() else setStatus(message)
+                if (pinned) resetTest() else setStatus(message)
                 activity.snackbar(message).show()
+            } finally {
+                waiting?.cancel()
             }
         }
     }

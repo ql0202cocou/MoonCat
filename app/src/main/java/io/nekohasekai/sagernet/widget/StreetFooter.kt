@@ -84,12 +84,16 @@ class StreetFooter @JvmOverloads constructor(
     }
 
     private fun arrange(available: Int, windowHeight: Int, small: Boolean, side: Int, slim: Boolean = false) {
-        stats.arrangeStreet(available - side, windowHeight, small, slim)
+        val beside = side > 0
+        val x = context.streetDp(if (slim) 0 else if (beside) 4 else 12)
+        val start = context.streetDp(if (slim) 4 else 16)
+        val buttonWidth = context.streetDp(if (slim) 48 else 78)
+        val column = available - side - 2 * x - start - context.streetDp(1) - buttonWidth
+        stats.arrangeStreet(available - side, windowHeight, column, slim)
         if (compact == small && dockWidth == side && singleRow == slim) return
         compact = small
         singleRow = slim
         dockWidth = side
-        val beside = dockWidth > 0
         val narrow = compact && !beside
         orientation = if (beside) HORIZONTAL else VERTICAL
         gravity = if (beside) Gravity.CENTER_VERTICAL else Gravity.TOP or Gravity.START
@@ -97,19 +101,18 @@ class StreetFooter @JvmOverloads constructor(
             width = if (beside) 0 else MATCH_PARENT
             weight = if (beside) 1f else 0f
         }
-        val x = context.streetDp(if (slim) 0 else if (beside) 4 else 12)
         val y = context.streetDp(if (slim || narrow) 0 else if (beside) 4 else 8)
         panel.setPadding(x, y, x, y)
         val pad = context.streetDp(if (compact) 0 else 8)
         findViewById<View>(R.id.stats_content).apply {
-            updatePaddingRelative(start = context.streetDp(if (slim) 4 else 16), top = pad, bottom = pad)
+            updatePaddingRelative(start = start, top = pad, bottom = pad)
             minimumHeight = context.streetDp(if (slim) 48 else if (beside) 64 else if (narrow) 56 else 82)
         }
         val power = findViewById<ServiceButton>(R.id.fab)
         power.customSize = context.streetDp(if (slim || narrow) 48 else 52)
         (power.parent as View).updateLayoutParams {
             height = context.streetDp(if (slim) 48 else if (narrow) 56 else 62)
-            width = context.streetDp(if (slim) 48 else 78)
+            width = buttonWidth
         }
         val padding = resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
         val edge = if (slim) ((dockWidth - 4 * context.streetDp(48)) / 2).coerceIn(0, padding) else padding

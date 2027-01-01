@@ -19,6 +19,10 @@
     <string name="street_disabled">無効</string>
     <string name="street_search">設定を検索</string>
     <string name="street_connected">接続済み</string>
+    <string name="street_connecting">接続中</string>
+    <string name="street_stopping">切断中</string>
+    <string name="street_cancel_hint">電源ボタンでキャンセル</string>
+    <string name="street_testing">テスト中</string>
     <string name="street_tap">タップでテスト</string>
     <string name="street_test_short">テスト</string>
     <string name="street_connect_hint">電源ボタンで接続</string>
