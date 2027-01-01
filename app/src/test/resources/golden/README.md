@@ -423,7 +423,7 @@ uTLS 指纹」是 K1b 加的，对应 `k1-anytls-psk-fingerprint-certificates` �
 测速与导出只构建选中的节点；`bug001-main-bad-ss` 的主节点本身是这样的节点，三种模式都整次失败。
 
 另外 12 个 `bug001-` 场景钉住逐出站试建（`fmt/SingBoxTrial.kt`、`libcore/outbound_trial.go`：内部核心跳的出站 / 端点在规划
-时交给 sing-box 只解析与构造一次，把证书 PEM、ECH 配置、SSH 密钥、SS2022 与 WireGuard 密钥、未知选项这类加载期才报的格式错误
+时交给 sing-box 试建，WireGuard 还会初始化并立即释放设备，把证书 PEM、ECH 配置、SSH 密钥、SS2022 与 WireGuard 密钥、未知选项这类加载期才报的格式错误
 提前到规划）。夹具都过得了 Kotlin 一侧的预检，每个坏节点用独立、唯一的服务器域名：`bug001-selector-bad-*`
 （ss2022-key、certificate、ech、ssh、wireguard、custom-json）的选择器里没选中的坏成员在运行模式下被跳过，诊断带类别说明
 （期望与理由见 `golden-jvm/expected-diagnostics.json`），测速与导出只构建选中的节点；`bug001-selector-custom-resolver`
@@ -696,3 +696,8 @@ raw/             原始数据：device.txt、host.txt、prepare/start/finish(.tx
 - 运行、测速和导出中 310 份 Xray 配置的拨号目标和用户字段移到扁平的 `settings`。VMess 不再写无效的 `alterId: 0`。其中 15 个出站改写为 `settings.multiplex`，纯 XUDP 的 TCP 并发写 0。
 - `k1-trojan-xray-mux-cool` 的输入节点仍保留原配置，三种模式均预期在选核阶段拒绝，不再产生配置文件。新版 Xray 会忽略 Trojan 的复用请求。
 - 从旧基线按上述规则独立转换，保留原动态值，用模拟器采集结果全量比较。未修改诊断预期和历史采集清单。
+
+### 2027-01-02 sing-box 1.15.0-beta.8
+
+- `sb-wireguard-defaults` 留空的 AllowedIPs 由内核为单个 peer 设置默认路由。运行、测速和导出各移去一处自动补写的 `allowed_ips`。显式前缀不变。
+- 三条 WireGuard 失败试建语料只移去同一字段，保留错误类别、路径和诊断预期。历史采集清单不变。

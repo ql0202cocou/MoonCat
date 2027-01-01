@@ -5,8 +5,8 @@
 ## Current base
 
 This directory is a vendored copy of upstream
-[SagerNet/sing-box](https://github.com/SagerNet/sing-box) **v1.15.0-beta.1** plus the
-[current NekoBox patch set](../patches/sing-box-v1.15.0-beta.1-neko-3.diff) (`1.15.0-beta.1-neko-3`).
+[SagerNet/sing-box](https://github.com/SagerNet/sing-box) **v1.15.0-beta.8** plus the
+[current NekoBox patch set](../patches/sing-box-v1.15.0-beta.8-neko-1.diff) (`1.15.0-beta.8-neko-1`).
 [check_versions.sh](../../buildScript/lib/check_versions.sh) pins the tag, upstream commit and patch file.
 Older filenames in the upgrade history identify past revisions. The patches originate from
 `MatsuriDayo/sing-box` (`aed32ee3066cdbc7d471e3e0415c5134088962df`,
@@ -24,7 +24,7 @@ Functional neko commits (on top of the 1.12.x upstream base):
 | `7cf44f37` | nekoutils: add selector callback | `nekoutils/callback.go`, group selector callback |
 | ~~`721602a8`~~ | ~~dialer: add DoNotSelectInterface~~ | **removed in 1.15.0-beta.1-neko-2**, together with the neko-2 entry-point checks below: it had become dead code. Upstream's `NewDefault` (`common/dialer/default.go`) only sets a network strategy when `PlatformInterface.UsePlatformNetworkInterfaces()` is true; libcore returns false, so `d.networkStrategy` is always nil and every entry point (`DialContext`, `ListenPacket`, `DialParallelNetwork`, `ListenSerialNetworkPacket`, `ICMPControl`) takes the plain, protected path by its own first condition, even when the config or the caller asks for a strategy. `libcore/box_interface_test.go` `TestBoxInstanceNeverSelectsInterface` pins this through a real box; it fails with "no available network interface" when `UsePlatformNetworkInterfaces` returns true. If it fails after an upgrade, bring the guard back |
 | ~~`0bc13363`~~ | ~~temp fix gvisor close~~ | **removed 2026-08-28**: upstream sing-tun's `GVisor.Close()` already contains the same fix (`Attach(nil)` + `CleanupEndpoints().Abort()`), and the patch's `unsafe.Pointer` field punning no longer matches sing-tun's `GVisor` layout (extra fields), so the punned `stack` was always nil — dead code that would read a garbage pointer on the next layout change |
-| `d294d39b` | outbound/vless: disable flow when mux is enable | still unaddressed upstream as of 1.15.0-beta.1 (`protocol/vless/outbound.go` unchanged since 1.14.7; 1.14.5 only passes `DomainResolver` to the TLS client and skips the TLS dialer when no TLS config is built; the flow / multiplex handling is unchanged) |
+| `d294d39b` | outbound/vless: disable flow when mux is enabled | Still needed on beta.8. Upstream added IP-only routing metadata and left flow handling unchanged. |
 | `44169a9b` | fix needCacheFile | `box.go` creates the cache service only when `experimental.cache_file` is present and enabled; a Clash API configuration alone does not enable it. 1.14.1: upstream itself removed the `\|\| options.PlatformLogWriter != nil` clause from `needClashAPI` (clash mode separation); the patch now only removes it from `needCacheFile`. 1.14.2-neko-1: the same clause also moved into the condition that creates `trafficcontrol.Manager` + `clashmode.Manager`; libcore always passes `PlatformLogWriter`, so both were always created — one more tracker per connection plus retained closed-connection metadata, though the app only reads them with the Clash API on. The patch drops the clause there too (back to the 1.14.0 condition `needClashAPI \|\| needAPIService`); without a clash mode manager, `clash_mode` rule items simply never match, and the app never emits them. 1.14.3: upstream rewrote `New` / `Start` / `Close` around a lifecycle scope, but both patched conditions are unchanged lines and the hunks applied as they were. 1.14.4: `trafficcontrol.NewManager` lost its `outboundManager` argument on the line after the second patched condition, so that hunk was rejected and re-applied by hand; the condition itself is unchanged upstream. 1.14.5 / 1.14.6 move the outbound / DNS manager initialization and add rule-action validation further down in `New`; both patched conditions and their neighbours are unchanged and the hunks applied as they were. `box.go` is unchanged in 1.14.8. Pinned by `TestBoxInstanceOptionalServicesNeedExplicitConfig` in `libcore/box_test.go` (minimal config registers neither the cache service nor the traffic manager and leaves no `cache.db`; positive controls for `cache_file` / `clash_api`). Mutation check (repeated on 1.14.3): with either clause restored the other box tests still pass and only leave a `cache.db` in the working directory (the cache service then also restores the selector's stored choice on start); the new test fails on it |
 
 <a id="upstream-behavior"></a>
@@ -54,8 +54,8 @@ Functional neko commits (on top of the 1.12.x upstream base):
   `EventNetworkPause` / `EventNetworkWake`, wireguard-go 5825d8004736 still
   only waits in its timers. New: `route/reference.go` also watches
   `DevicePause` and suspends (`Down()`) endpoints with the new option
-  `on_demand: true` while the device sleeps; the app never sets it, so nothing
-  changes. Re-checked on 1.14.9: sing, wireguard-go and
+  `on_demand: true` while the device sleeps. The app does not set it
+  on generated WireGuard endpoints. Re-checked on 1.14.9: sing, wireguard-go and
   `transport/wireguard/` are the same as in 1.14.8. Re-checked on 1.14.8 (source): sing 46da6330808e does not
   touch `service/pause`, wireguard-go stays at afd160a056dc, and
   `transport/wireguard/` is unchanged. Re-checked on 1.14.7 (source): sing fdbcdfd4788f does not
@@ -84,51 +84,11 @@ Functional neko commits (on top of the 1.12.x upstream base):
   stale by a long doze fail on their next use as before. Not adopted:
   harmless as is, and a time-based close on wake would need the same battery
   and reconnect measurements as above.
-- Network pause and the interface monitor stub: since 1.14.2 (unchanged in
-  1.14.3, where only cleanup moved into the start scope)
-  `route/network.go` PostStart calls `dispatchInterfaceUpdateLocked`, which
-  sends `NetworkPause` (and logs "missing default interface") when the
-  default interface is nil, and only sends `NetworkWake` once one appears.
-  libcore's `interfaceMonitorStub` always reports nil and drops callbacks
-  (the default network is tracked on the Kotlin side), so the pause would
-  latch: the WireGuard endpoint goes `Down()` and every wireguard-go timer
-  blocks in `WaitActive`. Kept upstream unpatched; since 2026-10-20 libcore
-  registers `noNetworkPauseManager` (`libcore/pause.go`) before `box.New`
-  (`pause.WithDefaultManager` keeps an already registered manager): its
-  `NetworkPause` / `NetworkWake` are no-ops, device pause passes through to
-  the default manager. libcore has no other source of network pause, so this
-  only drops the stub's spurious one. Before, `BoxInstance.Start()` sent
-  `NetworkWake` after `Box.Start()` returned, which left the pause in effect
-  during `Start`: the pause callbacks run synchronously, so the WireGuard
-  endpoint went `Down()` inside `Start` and waited for wireguard-go timers
-  and `ClientBind`'s back-off / `Send` parked in `WaitActive` (one `Send` even
-  holding the device state lock), which only the wake after `Start` could
-  release — `Start` never returned whenever a WireGuard endpoint could not
-  connect at start, e.g. a chain hop behind an unreachable detour (reproduced
-  on the host with one endpoint). Regression tests
-  `TestBoxInstanceStartSwallowsNetworkPause` /
-  `TestBoxInstanceStartLeavesNetworkAwake` (`libcore/box_test.go`) and
-  `TestBoxInstanceWireGuardBehindDeadDetour` (`libcore/box_wireguard_test.go`;
-  both new tests fail on the old code, the latter by `Start` not returning
-  within 10 s). The one error line per start remains. Anything new in
-  sing-box that calls `NetworkPause` must be checked against this: it is now
-  swallowed too. Re-checked on 1.14.4: `route/network.go` only gained
-  `FlushSystemDNSCache` (for inbounds that implement it; none on Android),
-  the PostStart pause is unchanged. The endpoint's pause callback became
-  asynchronous (see the doze entry), which would by itself remove the
-  synchronous deadlock, but `noNetworkPauseManager` stays: it still drops
-  the stub's spurious pause, and it embeds `pause.Manager`, so the new
-  `WaitActiveContext` reaches the default manager unchanged. Re-checked on
-  1.14.6: `route/network.go` and the PostStart pause are unchanged.
-  Re-checked on 1.14.7: `route/network.go` gained a separate path for
-  `default_interface` without `auto_detect_interface` (it watches that
-  interface through the interface finder instead of the monitor); the app
-  always sets `auto_detect_interface` (`ConfigBuilder` `initRoute`) and never
-  `default_interface`, so it still takes the monitor path, and
-  `dispatchInterfaceUpdateLocked` still sends `NetworkPause` when the
-  default interface is nil. `noNetworkPauseManager` stays.
-  Re-checked on 1.14.8, 1.14.9 and 1.15.0-beta.1: the dispatch is unchanged and
-  no new caller of `NetworkPause` was added.
+- Network pause (1.15.0-beta.8): libcore uses the upstream pause manager.
+  The platform monitor exception is documented in the patch table below.
+  Kotlin tracks network changes and calls `ResetNetwork`. The new WireGuard
+  transport rebinds on interface updates and still reacts to network pause
+  and wake. Device sleep alone does not suspend the app's always-on tunnels.
 - Idle connections of unreferenced outbounds and DNS servers (new in 1.14.3,
   `route/reference.go`, fd9a076d / 07130365). After start and on every
   URL-test-history or clash-mode update (a selector switch notifies the
@@ -172,7 +132,8 @@ Functional neko commits (on top of the 1.12.x upstream base):
   1.14.7, 1.14.8 and 1.14.9. 1.15.0-beta.1: anytls, http and WireGuard now
   implement the keeper (anytls idle sessions and HTTP/2 sessions are closed
   when unreferenced; the app's http nodes run HTTP/1.1 and keep none), and
-  endpoints are only suspended with `on_demand`, which the app never sets.
+  endpoints are only suspended with `on_demand`. MoonCat enables this
+  by default for MASQUE clients.
 - REALITY client: fixed self-reported version.
   `common/tls/reality_client.go` `ClientHandshake` writes a constant client
   version into the REALITY session id (`SessionId[0..2] = 1, 8, 2`, i.e.
@@ -248,34 +209,13 @@ These changes were added after the original MatsuriDayo patch set.
 | SOCKS5 outbound declares an unspecified UDP ASSOCIATE source (1.14.2-neko-2) | `protocol/socks/outbound.go`. **Why**: sing's SOCKS5 client (`protocol/socks/handshake.go:90-107`, sing `87c33f17688f`, unchanged since v0.7.18 and still in sing db09250ecaed of 1.14.6, whose handshake changes only touch the server side, and in sing fdbcdfd4788f of 1.14.7, whose `handshake.go` is unchanged; its `client.go` only drops the handshake timeout) rewrites the UDP ASSOCIATE request's DST from the destination: a private (`IsPrivate`) IPv4 target is declared as `[::1]:0`, a private IPv6 target as `127.0.0.1:0` (public IPv4 → `0.0.0.0:0`, everything else → `[::]:0`). The datagrams actually leave from the dialing local address (127.0.0.1 towards the app's loopback external-core inbounds). Xray's socks inbound, rewritten in v26.6.x (≥ v26.6.22, source; measured on v26.9.30), accepts datagrams only from the declared source IP (the TCP peer's IP when `0.0.0.0` / `::` / a domain is declared); v26.3.27 and mihomo v1.19.32 do not check. One inbound UDP session opens one ASSOCIATE, declared from its *first* packet's destination, so a session whose first packet goes to 10/8, 172.16/12 or 192.168/16 is dropped as a whole — every later packet to any destination included — and Xray logs nothing, even at debug level. (Private IPv6 only worked by accident: `127.0.0.1` happens to be the real source.) **What**: for SOCKS5, `ListenPacket` and `DialContext(udp)` (so also `udp_connect` and UDP DNS through the outbound as a detour) go through the outbound's own `associate`, a copy of the UDP branch of sing's `Client.DialContext` that hands `ClientHandshake5` the unspecified address, written as `[::]:0`; the original destination still goes to `socks.NewAssociatePacketConn`, which uses it for `Write` and `RemoteAddr()`. Replacing the destination before calling sing's client would have been shorter but would point `Write` / `RemoteAddr()` at `[::]:0`. **Scope**: every SOCKS5 outbound, including user-made SOCKS5 nodes: for a public IPv4 target the declared DST changes from `0.0.0.0:0` (atyp 1) to `[::]:0` (atyp 4) — sing already declared `[::]:0` for domain, loopback and public IPv6 targets, so servers that worked with sing-box UDP already handle it. A family-matched declaration (`0.0.0.0:0` for IPv4 targets, keeping atyp 1) was considered on 2026-12-06 and not adopted: `ClientHandshake5` rewrites every non-global address, `0.0.0.0` included, to `[::]:0`, so it would take a stand-in public IPv4 that relies on that rewrite or a copied handshake, for a risk no server has shown. UoT (CONNECT, no ASSOCIATE), socks4 / 4a (still `socks4: udp unsupported`) and TCP are unchanged; the number of ASSOCIATE requests is unchanged (one per session). **Evidence**: emulator loopback against Xray v26.9.30, v26.3.27 and mihomo v1.19.32 (captured requests; failure before / success after; all three servers × three targets, ASSOCIATE count and lifetime; `udp_connect` keeps writing to the original target). Regression test `protocol/socks/outbound_neko_test.go` (fork-added, part of the patch artifact): a fake SOCKS5 server asserts the declared DST is `[::]:0` and the first datagram's header is the original destination, for 8 targets × `ListenPacket` / `DialContext(udp)`; 10 subtests fail without the patch. The same file pins the error paths copied from sing (both entry points): `TestUDPAssociateAuthFailureClosesTCP` (the server answers the RFC 1929 auth with `01 01`; the call fails and the TCP control connection is closed) and `TestUDPAssociateContextDoneClosesTCP` (the server never answers the ASSOCIATE request; the call returns `context.DeadlineExceeded` and the TCP connection is closed); both fail when the `tcpConn.Close()` after a failed handshake and the context handling are removed. **Upstream**: sing's private-address branch looks inverted (and same-family loopback would still be wrong for a remote server). Not reported upstream (this project reports nothing upstream); drop this patch if a future sing declares an unspecified (or the real local) address. Re-checked on 1.14.8: sing 46da6330808e leaves `protocol/socks/` untouched (it changes `common/udpnat2`, `common/uot/conn.go` and `service/filemanager`), so `ClientHandshake5` still rewrites a private destination and `associate` still matches `Client.DialContext`. Re-checked on 1.15.0-beta.1: sing de294b3b5cc2 changes only the server side of `handshake.go`; `ClientHandshake5` still rewrites a private destination. |
 | SOCKS / HTTP outbound handshake deadline (1.14.7-neko-2) | `protocol/socks/outbound.go` (`DialContext`, `ListenPacket`), `protocol/http/outbound.go` (`DialContext`). **Why**: up to 1.14.6 both outbounds bounded the proxy handshake with `C.TCPTimeout` (15 s; sing's `Client.SetHandshakeTimeout` / `http.Options.HandshakeTimeout`). 1.14.7 removed both settings (67e6c92c) and sing fdbcdfd4788f removed the mechanism, so only the TCP connect timeout (5 s) is left. The app reaches every external core (Xray, plugins) through a SOCKS outbound to a loopback inbound; a core that accepts TCP but never answers the greeting (starting, wedged) now holds each connection until the box stops instead of failing after 15 s. **What**: each entry point wraps its context in `context.WithTimeout(ctx, handshakeTimeout)` (`C.TCPTimeout`) for the whole call — connect plus handshake, including UoT, socks4 resolution and the fork's `associate`, which never had a deadline. sing's `socks.Client` / `http.Client`, `uot.Client` and `associate` all detach from the context before returning (`context.AfterFunc` stopped), so the returned connection outlives the deadline. Differences from 1.14.6: the deadline is a budget for the whole call, counted from the entry point — it also covers the TCP connect (through a `detour` chain, the front hops too), server-name resolution and, for `N.DialSerial` over several addresses, all attempts; 1.14.6 gave the handshake alone 15 s after the connect. **Verification**: `protocol/socks/outbound_neko_test.go` `TestHandshakeTimeoutOnSilentServer` (a server that accepts and never answers; TCP CONNECT, `DialContext(udp)` and `ListenPacket` return `context.DeadlineExceeded` with the deadline shortened to 200 ms) and `TestHandshakeTimeoutSparesEstablishedAssociation` (after a successful ASSOCIATE the TCP control connection stays open past the deadline and a datagram still arrives); `protocol/http/outbound_neko_test.go` `TestHandshakeTimeoutOnSilentServer` (fork-added file). Mutation checks: without the deadline the silent-server tests hang until their 5 s guard; with `associate` left bound to the context the control connection closes and the second test fails. Both packages are in `libcore.yml`'s race step. **Upstream**: removed on purpose in 1.14.7; not reported upstream. On every upgrade re-check whether upstream restores a handshake deadline (then drop this patch) and that the wrapped clients still detach from the context before returning. Re-checked on 1.14.8: `protocol/socks/` and `protocol/http/` are unchanged, no deadline came back; sing 46da6330808e leaves `protocol/socks/`, `protocol/http/` and `common/uot/client.go` unchanged (its `common/uot/conn.go` now writes the UoT header into the packet's front headroom, see the 1.14.7 → 1.14.8 rebase note). **1.15 rebase**: upstream rewrote the HTTP outbound on top of `transport/http` (HTTP/1.1, 2 and 3, plus UDP through CONNECT-UDP) without a deadline, so the hunk was rejected and re-applied by hand to `DialContext` (TCP and UDP) and `ListenPacket`. Everything it returns is detached from the dial context (HTTP/1 connection: `stop()` before return; HTTP/2 stream: `Session.RoundTrip`; the shared HTTP/2 session is dialed under it but not bound to it). `TestHandshakeTimeoutOnSilentServer` covers the three entry points, `TestHandshakeTimeoutSparesHTTP2Session` a stream and its session past the deadline. SOCKS part unchanged. |
 | Selector: `SelectOutbound` serialized (1.14.7-neko-3) | `protocol/group/selector.go` (`selectAccess`, `SelectOutbound`). **Why**: `SelectOutbound` swaps `selected` atomically and then calls the fork's `nekoutils.Selector_OnProxySelected` with its own `tag`, unlocked. Two concurrent switches A→B and A→C can swap B, swap C, then call back C before B; the app settles title, `selectedProxy` and the traffic attribution of `proxy` (`TrafficLooper.selectMain`) in callback order, so it shows and counts B while traffic goes through C until the next switch. The app reaches this with two quick UI selections (`BaseService.reload` calls `box.selectOutbound` on the multi-threaded Default dispatcher) or a UI selection racing a Clash API one. **What**: a `sync.Mutex` held from the swap through the callback (and the cache-file store / interrupt in between), so callbacks arrive in swap order; an unknown tag still returns `false` without taking it. `DialContext` / `ListenPacket` / `Selected` keep reading `selected` lock-free. The callback runs synchronously into libcore (`Libcore.resetAllConnections` takes `BoxInstance.access`); `BoxInstance.SelectOutbound` deliberately holds no `access` and `Close` never calls `SelectOutbound`, so no cycle. **Verification**: `protocol/group/selector_neko_test.go` (fork-added): `TestNekoSelectorCallbackOrderFollowsSwapOrder` parks the B callback until the C callback runs or 500 ms pass and requires the last callback to name the selected outbound (without the lock: callbacks `[c b]`, selected `c`, 3/3 runs); `TestNekoSelectorConcurrentSelect` switches from 8 goroutines while dialing under `-race` (a smoke test; the ordering bug is not a data race, so it passes without the lock too). The package is in `libcore.yml`'s race step. **Upstream**: upstream has no callback; its cache-file store has the same unordered writes, which the app never enables (`experimental.cache_file` is not emitted). Not reported upstream. On every upgrade re-check `SelectOutbound`'s body and that the callback still runs after the swap. Re-checked on 1.14.8: `protocol/group/` is unchanged. |
-| WireGuard start error carries no key material (1.14.3-neko-2) | `transport/wireguard/endpoint.go` `Start` (its only user is the `wireguard` endpoint, `protocol/wireguard/endpoint.go`). **Why**: when `IpcSet` fails, upstream returns `E.Cause(err, "setup wireguard: \n", ipcConf)`, and `ipcConf` is the whole UAPI text: the hex of the private key and of every peer's public key and pre-shared key (plus endpoints and allowed IPs). libcore's `Start` error goes into the app's log and into the start-failure message on screen (`BoxInstance` → `BaseService`), so one malformed key (e.g. 31 bytes, which `NewEndpoint`'s base64 decoding accepts) put every key of the profile into the log and the UI. **What**: the error is now `E.Cause(err, "setup wireguard")`. The pinned wireguard-go (`sagernet/wireguard-go` v0.0.8-0.20261022215841-e4d85ef2ed38 since 1.14.4 and afd160a056dc since 1.14.6, `device/uapi.go` unchanged from 6731c7387c81, `IpcSetOperation`) names the failing field (`failed to set private_key`, `failed to get peer by public key`, `failed to set preshared key`) and wraps `loadExactHex`'s errors (`hex string does not fit the slice`; `encoding/hex`'s odd-length / invalid-byte errors cannot occur because the values are this file's own `hex.EncodeToString` output) without the value; the values it does echo (endpoint, allowed IP, keepalive, replace flags, unknown key names, an unparsable line — impossible here, every generated line has `=`) are not secret. `IpcSetOperation` also logs the same text (`device.log.Errorf`, forwarded to the endpoint's logger), which is therefore clean too. Diagnostics lost: with several peers the error no longer shows which peer failed. **Verification**: regression test `transport/wireguard/endpoint_neko_test.go` (fork-added, part of the patch artifact) builds the endpoint through `NewEndpoint` in system mode (without gVisor the system device does nothing until `Start`, so no root and no build tag), swaps in a fake TUN device, and makes `IpcSet` fail with a 31-byte private / public / pre-shared key in turn; it asserts that the `Start` error names `setup wireguard` and the failing field and that neither the error nor the endpoint's log contains any of the three keys (hex or base64). With upstream's line restored all three subtests fail. The package is in `libcore.yml`'s race step. **Upstream**: unfixed as of 2026-12-02 — the same line is in v1.14.3, v1.14.4, v1.14.6, v1.14.7, and was in the `stable` and `testing` branches and v1.15.0-alpha.12 on 2026-10-16. Not reported upstream (this project reports nothing upstream). On every upgrade re-check that line and the `IpcSetOperation` error texts of the pinned wireguard-go (a `%v` / `%q` of a key value would leak again); drop this patch once upstream stops echoing `ipcConf`. Re-checked on 1.14.8: `transport/wireguard/` is unchanged and wireguard-go stays at afd160a056dc. **1.15**: the peer public key length is now checked in `NewEndpoint` (its error has no key material); private and pre-shared keys still fail in `IpcSet`, where upstream still appends `ipcConf`. |
-| dns: legacy mode only routes A / AAAA queries to fakeip (1.14.7-neko-4) | `dns/router.go` (`exchangeLegacy`, `isFakeIPQuery`). **Why**: every DNS rule the app generates carries `strategy`, so the router runs in legacy mode, and with FakeDNS on (the default) a query from `tun-in` first hits a `dns-fake` rule that has no query-type condition. `fakeip.Transport.Exchange` only answers A / AAAA and returns an error for anything else (HTTPS, TXT, SRV, MX…); `route/dns.go` `HijackDNSPacket` writes nothing back on an exchange error, so the client waits for its own timeout. Emulator (Android 17, `ddcb1373`, VPN up, queries to the tunnel DNS 172.19.0.2): A / AAAA 1–2 ms, HTTPS / TXT / SRV / MX 10 s timeouts; the ECH HTTPS-record lookup of the subscription fallback waited about 5 s. The config-level fix (`query_type: ["A","AAAA"]` on the fakeip rules, as in upstream's migration examples) does not work in legacy mode: a rule with `query_type` disables legacy mode while the `strategy` rules require it, and `resolveLegacyDNSMode` rejects the config (`9e0cbb21`, reverted in `587e8389`; the service could not start). **What**: `exchangeLegacy` passes `allowFakeIP = isFakeIPQuery(message)` (A / AAAA in the first question, the same test as `fakeip.Transport.Exchange`) to `matchDNS` instead of `true`, so other query types skip fakeip rules and fall through to the next matching rule (the app puts the same-condition `dns-remote` rule right after every per-rule fakeip rule; the built-in `tun-in` rule is followed by `final`). Address-limit handling (`isAddressQuery`, which also counts HTTPS) is unchanged. The new-mode rule walk (`exchangeWithRules`) is untouched: the app never runs in new mode, and new-mode configs can use `query_type`. `Lookup` already passes `allowFakeIP = false`. **Verification**: `dns/router_fakeip_neko_test.go` (fork-added) builds the app's legacy rule shape (fakeip rule, then remote, both with `strategy`): A is answered by fakeip; HTTPS / TXT / SRV / MX through `Exchange` and HTTPS through `ExchangeAsync` reach the remote transport and never fakeip. With `true` restored both skip tests fail. The `dns` package is in `libcore.yml`'s race step. **Upstream**: upstream expects `query_type` on fakeip rules (new mode); not reported upstream. On every upgrade re-check `exchangeLegacy`'s `matchDNS` call and `fakeip.Transport.Exchange`'s accepted types; drop this patch once the app migrates its DNS rules off legacy `strategy`. Re-checked on 1.14.8: `dns/` (router and `transport/fakeip`) is unchanged. |
+| ~~WireGuard start error redaction~~ | Removed in 1.15.0-beta.8-neko-1 with the old IPC configuration path. `TestTrialWireGuardKeysMatchStart` checks that key material stays out of failures. |
+| DNS and sniffing | Legacy DNS rules send only A and AAAA to fakeip. As of beta.8 it answers HTTPS and SVCB with empty success. Forward these queries through subsequent rules to preserve real records. Retain beta.1’s ECH public-name cache and matching guard in TLS and QUIC sniffers. Only ignore the outer SNI when ECH is present and the public name matches the cached HTTPS record. See `dns/router_fakeip_neko_test.go` and libcore’s `TestBoxFakeDNSECHRouting`. |
 | ~~WireGuard uses `StdNetBind` only for a fixed `listen_port` (1.14.3-neko-3)~~ | **removed in 1.15.0-beta.1-neko-2**; `Start` picks the bind as upstream does. **Why it existed**: on linux / android `conn.StdNetBind` works in batches of 128, and wireguard-go up to 1.14 (last `afd160a056dc`) reserved a full batch of 64 KB buffers per routine for the device's lifetime, about 24 MB of Go heap per endpoint. A selector group of 50 members took ~1.2 GB per start, and repeated start / stop drove the `:bg` process to 2.4 GB. The patch sent every endpoint without `listen_port` (the app never sets one) through `ClientBind`. **Why it is gone**: wireguard-go 5825d8004736 takes buffers on demand, and `SetSinglePeerMode` covers the single-peer case. **Measured** (Android 17 emulator, 16 KB pages, RSS): libcore test binary, 50 endpoints, 8 start / stop rounds: 1.14.9 without the patch 75 MB → 1.6 GB, 1.15.0-beta.1 without it 160 MB and flat from round 5 (with it 126 MB). App in VPN mode, 51-member selector, 20 rounds: 343 MB without the patch, 293 MB with it, both flat; 389 / 339 MB after three 300 MB downloads. So the price is about 1 MB and one more socket per member; in return the endpoints get `StdNetBind`'s batching and UDP GSO / GRO back (not visible on an emulator, whose UDP path tops out at about 10 MB/s). 240 downloads of 3 MB on API 28: 239 complete without the patch, 235 with it, 225 on 1.14.9 (the emulator drops UDP). Domain endpoints, `reserved` bytes and Wi-Fi / cellular switches work. `libcore/box_wireguard_test.go` `TestBoxInstanceWireGuardEndpointsHeap` stays as a sentinel on upstream (10 endpoints: +6 MB, limit 20 MB): if it fails after an upgrade, bring the patch back from git history. Endpoints with `detour` still use `ClientBind`, so the next row stays. |
-| WireGuard `ClientBind`: no wait on a failed `Send` (1.14.3-neko-3; back-off part dropped in 1.14.4-neko-1, atomic `conn` part dropped in 1.14.6-neko-1; `client_bind.go` unchanged in 1.14.7) | `transport/wireguard/client_bind.go`; the main path since the patch above (before, only endpoints with `detour` used it). **Why**: on a failed connect, `Send` called `pauseManager.WaitActive()` and `time.Sleep(time.Second)`; `Send` also runs while wireguard-go holds the device state lock (`upLocked` → keepalive → handshake initiation), so every endpoint that cannot connect stalled its start by about a second and blocked `Down()` meanwhile (50 endpoints behind an unreachable detour: `Start` 35 s). The receive back-off made the same two calls, neither returned on `Close()`, while `Down()` / `BindUpdate` wait for the receive routine to exit, so stopping was serialized on those sleeps too. The connect fast path reads `c.conn` without the lock that guards its write: `-race` reports it in `connect` / `receive` / `Send` (pre-existing, on the detour path as well). **What**: `Send` returns the connect error at once (wireguard-go's handshake retries are timer-driven, nothing spins); `conn` is an `atomic.Pointer[wireConn]`. 1.14.3-neko-3 also replaced the receive back-off with a `backoff()` helper that ended on close; 1.14.4 fixed that upstream (cc022098: `WaitActiveContext(c.bindCtx)`, cancelled by `Close()`, then a one-second wait that also ends on `c.done`), so the helper was dropped and upstream's code is used. The same upstream commit only removed `WaitActive` from `Send`, keeping the one-second sleep, and left the plain `conn` pointer, so those two parts stay. 50 endpoints behind an unreachable detour (measured on 1.14.3-neko-3): start 27 ms, close 3 ms. **Verification**: `transport/wireguard/bind_neko_test.go`: `TestNekoClientBindSendFailsFast` (fails with upstream's `Send` restored, re-checked on 1.14.4), `TestNekoClientBindReceiveStopsOnClose` (each active and device-paused; now pins upstream's own back-off) and `TestNekoClientBindConcurrentSendReceiveClose` (meaningful under `-race`, which reports the plain pointer). The package is in `libcore.yml`'s race step. **Upstream**: as above in v1.14.4; not reported upstream. **1.14.5**: upstream made `conn` an `atomic.Pointer` itself, removed `WaitActiveContext` from the receive back-off (6df12745, the back-off now only waits one second or for `done`), and always dials through `ListenPacket` with the peer address as destination instead of `DialContext` for a single peer (fe7d9661, replies from other peer addresses were dropped). `NewClientBind` takes that destination. All eight hunks of the old patch were reported as already applied or reversed; the `Send` part and the `Open` lock below were re-applied by hand and the `conn` part dropped. The fork tests follow the new constructor; the reopen test covers a single-peer and an unspecified destination. On every upgrade re-check `Send` and drop the `Send` part once upstream stops sleeping there. Re-checked on 1.14.8: `client_bind.go` is unchanged. Re-checked on 1.15.0-beta.1: `Send` still sleeps one second after a failed connect; the receive side was rewritten upstream and returns `net.ErrClosed` once closed. |
-| NetworkManager: a platform monitor that never reports an interface is not an error (1.14.8-neko-1) | `route/network.go` `dispatchInterfaceUpdateLocked`: when the default-interface monitor returns nil and implements `NoDefaultInterface() bool` returning true, return without `NetworkPause()` and without logging `missing default interface`. libcore's `interfaceMonitorStub` (the default network is tracked on the Kotlin side) implements it; upstream paused the network and logged that error at ERROR on every start. The `default_interface` (bind interface) branch is untouched: a missing bound interface still pauses and logs. Pinned by libcore `TestBoxInstanceStartDoesNotReportMissingDefaultInterface` (in the `libcore.yml` libcore race step through the `Box(TrafficTracker\|Instance)` pattern); mutation check: `NoDefaultInterface` returning false fails it with the error line. libcore keeps its own pause manager that swallows network pauses (`libcore/pause.go`), so nothing depends on this patch for the WireGuard start deadlock Applied unchanged on 1.15.0-beta.1. |
+| ~~WireGuard ClientBind send and reopen fixes~~ | Removed in 1.15.0-beta.8-neko-1. Upstream uses sing-wireguard UDP links, including rebind and shutdown. See the upgrade notes below. |
+| NetworkManager and the platform monitor | In `route/network.go`, startup and interface updates share the missing-interface check. Skip pause and logging only when the platform monitor declares that it never reports a default interface. Explicitly bound interfaces still follow upstream pause handling. Tested by `TestBoxInstanceStartNeverPausesNetwork`, `TestBoxInstanceStartDoesNotReportMissingDefaultInterface` and `TestBoxInstanceMissingBoundInterfacePausesNetwork`. |
 | VMess / VLESS: packetaddr rejects a domain before dialing, protocol failures close the dialed connection (1.15.0-beta.1-neko-3) | `protocol/vmess/outbound.go` (`vmessDialer.DialContext`, `ListenPacket`), `protocol/vless/outbound.go` (`vlessDialer.DialContext`, `ListenPacket`). **Why**: with `packet_encoding: packetaddr`, upstream dials the server (transport, TLS) first and only then returns `packetaddr: domain destination is not supported` for a domain UDP destination, without closing what it dialed. The dialed connection stays registered in the connection manager until `CloseAll` (loopback box: three failures each for VMess and non-Vision VLESS raised the manager's count 0 → 3, back to 0 only on `CloseAll`). VLESS also returned without closing when `prepareConn` failed (Vision over a non-TLS connection) or the XUDP first write failed, and VMess on an unknown network. **What**: the packetaddr domain check moves before the dial, on exactly the paths that use packetaddr (VLESS: UDP without XUDP; VMess `ListenPacket`); VLESS's `DialContext` / `ListenPacket` close the dialed connection on any later error (named `err` + deferred close), VMess's `DialContext` closes it on an unknown network. The error text is unchanged. **Verification**: fork-added `protocol/vless/outbound_neko_test.go` and `protocol/vmess/outbound_neko_test.go` drive the dialers with a counting dialer: a domain destination dials nothing, an IP destination is dialed and handed over (control), Vision over a plain connection (VLESS) and an unknown network (VMess) leave no open connection. On upstream code all four tests fail. Both packages are in `libcore.yml`'s sing-box race step |
 | SSH: `clientConn` behind its own lock (1.15.0-beta.1-neko-3) | `protocol/ssh/outbound.go` (`connAccess`, `setClientConn`, `takeClientConn`, `InterfaceUpdated`, the `Start` close callback). **Why**: `InterfaceUpdated` (network change, `route/network.go` `ResetNetwork`) and the scope close callback read `s.clientConn` without a lock while `CloseIdleConnections` / `releaseStream` / the session's `Wait` goroutine clear it under `clientAccess`; `-race` reports the pair on an idle session. They cannot simply take `clientAccess`: `connect` holds it through the dial and the SSH handshake (up to `C.TCPTimeout`), and `ResetNetwork` calls every listener synchronously, so a network change would wait for an in-flight connect. **What**: `clientConn` gets a separate `connAccess` mutex that is never held across I/O (order: `clientAccess`, then `connAccess`); every read / write goes through `setClientConn` / `takeClientConn`, and `InterfaceUpdated` / the close callback take the connection off and close it outside the lock. The session's `Wait` goroutine still clears `client` only when it is still its own session, so an old session ending never touches a newer one. **Verification**: fork-added `protocol/ssh/outbound_neko_test.go` runs an in-process SSH server on loopback: `TestNekoInterfaceUpdateRacesIdleCleanup` races `InterfaceUpdated` and `CloseIdleConnections` on an idle session 20 times (upstream code fails it under `-race` with a data race) and requires the session to be cleared; `TestNekoInterfaceUpdateDoesNotWaitForConnect` requires `InterfaceUpdated` to return while `connect` holds `clientAccess` in a blocked dial. The package is in `libcore.yml`'s sing-box race step |
-
-### WireGuard `ClientBind` 重开与 Cookie 回复的同步
-
-`transport/wireguard/client_bind.go` 的 `Open` 与 `connect` 共用 `connAccess`，
-保证新一轮的 `done` 和 `bindCtx` 一起发布。上游到 1.15.0-beta.1 的 `Open` 仍未加锁（1.15 改了收发接口，没动这里），补丁照旧。
-固定的 wireguard-go `5825d8004736`
-在 `BindUpdate` 中持有 `net` 写锁，关闭旧 bind 并等待接收协程退出；普通数据和
-握手发送持有 `net` 读锁。但 `RoutineHandshake` 的 `SendHandshakeCookie`
-不持有该锁，且不属于上述等待范围，仍能与重开的 `Open` 并发进入 `connect`。
-仅依靠设备的生命周期锁不足以保护这两个字段。
-
-`Close` 仍先取消拨号，再获取 `connAccess`，避免等待锁时无法取消在途拨号。
-收发快路径及已有 `conn` 原子指针保持不变。升级时核对 Cookie 回复是否仍绕过
-设备网络锁，以及上游 `ClientBind.Open` 是否已与 `connect` 同步。
-
-回归位于 `transport/wireguard/bind_reopen_neko_test.go`，由现有 sing-box race
-步骤覆盖：`TestNekoClientBindReopenDuringCookieReply` 通过真实 wireguard-go
-握手队列、有效 MAC1 和受控调度触发 Cookie 回复与 `BindUpdate` 交错，移除
-`Open` 的锁后 `-race` 报告 `done` / `bindCtx` 竞争；
-`TestNekoClientBindReopenResumesTraffic` 覆盖 Dial / Listen 两条路径的旧拨号取消
-及连续重开后的本机 UDP 收发。
 
 ## Randomized uTLS (1.14.4-neko-4; upstream since 1.14.5)
 
@@ -284,14 +224,14 @@ The randomized fingerprint advertises X25519MLKEM768 and sends its key share in 
 ## Replayable patch artifact
 
 The whole patch set is materialized as a single replayable diff,
-`libcore/patches/sing-box-v1.15.0-beta.1-neko-3.diff`: a clean clone of upstream tag
-v1.15.0-beta.1 plus this file applied with `patch -p1` reproduces this directory
+`libcore/patches/sing-box-v1.15.0-beta.8-neko-1.diff`: a clean clone of upstream tag
+v1.15.0-beta.8 plus this file applied with `patch -p1` reproduces this directory
 exactly. Excluded from the artifact (and from the verification comparison):
 `.git`, the top-level `clients/` git submodule placeholders (not carried here;
 deleted from the upstream clone before diffing — `--exclude=clients` would also
 drop `docs/clients/`, which is compared like everything else), and this
 `NEKO.md` (a management document, not part of the patches). `check_versions`
-also pins the tag to upstream commit `f2f39e661e5cdc0afa08e5b5a35a2b8a0b736798`. Everything else is
+also pins the tag to upstream commit `6ce13cc0689d78a035b90d350103a7a5ac3f592c`. Everything else is
 in the diff — modified upstream files, new files (`nekoutils/`, the
 fork's `*_test.go` additions) and the `go.mod`/`go.sum` divergence documented
 below. `./run lib check_versions` replays the artifact against a fresh clone
@@ -302,11 +242,11 @@ Edits confined to this excluded management document leave the artifact unchanged
 
 ```bash
 TMP=$(mktemp -d)
-git clone --depth 1 --branch v1.15.0-beta.1 https://github.com/SagerNet/sing-box "$TMP/a"
+git clone --depth 1 --branch v1.15.0-beta.8 https://github.com/SagerNet/sing-box "$TMP/a"
 rm -rf "$TMP/a/clients"
 cp -R libcore/sing-box "$TMP/b"
 (cd "$TMP" && command diff -ruN --exclude=.git --exclude=NEKO.md a b) \
-  > libcore/patches/sing-box-v1.15.0-beta.1-neko-3.diff
+  > libcore/patches/sing-box-v1.15.0-beta.8-neko-1.diff
 ```
 
 The `a`/`b` directory names are load-bearing: they keep the diff header paths
@@ -623,6 +563,25 @@ the artifact was renamed with it (`sing-box-v1.15.0-beta.1-neko-1.diff` →
 the SSH `clientConn` lock (see the table); the artifact was renamed with it
 (`sing-box-v1.15.0-beta.1-neko-2.diff` → `sing-box-v1.15.0-beta.1-neko-3.diff`).
 
+**1.15.0-beta.1-neko-3 → 1.15.0-beta.8-neko-1** (upstream `6ce13cc0`).
+WireGuard now uses `sing-wireguard` and `transport/device`. Retire the old
+`transport/wireguard` patches and implementation-specific tests. The main
+module exercises protected UDP rebind, bounded heap use, failed detours and
+key validation. Trial construction uses the endpoint's Initialize stage for
+WireGuard only, then closes the scope before returning. The UDP link opens
+later at PostStart. Omit `allowed_ips` for unrestricted single-peer profiles. Keep explicit
+prefixes and preserve the original peer’s routes when appending peers. MASQUE clients now suspend themselves before
+connecting on demand. libcore no longer suspends them a second time.
+The app translates the inverted capsule option. The kernel derives the TLS
+authority from the server name when Host is absent.
+
+The default outbound dialer and pause manager now come from sing-box.
+Selector callbacks, optional cache/traffic services, geo paths, DNS fallback,
+SOCKS UDP association, handshake timeouts, packetaddr and SSH locking still
+need the fork changes. REALITY still reports 1.8.2 and preserves fingerprint
+key shares. Android arm64 Vision loopbacks VT-11 (Xray v26.12.31) and VT-27
+(sing-box server) both reached the test target.
+
 <a id="shared-dependencies"></a>
 
 ## go.mod divergence from upstream
@@ -644,11 +603,11 @@ with two exceptions:
 
 Rebases since then keep those versions and take the higher of ours and
 upstream's for each module, instead of chasing new releases with every beta.
-Against upstream v1.15.0-beta.1's go.mod this gives: the `go` directive at
+Against upstream v1.15.0-beta.8's go.mod this gives: the `go` directive at
 `1.26.12` (upstream `1.26.11`; 1.26.12 has security fixes to `mime`,
-`mime/multipart` and `net/http`), 51 module versions raised,
-`github.com/pion/transport/v4` replaced by `v5` and two indirect lines dropped
-by `go mod tidy` (`github.com/google/gopacket`, `golang.org/x/tools`). Most of
+`mime/multipart` and `net/http`), 36 module versions raised,
+`github.com/pion/transport/v4` replaced by `v5` and the indirect `golang.org/x/tools`
+requirement dropped by `go mod tidy`. Most of
 the raised modules are not linked into libcore's Android build; they serve
 features libcore does not build (Tailscale, ACME, the CCM / OCM services,
 OpenVPN, OpenConnect, Cloudflared, DHCP).
@@ -659,7 +618,7 @@ These minimums have to hold until upstream's go.mod reaches them:
   GO-2026-6865, see neko-3 above
 - `github.com/miekg/dns` at the version libcore requires directly
 
-v1.15.0-beta.1 itself already meets the earlier minimums for the `go`
+v1.15.0-beta.8 itself already meets the earlier minimums for the `go`
 directive, `klauspost/compress`, `golang.org/x/net` and `golang.org/x/crypto`.
 
 To re-derive after a rebase, start from upstream's `go.mod` / `go.sum` in this

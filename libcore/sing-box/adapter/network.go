@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sagernet/sing-box/common/sourceaddr"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
@@ -17,12 +18,15 @@ type NetworkManager interface {
 	Lifecycle
 	Initialize(ruleSets []RuleSet)
 	InterfaceFinder() control.InterfaceFinder
+	SourceAddresses() *sourceaddr.Table
 	UpdateInterfaces() error
 	DefaultNetworkInterface() *NetworkInterface
 	NetworkInterfaces() []NetworkInterface
+	GatewayAddresses(interfaceIndex int) []netip.Addr
 	NetworkEnvironment() uint64
+	GatewayMACAddresses() []string
 	AutoDetectInterface() bool
-	AutoDetectInterfaceFunc() control.Func
+	AutoDetectInterfaceFunc(selected **control.Interface) control.Func
 	ProtectFunc() control.Func
 	DefaultOptions() NetworkOptions
 	RegisterAutoRedirectOutputMark(mark uint32) error

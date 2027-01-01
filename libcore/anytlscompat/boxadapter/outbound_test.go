@@ -57,7 +57,7 @@ func TestControlledDialDNSAndScope(t *testing.T) {
 	r := &controlledDNS{t: t, entered: make(chan struct{})}
 	opts := Options{Server: M.ParseSocksaddr("127.0.0.1:12345"), Dialer: d, DNSRouter: r,
 		DNSOptions:    adapter.DNSQueryOptions{DisableCache: true, Timeout: 2 * time.Second},
-		DialerOptions: option.DialerOptions{Detour: "controlled-parent"},
+		DialerOptions: option.DialerOptions{Detour: option.OutboundReference{Tag: "controlled-parent"}},
 		TLS:           compat.SecurityOptions{ServerName: "inner.test", ECH: compat.ECHOptions{Enabled: true, QueryServerName: "lookup.test"}}}
 	o, err := New(context.Background(), "prototype", opts)
 	if err != nil {

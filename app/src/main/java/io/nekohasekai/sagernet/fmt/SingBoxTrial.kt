@@ -5,9 +5,9 @@ import moe.matsuri.nb4a.SingBoxOptions.SingBoxOption
 import moe.matsuri.nb4a.utils.JavaUtil.gson
 import moe.matsuri.nb4a.utils.Util
 
-// 逐出站试建（libcore）的 Kotlin 一侧：内部核心跳的 sing-box 出站 / 端点在规划时交给 libcore 的
-// TrialSingBoxOutbound 只解析与构造（不监听、不拨号），把 sing-box 加载期才做的格式类校验（证书 PEM、SSH 密钥、
-// SS2022 密钥、WireGuard 密钥等）提前到规划。失败抛 SingBoxTrialException，与 UnsupportedSingBoxValueException
+// 规划时通过 TrialSingBoxOutbound 提前校验证书 PEM、SSH、SS2022 和 WireGuard 密钥等。
+// 试建不监听、不拨号，WireGuard 额外初始化并释放设备。
+// 失败抛 SingBoxTrialException，与 UnsupportedSingBoxValueException
 // 同为 IllegalArgumentException：经 withProfileName 带上节点名，选择器成员与路由规则目标由 planOrSkip 跳过，
 // 选中的节点整次构建失败。SingBoxValueSets.kt 的名单与 TlsFields.kt 的 uTLS 预检先跑（能回显合格的取值），
 // 试建是兜底的第二道；外核跳不试建（同 SingBoxValueSets 的边界）。
@@ -164,6 +164,6 @@ internal fun singBoxTrialJson(
     if (!firstDialing) hack["detour"] = SING_BOX_TRIAL_DETOUR
     Util.mergeMap(map, hack)
     // requireBuildableHop 已解析过一次自定义出站 JSON，这里不会新抛
-    Util.mergeJSON(map, bean.customOutboundJson.orEmpty())
+    Util.mergeJSON(map, outbound.outboundOverrides(bean).orEmpty())
     return gson.toJson(map)
 }

@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.fmt
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
@@ -52,8 +53,8 @@ class MasqueClientTest {
             val endpoint = config.getAsJsonArray("endpoints").single().asJsonObject
             assertEquals("proxy", endpoint["tag"].asString)
             assertTrue(endpoint["on_demand"].asBoolean)
-            assertFalse(endpoint["capsule_include_context_id"].asBoolean)
-            assertFalse(endpoint.has("disable_capsule_context_id"))
+            assertTrue(endpoint["disable_capsule_context_id"].asBoolean)
+            assertFalse(endpoint.has("capsule_include_context_id"))
             assertEquals(JsonParser.parseString(original).asJsonObject["tls"], endpoint["tls"])
             assertEquals(JsonParser.parseString(original).asJsonObject["headers"], endpoint["headers"])
             endpoint.addProperty("tag", SING_BOX_TRIAL_TAG)
@@ -71,7 +72,7 @@ class MasqueClientTest {
         val result = build(socks(1), others = listOf(valid, bad), selector = true)
         val endpoint = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("endpoints").single().asJsonObject
         assertEquals(result.selectorMemberTags.getValue(2), endpoint["tag"].asString)
-        assertTrue(endpoint["capsule_include_context_id"].asBoolean)
+        assertFalse(endpoint["disable_capsule_context_id"].asBoolean)
         assertFalse(endpoint["on_demand"].asBoolean)
         assertFalse(result.selectorMemberTags.containsKey(3))
         assertEquals(3L, (result.diagnostics.single() as ConfigBuildDiagnostic.ProfileSkipped).profileId)
@@ -91,8 +92,43 @@ class MasqueClientTest {
         val socks = config.getAsJsonArray("outbounds").single { it.asJsonObject["type"].asString == "socks" }
         assertEquals(socks.asJsonObject["tag"], endpoint["detour"])
         assertEquals("proxy", endpoint["tag"].asString)
+        assertTrue(endpoint["disable_capsule_context_id"].asBoolean)
+        assertFalse(endpoint.has("capsule_include_context_id"))
         assertEquals(1400, endpoint["mtu"].asInt)
         assertEquals("origin.example:443", endpoint.getAsJsonObject("headers")["Host"].asString)
         assertEquals("present", endpoint.getAsJsonObject("headers")["X-Test"].asString)
+    }
+
+    @Test
+    fun capsuleDefaultsAndOverridesMatchTrialInEveryMode() {
+        val main = client(""""on_demand":true""")
+        fun endpoint(mode: ConfigBuildMode): JsonObject {
+            val platform = FakeConfigPlatform()
+            val result = build(main, mode, platform)
+            val options = JsonParser.parseString(result.config).asJsonObject.getAsJsonArray("endpoints").single().asJsonObject
+            options.addProperty("tag", SING_BOX_TRIAL_TAG)
+            assertEquals(JsonParser.parseString(platform.trialQueries.single().second), options)
+            assertFalse(options.has("capsule_include_context_id"))
+            return options
+        }
+        val bean = main.configBean!!
+        assertFalse(endpoint(ConfigBuildMode.RUN).has("disable_capsule_context_id"))
+        bean.config = client(""""disable_capsule_context_id":true""").configBean!!.config
+        val override = """{"capsule_include_context_id":true,"headers":{"Host":null}}"""
+        bean.customOutboundJson = override
+        for (mode in ConfigBuildMode.entries) {
+            val built = endpoint(mode)
+            assertFalse(built["disable_capsule_context_id"].asBoolean)
+            assertFalse(built.getAsJsonObject("headers").has("Host"))
+            assertEquals(override, bean.customOutboundJson)
+        }
+        for (invalid in listOf(
+            """{"capsule_include_context_id":"BAD-MARKER"}""",
+            """{"capsule_include_context_id":true,"disable_capsule_context_id":true}""",
+        )) {
+            bean.customOutboundJson = invalid
+            val error = assertThrows(ProfileBuildException::class.java) { build(main) }
+            assertFalse(error.message.orEmpty().contains("BAD-MARKER"))
+        }
     }
 }

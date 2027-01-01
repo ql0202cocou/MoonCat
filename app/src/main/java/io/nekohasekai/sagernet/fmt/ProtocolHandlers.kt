@@ -73,6 +73,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.isScopedIpv6Address
 import io.nekohasekai.sagernet.ktx.isServerAddress
+import io.nekohasekai.sagernet.ktx.wrapIPV6Host
 import moe.matsuri.nb4a.SingBoxOptions.CustomEndpoint
 import moe.matsuri.nb4a.SingBoxOptions.CustomSingBoxOption
 import moe.matsuri.nb4a.SingBoxOptions.MultiplexOptions
@@ -86,6 +87,7 @@ import moe.matsuri.nb4a.proxy.config.ConfigBean.MASQUE_CLIENT
 import moe.matsuri.nb4a.proxy.neko.NekoBean
 import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean
 import moe.matsuri.nb4a.proxy.shadowtls.buildSingBoxOutboundShadowTLSBean
+import moe.matsuri.nb4a.utils.JavaUtil.gson
 import java.io.File
 
 // 按协议的集中分派：ProxyEntity.TYPE_* 上的 when (type) 与按 bean 类的 when (bean)（原来散在 ProxyEntity /
@@ -374,16 +376,32 @@ private fun buildCustomOption(bean: ConfigBean): SingBoxOption {
     options["server_port"] = port
     options.remove("remarks")
     options.putIfAbsent("on_demand", true)
-    // 旧转换器使用反向开关。两个字段同时给出时只接受语义一致的组合。
-    if ("disable_capsule_context_id" in options) {
-        val disabled = options.remove("disable_capsule_context_id")
-        require(disabled is Boolean) { "Invalid disable_capsule_context_id" }
-        require("capsule_include_context_id" !in options || options["capsule_include_context_id"] == !disabled) {
-            "Conflicting MASQUE capsule context ID options"
-        }
-        options["capsule_include_context_id"] = !disabled
-    }
+    normalizeMasqueCapsule(options)
     return CustomEndpoint(options)
+}
+
+// 订阅原文与出站覆写分别转换，再按原优先级合并，避免同一开关以两个相反的键传给内核。
+private fun normalizeMasqueCapsule(options: MutableMap<String, Any?>) {
+    val disable = "disable_capsule_context_id"
+    val include = "capsule_include_context_id"
+    require(disable !in options || options[disable] is Boolean) { "Invalid $disable" }
+    if (include !in options) return
+    val enabled = options.remove(include)
+    require(enabled is Boolean) { "Invalid $include" }
+    require(disable !in options || options[disable] == !enabled) {
+        "Conflicting MASQUE capsule context ID options"
+    }
+    options[disable] = !enabled
+}
+
+internal fun SingBoxOption.outboundOverrides(bean: AbstractBean): String? {
+    val json = bean.customOutboundJson
+    if (this !is CustomEndpoint || options["type"] != MASQUE_CLIENT || json.isNullOrBlank()) return json
+    val overrides = CustomSingBoxOption(json).options
+    val legacy = "capsule_include_context_id" in overrides
+    normalizeMasqueCapsule(overrides)
+    // 合并前不能丢掉用户用于清除原值的 null。
+    return if (legacy) gson.newBuilder().serializeNulls().create().toJson(overrides) else json
 }
 
 // HysteriaBean 的真实端口在 serverPorts 里，serverPort 是过时的默认值
@@ -588,25 +606,26 @@ fun fillSniFromServerAddress(bean: AbstractBean) {
 }
 
 // 强制解析时，在 fillSniFromServerAddress 之后、服务器地址改成 IP 之前补空 Host，避免按域名分流的反代收到 IP。
-// httpupgrade 和 xhttp 在 TLS / REALITY 下优先取非空 SNI，其余情况取原服务器地址
-// （sing-box 的 transport/v2rayhttpupgrade/client.go，Xray 的 httpupgrade/dialer.go 和 splithttp/dialer.go）。
-// ws 始终补原服务器地址。sing-box 的 v2raywebsocket/client.go 用服务器地址，Xray 有 TLS 时优先用 SNI，
-// 但强制解析时尚未选核，SNI 与服务器域名不同时无法同时保留两者的默认行为。Trojan-Go 的 ws 取 remote_addr。
+// ws、httpupgrade 和 xhttp 在 TLS / REALITY 下优先取非空 SNI。Trojan-Go 的 ws 仍取 remote_addr。
 // http（TCP 伪 HTTP 头 / h2）留空时两核都不取服务器地址，补写反而会改变行为。
 fun fillHostFromServerAddress(bean: AbstractBean) {
     when (bean) {
         is StandardV2RayBean -> {
             val transport = v2rayTransportOrNull(bean.type)
             if (transport in HOST_FROM_SERVER_TRANSPORTS && bean.host.isNullOrBlank()) {
-                val sniFirst = transport in HOST_FROM_SNI_TRANSPORTS && bean.security in SNI_SECURITIES
-                bean.host = if (sniFirst && !bean.sni.isNullOrBlank()) bean.sni else bean.serverAddress
+                bean.host = if (bean.security in SNI_SECURITIES && !bean.sni.isNullOrBlank()) {
+                    bean.sni.wrapIPV6Host()
+                } else bean.serverAddress
             }
         }
         is TrojanGoBean -> if (bean.type == "ws" && bean.host.isNullOrBlank()) bean.host = bean.serverAddress
         is ConfigBean -> {
             val node = bean.nodeOutbound() ?: return
             if (node["type"].asString != MASQUE_CLIENT) return
-            // MASQUE 从拨号地址推导 HTTP authority，只有 443 省略端口。
+            // TLS 的 server_name 已保留，直接让内核据此处理端口、IPv6 和显式 Host。
+            val tls = node["tls"]?.takeIf { it.isJsonObject }?.asJsonObject
+            if (tls?.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) return
+            // 明文连接仍需在改拨 IP 前保存原域名。
             val server = node["server"].stringOrNull() ?: return
             val port = node["server_port"]?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: return
             val headers = when {
@@ -618,14 +637,13 @@ fun fillHostFromServerAddress(bean: AbstractBean) {
             val header = headers[host]
             val value = if (header?.isJsonArray == true) header.asJsonArray.firstOrNull() else header
             if (value != null && !value.isJsonNull && value.stringOrNull() != "") return
-            headers.addProperty(host, if (port == 443) server else "$server:$port")
+            headers.addProperty(host, if (port == 80) server else "$server:$port")
             bean.config = node.toString()
         }
     }
 }
 
 private val HOST_FROM_SERVER_TRANSPORTS = setOf("ws", "httpupgrade", "xhttp")
-private val HOST_FROM_SNI_TRANSPORTS = setOf("httpupgrade", "xhttp")
 private val SNI_SECURITIES = setOf("tls", "reality")
 
 // bean class -> TLS settings for buildSingBoxOutboundTLS, null when the

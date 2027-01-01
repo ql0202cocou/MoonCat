@@ -74,8 +74,8 @@ func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 
 func (h *Inbound) NewConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
 	err := socks.HandleConnectionEx(ctx, conn, std_bufio.NewReader(conn), h.authenticator, adapter.NewUpstreamHandler(metadata, h.newUserConnection, h.streamUserPacketConnection), h.listener, h.udpTimeout, metadata.Source, onClose)
-	N.CloseOnHandshakeFailure(conn, onClose, err)
 	if err != nil {
+		N.CloseOnHandshakeFailure(conn, onClose, err)
 		if E.IsClosedOrCanceled(err) {
 			h.logger.DebugContext(ctx, "connection closed: ", err)
 		} else {
@@ -88,7 +88,7 @@ func (h *Inbound) newUserConnection(ctx context.Context, conn net.Conn, metadata
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	user, loaded := auth.UserFromContext[string](ctx)
-	if !loaded {
+	if h.authenticator == nil || !loaded {
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
 		h.router.RouteConnectionEx(ctx, conn, metadata, onClose)
 		return
@@ -103,7 +103,7 @@ func (h *Inbound) streamUserPacketConnection(ctx context.Context, conn N.PacketC
 	metadata.InboundType = h.Type()
 	metadata.OriginDestination = M.SocksaddrFromNet(conn.LocalAddr()).Unwrap()
 	user, loaded := auth.UserFromContext[string](ctx)
-	if !loaded {
+	if h.authenticator == nil || !loaded {
 		if !metadata.Destination.IsValid() {
 			h.logger.InfoContext(ctx, "inbound packet connection")
 		} else {

@@ -38,9 +38,9 @@ class ForceResolveHostTest {
     }
 
     @Test
-    fun `httpupgrade 与 xhttp 有 TLS 且 SNI 不同时保留 SNI 作 Host，ws 仍取原域名`() {
+    fun `ws、httpupgrade 与 xhttp 有 TLS 且 SNI 不同时保留 SNI 作 Host`() {
         fun withSni(type: String, security: String) = vmess(type, security).apply { sni = "cdn.example.org" }
-        for (type in listOf("httpupgrade", "xhttp")) {
+        for (type in listOf("ws", "websocket", "httpupgrade", "xhttp")) {
             for (security in listOf("tls", "reality")) {
                 val bean = withSni(type, security)
                 rewrite(bean)
@@ -52,10 +52,9 @@ class ForceResolveHostTest {
             rewrite(plain)
             assertEquals("$type / none", "node.example.com", plain.host)
         }
-        // sing-box 的 ws 有 TLS 也取服务器地址，不套 httpupgrade 的默认值
-        val ws = withSni("ws", "tls")
-        rewrite(ws)
-        assertEquals("node.example.com", ws.host)
+        val ipv6 = withSni("ws", "tls").apply { sni = "2001:db8::1" }
+        rewrite(ipv6)
+        assertEquals("[2001:db8::1]", ipv6.host)
         // 显式 Host 不变
         val explicit = withSni("httpupgrade", "tls").apply { host = "h.example.net" }
         rewrite(explicit)

@@ -32,9 +32,13 @@ type platformInterfaceWrapper struct {
 	myTunName              string
 	myTunAddress           []netip.Addr
 	defaultInterfaceAccess sync.Mutex
-	defaultInterface       *control.Interface
-	isExpensive            bool
-	isConstrained          bool
+	networkPath            platformNetworkPath
+}
+
+type platformNetworkPath struct {
+	interfaceIndex int32
+	isExpensive    bool
+	isConstrained  bool
 }
 
 func (w *platformInterfaceWrapper) Initialize(networkManager adapter.NetworkManager) error {
@@ -61,11 +65,11 @@ func (w *platformInterfaceWrapper) OpenInterface(options *tun.Options, platformO
 	if len(options.IncludeAndroidUser) > 0 {
 		return nil, E.New("platform: unsupported android_user option")
 	}
-	routeRanges, err := options.BuildAutoRouteRanges(true)
+	tunOptions, err := newTunOptions(options, platformOptions)
 	if err != nil {
 		return nil, err
 	}
-	tunFd, err := w.iif.OpenTun(&tunOptions{options, routeRanges, platformOptions})
+	tunFd, err := w.iif.OpenTun(tunOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +83,9 @@ func (w *platformInterfaceWrapper) OpenInterface(options *tun.Options, platformO
 		return nil, E.Cause(err, "dup tun file descriptor")
 	}
 	options.FileDescriptor = dupFd
+	w.defaultInterfaceAccess.Lock()
 	w.myTunName = options.Name
+	w.defaultInterfaceAccess.Unlock()
 	w.myTunAddress = myTunAddress(options)
 	w.iif.RegisterMyInterface(options.Name)
 	return tun.New(*options)
@@ -120,35 +126,34 @@ func (w *platformInterfaceWrapper) UsePlatformNetworkInterfaces() bool {
 }
 
 func (w *platformInterfaceWrapper) NetworkInterfaces() ([]adapter.NetworkInterface, error) {
-	interfaceIterator, err := w.iif.GetInterfaces()
+	rawInterfaces, err := w.iif.GetInterfaces()
 	if err != nil {
 		return nil, err
 	}
+	w.defaultInterfaceAccess.Lock()
+	networkPath := w.networkPath
+	myTunName := w.myTunName
+	w.defaultInterfaceAccess.Unlock()
 	var interfaces []adapter.NetworkInterface
-	for _, netInterface := range iteratorToArray[*NetworkInterface](interfaceIterator) {
-		w.defaultInterfaceAccess.Lock()
-		// (GOOS=windows) SA4006: this value of `isDefault` is never used
-		// Why not used?
-		//nolint:staticcheck
-		isDefault := netInterface.Name != w.myTunName && w.defaultInterface != nil && int(netInterface.Index) == w.defaultInterface.Index
-		w.defaultInterfaceAccess.Unlock()
+	for _, netInterface := range rawInterfaces {
+		isDefault := netInterface.Name != myTunName && netInterface.Index == networkPath.interfaceIndex
 		interfaces = append(interfaces, adapter.NetworkInterface{
 			Interface: control.Interface{
 				Index:     int(netInterface.Index),
 				MTU:       int(netInterface.MTU),
 				Name:      netInterface.Name,
-				Addresses: common.Map(iteratorToArray[string](netInterface.Addresses), netip.MustParsePrefix),
+				Addresses: common.Map(netInterface.Addresses, netip.MustParsePrefix),
 				Flags:     linkFlags(uint32(netInterface.Flags)),
 			},
 			Type:             C.InterfaceType(netInterface.Type),
-			DNSServers:       iteratorToArray[string](netInterface.DNSServer),
-			DNSSearchDomains: iteratorToArray[string](netInterface.DNSSearchDomain),
-			Gateways: common.Filter(common.Map(iteratorToArray[string](netInterface.Gateway), func(it string) netip.Addr {
+			DNSServers:       netInterface.DNSServer,
+			DNSSearchDomains: netInterface.DNSSearchDomain,
+			Gateways: common.Filter(common.Map(netInterface.Gateway, func(it string) netip.Addr {
 				gateway, _ := netip.ParseAddr(it)
 				return gateway.Unmap().WithZone("")
 			}), netip.Addr.IsValid),
-			Expensive:   netInterface.Metered || isDefault && w.isExpensive,
-			Constrained: isDefault && w.isConstrained,
+			Expensive:   netInterface.Metered || isDefault && networkPath.isExpensive,
+			Constrained: isDefault && networkPath.isConstrained,
 		})
 	}
 	interfaces = common.UniqBy(interfaces, func(it adapter.NetworkInterface) string {
@@ -182,11 +187,7 @@ func (w *platformInterfaceWrapper) UsePlatformWIFIMonitor() bool {
 }
 
 func (w *platformInterfaceWrapper) ReadWIFIState(ctx context.Context) adapter.WIFIState {
-	wifiState := w.iif.ReadWIFIState()
-	if wifiState == nil {
-		return adapter.WIFIState{}
-	}
-	return adapter.WIFIState(*wifiState)
+	return adapter.WIFIState(w.iif.ReadWIFIState())
 }
 
 func (w *platformInterfaceWrapper) UsePlatformConnectionOwnerFinder() bool {
@@ -198,7 +199,7 @@ func (w *platformInterfaceWrapper) FindConnectionOwner(request *adapter.FindConn
 	if err != nil {
 		return nil, err
 	}
-	processPaths := result.processPaths
+	processPaths := result.ProcessPaths
 	if len(processPaths) == 0 && result.ProcessPath != "" {
 		processPaths = []string{result.ProcessPath}
 	}
@@ -206,7 +207,7 @@ func (w *platformInterfaceWrapper) FindConnectionOwner(request *adapter.FindConn
 		UserId:       result.UserId,
 		UserName:     result.UserName,
 		ProcessPaths: processPaths,
-		PackageNames: result.androidPackageNames,
+		PackageNames: result.AndroidPackageNames,
 	}, nil
 }
 
@@ -219,7 +220,7 @@ func (w *platformInterfaceWrapper) UsePlatformNotification() bool {
 }
 
 func (w *platformInterfaceWrapper) SendNotification(notification *adapter.Notification) error {
-	return w.iif.SendNotification((*Notification)(notification))
+	return w.iif.SendNotification(Notification(*notification))
 }
 
 func (w *platformInterfaceWrapper) CancelNotification(identifier string, typeID int32) error {
@@ -247,17 +248,15 @@ func (w *platformInterfaceWrapper) CheckPlatformShell() error {
 }
 
 func (w *platformInterfaceWrapper) OpenShellSession(user *adapter.PlatformUser, command string, environ []string, term string, rows int32, cols int32) (adapter.ShellSession, error) {
-	libboxUser := &PlatformUser{
+	libboxUser := PlatformUser{
 		Username: user.Username,
 		Uid:      int32(user.Uid),
 		Gid:      int32(user.Gid),
 		HomeDir:  user.HomeDir,
 		Shell:    user.Shell,
+		Groups:   common.Map(user.Groups, func(g int) int32 { return int32(g) }),
 	}
-	if len(user.Groups) > 0 {
-		libboxUser.SetGroups(newIterator(common.Map(user.Groups, func(g int) int32 { return int32(g) })))
-	}
-	session, err := w.iif.OpenShellSession(libboxUser, command, newIterator(environ), term, rows, cols)
+	session, err := w.iif.OpenShellSession(libboxUser, command, environ, term, rows, cols)
 	if err != nil {
 		return nil, err
 	}
@@ -276,8 +275,8 @@ func (w *platformInterfaceWrapper) ReadSystemSSHHostKey() ([]byte, error) {
 	return []byte(result), nil
 }
 
-func (w *platformInterfaceWrapper) TailscaleHostname() string {
-	return w.iif.TailscaleHostname()
+func (w *platformInterfaceWrapper) DeviceHostname() string {
+	return w.iif.DeviceHostname()
 }
 
 func (w *platformInterfaceWrapper) UsePlatformBridge() bool {
@@ -285,7 +284,7 @@ func (w *platformInterfaceWrapper) UsePlatformBridge() bool {
 }
 
 func (w *platformInterfaceWrapper) CreateBridge(options adapter.BridgeOptions) (adapter.BridgeSession, error) {
-	bridgeOptions := &BridgeOptions{
+	bridgeOptions := BridgeOptions{
 		BridgeName: options.BridgeName,
 		MTU:        int32(options.MTU),
 		Interface:  options.Interface,
@@ -344,7 +343,7 @@ func (w *platformInterfaceWrapper) LookupUser(username string) (*adapter.Platfor
 		Gid:      int(platformUser.Gid),
 		HomeDir:  platformUser.HomeDir,
 		Shell:    platformUser.Shell,
-		Groups:   common.Map(iteratorToArray[int32](platformUser.Groups()), func(g int32) int { return int(g) }),
+		Groups:   common.Map(platformUser.Groups, func(g int32) int { return int(g) }),
 	}, nil
 }
 
@@ -352,13 +351,9 @@ type neighborUpdateListenerWrapper struct {
 	listener adapter.NeighborUpdateListener
 }
 
-func (w *neighborUpdateListenerWrapper) UpdateNeighborTable(entries NeighborEntryIterator) {
+func (w *neighborUpdateListenerWrapper) UpdateNeighborTable(entries []NeighborEntry) {
 	var result []adapter.NeighborEntry
-	for entries.HasNext() {
-		entry := entries.Next()
-		if entry == nil {
-			continue
-		}
+	for _, entry := range entries {
 		address, err := netip.ParseAddr(entry.Address)
 		if err != nil {
 			continue
@@ -396,8 +391,8 @@ func AvailablePort(startPort int32) (int32, error) {
 	}
 }
 
-func RandomHex(length int32) *StringBox {
+func RandomHex(length int32) string {
 	bytes := make([]byte, length)
 	common.Must1(rand.Read(bytes))
-	return wrapString(hex.EncodeToString(bytes))
+	return hex.EncodeToString(bytes)
 }

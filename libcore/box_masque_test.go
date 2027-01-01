@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	"testing"
@@ -25,7 +26,7 @@ func masqueTestNode(t testing.TB, port int, server anytlstest.Certificate) map[s
 		"type": "masque-client", "tag": "tunnel", "server": "127.0.0.1", "server_port": port,
 		"protocol": "cf-connect-ip", "path": "/", "version": 3, "http2_connect_mode": "plain",
 		"headers": map[string]any{"Host": "origin.example:443", "cf-connect-proto": "cf-connect-ip", "User-Agent": ""},
-		"address": []string{"192.0.2.2/32"}, "mtu": 1280, "on_demand": true, "capsule_include_context_id": false,
+		"address": []string{"192.0.2.2/32"}, "mtu": 1280, "on_demand": true, "disable_capsule_context_id": true,
 		"tls": map[string]any{
 			"enabled": true, "engine": "go", "server_name": "trial.example",
 			"client_certificate": []string{client.CertPEM}, "client_key": []string{client.KeyPEM},
@@ -58,6 +59,11 @@ func TestBoxInstanceMASQUETrial(t *testing.T) {
 }
 
 func TestBoxInstanceMASQUEOnDemand(t *testing.T) {
+	t.Run("explicit-host", func(t *testing.T) { testMASQUEOnDemand(t, true) })
+	t.Run("tls-server-name", func(t *testing.T) { testMASQUEOnDemand(t, false) })
+}
+
+func testMASQUEOnDemand(t *testing.T, explicitHost bool) {
 	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +71,11 @@ func TestBoxInstanceMASQUEOnDemand(t *testing.T) {
 	defer socket.Close()
 	cert := anytlstest.NewCertificate(t, "trial.example", nil, false, false)
 	node := masqueTestNode(t, socket.LocalAddr().(*net.UDPAddr).Port, cert)
+	wantHost := "origin.example:443"
+	if !explicitHost {
+		delete(node["headers"].(map[string]any), "Host")
+		wantHost = fmt.Sprintf("trial.example:%d", socket.LocalAddr().(*net.UDPAddr).Port)
+	}
 	config := trialJSON(map[string]any{
 		"log": map[string]any{"disabled": true}, "endpoints": []any{node},
 		"outbounds": []any{
@@ -103,7 +114,7 @@ func TestBoxInstanceMASQUEOnDemand(t *testing.T) {
 		},
 		EnableDatagrams: true,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != "CONNECT" || r.Host != "origin.example:443" || r.URL.Path != "/" ||
+			if r.Method != "CONNECT" || r.Host != wantHost || r.URL.Path != "/" ||
 				r.Header.Get("cf-connect-proto") != "cf-connect-ip" || len(r.TLS.PeerCertificates) == 0 {
 				w.WriteHeader(http.StatusBadRequest)
 				return

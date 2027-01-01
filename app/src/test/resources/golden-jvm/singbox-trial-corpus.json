@@ -173,11 +173,7 @@
             "address": "bug001-wg-private.example.com",
             "port": 21820,
             "public_key": "Z29sZGVuLXdpcmVndWFyZC1wZWVyLXB1YmtleS0wMDE=",
-            "pre_shared_key": "",
-            "allowed_ips": [
-              "0.0.0.0/0",
-              "::/0"
-            ]
+            "pre_shared_key": ""
           }
         ],
         "mtu": 1408,
@@ -202,11 +198,7 @@
             "address": "bug001-wg-peer.example.com",
             "port": 21820,
             "public_key": "golden*wireguard*peer*pubkey*bad",
-            "pre_shared_key": "",
-            "allowed_ips": [
-              "0.0.0.0/0",
-              "::/0"
-            ]
+            "pre_shared_key": ""
           }
         ],
         "mtu": 1408,
@@ -324,11 +316,7 @@
             "address": "bug001-main-wg.example.com",
             "port": 21820,
             "public_key": "Z29sZGVuLXdpcmVndWFyZC1wZWVyLXB1YmtleS0wMDE=",
-            "pre_shared_key": "",
-            "allowed_ips": [
-              "0.0.0.0/0",
-              "::/0"
-            ]
+            "pre_shared_key": ""
           }
         ],
         "mtu": 1408,

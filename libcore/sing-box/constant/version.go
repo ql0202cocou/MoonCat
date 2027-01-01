@@ -1,3 +1,3 @@
 package constant
 
-var Version = "1.15.0-beta.1-neko-3"
+var Version = "1.15.0-beta.8-neko-1"

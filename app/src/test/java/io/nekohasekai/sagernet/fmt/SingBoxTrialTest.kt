@@ -65,6 +65,26 @@ class SingBoxTrialTest {
     }
 
     @Test
+    fun `WireGuard 默认路由交给内核，显式路由范围原样保留`() {
+        val node = wireguard()
+        fun peer() = trialJson(node, true).getAsJsonArray("peers").single().asJsonObject
+        assertFalse(peer().has("allowed_ips"))
+        (node.requireBean() as WireGuardBean).peerAllowedIps = "192.0.2.0/24,2001:db8::/32"
+        assertEquals(listOf("192.0.2.0/24", "2001:db8::/32"), peer().getAsJsonArray("allowed_ips").map { it.asString })
+    }
+
+    @Test
+    fun `WireGuard 追加按地址分流的 peer 时原 peer 仍有默认路由`() {
+        for (key in listOf("+peers", "peers+")) {
+            val node = wireguard()
+            node.requireBean().customOutboundJson = """{"$key":[{"address":"peer.example","allowed_ips":["192.0.2.0/24"]}]}"""
+            val peers = trialJson(node, true).getAsJsonArray("peers").map { it.asJsonObject }
+            val original = peers.single { it["address"].asString == "wg.example.com" }
+            assertEquals(listOf("0.0.0.0/0", "::/0"), original.getAsJsonArray("allowed_ips").map { it.asString })
+        }
+    }
+
+    @Test
     fun `试建 JSON 的 tag 是占位，detour 只在不是最先拨号的一跳时有`() {
         val first = trialJson(vmess(), firstDialing = true)
         assertEquals(SING_BOX_TRIAL_TAG, first["tag"].asString)

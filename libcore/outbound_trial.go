@@ -2,13 +2,12 @@ package libcore
 
 // 逐出站试建：整份配置交给 box.New 时，第一个构造失败的出站就让整份配置起不来；
 // 构建在规划每一跳时先把内部核心的出站 / 端点单独交给这里试建，坏节点在规划阶段就被跳过或报错。
-// 试建只解析与构造：不监听、不拨号、不起后台任务。sing-box 的报错原文会带出证书、密钥、路径等
+// 试建不监听、不拨号，WireGuard 仅初始化设备并在返回前释放。sing-box 的报错原文会带出证书、密钥、路径等
 // 取值，所以原文不出 Go，只回传封闭的类别（见 trialCategory）。
 
 import (
 	"context"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -94,7 +93,7 @@ func (r trialResult) wire() string {
 
 // TrialSingBoxOutbound 试建一个内部核心的 sing-box 出站或端点。
 // kind 为 "outbound" 或 "endpoint"（由调用方按它在配置里放进 outbounds 还是 endpoints 决定），
-// config 是它的 sing-box JSON（单个对象）。只解析与构造：不监听、不拨号、不起后台任务。
+// config 是它的 sing-box JSON（单个对象）。不监听、不拨号，不保留后台任务。
 // 返回空串表示通过；否则是失败类别（trialCategory 的 wire 名），解析类错误可能为 "DECODE\t<字段路径>"。
 // 字段路径只含 snake_case 键名与数组下标，从不含取值；sing-box 的报错原文与传入的 JSON 都不出 Go、不写日志。
 // "UNAVAILABLE" / "PANIC" 表示没有结论（基础实例建不起来、种类不认识、构造 panic）。
@@ -191,20 +190,31 @@ func (t *outboundTrial) run(kind string, raw []byte) trialResult {
 		if _, err := t.outbounds.CreateOutbound(ctx, t.router, t.logger, trialTag, o.Type, o.Options); err != nil {
 			return classifyCreate(err)
 		}
-		// 出站的构造不占资源，不跑任何 Start 阶段。收尾按调用种类决定、不按接口：anytls 出站结构上也满足
-		// adapter.Endpoint，给它跑 Initialize 会建会话客户端、起一个最长 30 秒才退出的空闲检查 goroutine
+		// 普通出站只构造，不启动会话客户端。
 	case trialKindEndpoint:
 		var e option.Endpoint
 		if err := e.UnmarshalJSONContext(t.ctx, raw); err != nil {
+			if e.Type == C.TypeWireGuard && strings.HasPrefix(err.Error(), "missing allowed ips for peer") {
+				return trialResult{category: trialWGPeer}
+			}
 			return classifyDecode(err)
 		}
-		if wg, ok := e.Options.(*option.WireGuardEndpointOptions); ok {
-			if category := checkWireGuardKeys(wg); category != "" {
-				return trialResult{category: category}
-			}
+		// WireGuard 在 Initialize 才由 sing-wireguard 校验设备和对端。试建只用一个工作线程，
+		// 负值仍由内核拒绝。PostStart 才会绑定端口或连接对端。
+		if wg, ok := e.Options.(*option.WireGuardEndpointOptions); ok && wg.Workers >= 0 {
+			wg.Workers = 1
 		}
-		// sing-box 1.15 起 WireGuard 的协议栈在 Initialize 阶段才建，构造不占资源，与出站一样不跑任何 Start 阶段
-		if _, err := t.endpoints.Create(ctx, t.router, t.logger, trialTag, e.Type, e.Options); err != nil {
+		ep, err := t.endpoints.Create(ctx, t.router, t.logger, trialTag, e.Type, e.Options)
+		if err == nil && e.Type == C.TypeWireGuard {
+			scope := adapter.NewScope(ctx, t.logger)
+			defer scope.Close()
+			err = ep.Start(adapter.StartStateInitialize, scope)
+		}
+		if err != nil {
+			// WireGuard 与 SSH 的私钥错误前缀相同，必须先区分协议。
+			if e.Type == C.TypeWireGuard && strings.HasPrefix(err.Error(), "parse private key") {
+				return trialResult{category: trialWGPrivateKey}
+			}
 			return classifyCreate(err)
 		}
 	}
@@ -269,27 +279,6 @@ func rewriteResolverValue(value json.RawMessage) (json.RawMessage, bool) {
 		return nil, false
 	}
 	return rewritten, true
-}
-
-// checkWireGuardKeys 补查 WireGuard 私钥与预共享密钥的长度。sing-box 构造时只把这两种从 base64 解成十六进制，长度
-// 要到 Start 里 wireguard-go 的 IpcSet 才查（device/noise-types.go 的 loadExactHex：都要正好 32 字节）；对端公钥
-// 从 1.15 起构造时就查，不用补。规则与 sing-box 构造一致：标准 base64；私钥为空交给构造报 missing private key，
-// 预共享密钥为空表示不用
-func checkWireGuardKeys(options *option.WireGuardEndpointOptions) trialCategory {
-	if options.PrivateKey != "" && !isWireGuardKey(options.PrivateKey) {
-		return trialWGPrivateKey
-	}
-	for _, peer := range options.Peers {
-		if peer.PreSharedKey != "" && !isWireGuardKey(peer.PreSharedKey) {
-			return trialWGPreSharedKey
-		}
-	}
-	return ""
-}
-
-func isWireGuardKey(key string) bool {
-	decoded, err := base64.StdEncoding.DecodeString(key)
-	return err == nil && len(decoded) == 32
 }
 
 // 字段路径的形态：snake_case 键名，以 . 连接，可带数组下标；长度不超过 trialPathMax。不合格就不带路径
@@ -375,10 +364,10 @@ var trialCreateRules = []trialRule{
 	}},
 	{category: trialSSHPrivateKey, prefix: []string{"parse private key", "read private key"}},
 	{category: trialSSHHostKey, prefix: []string{"parse host key"}},
-	{category: trialWGPrivateKey, prefix: []string{"missing private key", "decode private key"}},
-	{category: trialWGPeerPublicKey, prefix: []string{"decode public key for peer", "invalid public key for peer"}},
-	{category: trialWGPreSharedKey, prefix: []string{"decode pre shared key for peer"}},
-	{category: trialWGPeer, prefix: []string{"missing allowed ips for peer", "invalid reserved value for peer"}},
+	{category: trialWGPrivateKey, prefix: []string{"missing private key", "create WireGuard device: missing WireGuard private key"}},
+	{category: trialWGPeerPublicKey, prefix: []string{"parse public key for peer", "invalid public key for WireGuard peer"}},
+	{category: trialWGPreSharedKey, prefix: []string{"parse pre shared key for peer"}},
+	{category: trialWGPeer, prefix: []string{"missing allowed ips for peer", "invalid reserved value for peer", "duplicate WireGuard peer"}},
 	{category: trialUUID, prefix: []string{"invalid uuid"}},
 	{category: trialVLESSFlow, prefix: []string{"unsupported flow"}},
 	{category: trialPacketEncoding, prefix: []string{"unknown packet encoding"}},

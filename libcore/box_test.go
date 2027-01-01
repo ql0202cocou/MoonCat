@@ -78,9 +78,7 @@ func TestBoxInstanceLifecycle(t *testing.T) {
 	}
 }
 
-// interfaceMonitorStub 的 DefaultInterface 恒为 nil，sing-box 在 PostStart 会因此
-// NetworkPause；Start 返回后网络必须处于未暂停状态，否则 WireGuard 永久 Down、
-// 其定时器全部卡在 WaitActive
+// 默认网络由 Kotlin 跟踪，无接口信息时核心不能暂停网络。
 func TestBoxInstanceStartLeavesNetworkAwake(t *testing.T) {
 	instance := newStartedTestBox(t)
 	defer instance.Close()
@@ -92,10 +90,8 @@ func TestBoxInstanceStartLeavesNetworkAwake(t *testing.T) {
 	}
 }
 
-// 那次 NetworkPause 在 Start 里就不能生效（见 pause.go）：暂停回调同步执行，WireGuard 端点会在
-// Start 里 Down，与在 WaitActive 里等网络恢复的定时器、重连退避互相卡死。只看 Start 之后的状态
-// 测不出来（上面的测试），这里在 Start 之前登记回调，断言整个 Start 期间没有发出网络暂停
-func TestBoxInstanceStartSwallowsNetworkPause(t *testing.T) {
+// 同时检查启动过程，防止在启动结束前暂停又恢复。
+func TestBoxInstanceStartNeverPausesNetwork(t *testing.T) {
 	instance := newTestBox(t)
 	defer instance.Close()
 	var access sync.Mutex
@@ -114,6 +110,21 @@ func TestBoxInstanceStartSwallowsNetworkPause(t *testing.T) {
 		if event == pause.EventNetworkPause {
 			t.Fatal("NetworkPause reached the pause callbacks during Start")
 		}
+	}
+}
+
+// 用户明确指定的接口不存在时，空监视器不能掩盖真实的网络暂停。
+func TestBoxInstanceMissingBoundInterfacePausesNetwork(t *testing.T) {
+	instance, err := NewSingBoxInstance(`{"log":{"disabled":true},"route":{"default_interface":"mc-missing0"},"outbounds":[{"type":"direct","tag":"direct"}]}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer instance.Close()
+	if err = instance.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if !instance.pauseManager.IsNetworkPaused() {
+		t.Fatal("missing bound interface did not pause network")
 	}
 }
 

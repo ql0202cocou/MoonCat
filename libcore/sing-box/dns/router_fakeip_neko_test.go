@@ -2,7 +2,7 @@ package dns
 
 // 本仓库新增的测试（1.14.7-neko-4 补丁「legacy 模式只把 A / AAAA 交给 fakeip」，见 libcore/sing-box/NEKO.md）。
 // app 的 DNS 规则都带 strategy，路由器处在 legacy 模式；FakeDNS 开着时隧道来的查询先命中 fakeip 规则。
-// fakeip 只答 A / AAAA，别的类型交给它会报错，劫持的 DNS 出错时不回应答。补丁让非 A / AAAA 查询跳过
+// beta.8 的 fakeip 对 HTTPS 和 SVCB 回空答，其他非地址类型会报错。非 A / AAAA 查询应跳过
 // fakeip 规则、落到后面的规则。去掉 exchangeLegacy 里的 isFakeIPQuery 时，TXT / HTTPS 用例会失败
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 类型报成 fakeip 的假传输：只答 A / AAAA，其余类型照 fakeip.Transport 报错
+// 按内核的 fakeip 行为区分空答与拒绝。
 type nekoFakeIPTransport struct {
 	*fakeDNSTransport
 }
@@ -29,11 +29,16 @@ func (t *nekoFakeIPTransport) Type() string {
 }
 
 func (t *nekoFakeIPTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
-	if !isFakeIPQuery(message) {
+	switch message.Question[0].Qtype {
+	case mDNS.TypeA, mDNS.TypeAAAA:
+		return t.fakeDNSTransport.Exchange(ctx, message)
+	case mDNS.TypeHTTPS, mDNS.TypeSVCB:
+		t.queryCount.Add(1)
+		return FixedResponseStatus(message, mDNS.RcodeSuccess), nil
+	default:
 		t.queryCount.Add(1)
 		return nil, errors.New("only IP queries are supported by fakeip")
 	}
-	return t.fakeDNSTransport.Exchange(ctx, message)
 }
 
 func (t *nekoFakeIPTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
@@ -78,7 +83,7 @@ func TestNekoFakeIPAnswersAddressQueries(t *testing.T) {
 
 func TestNekoFakeIPSkippedForOtherQueryTypes(t *testing.T) {
 	t.Parallel()
-	for _, qtype := range []uint16{mDNS.TypeHTTPS, mDNS.TypeTXT, mDNS.TypeSRV, mDNS.TypeMX} {
+	for _, qtype := range []uint16{mDNS.TypeHTTPS, mDNS.TypeSVCB, mDNS.TypeTXT, mDNS.TypeSRV, mDNS.TypeMX} {
 		router, fakeIP, remote := nekoFakeIPRouter(t)
 		response, err := router.Exchange(context.Background(), nekoQuery(qtype), adapter.DNSQueryOptions{})
 		require.NoError(t, err, mDNS.TypeToString[qtype])

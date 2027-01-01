@@ -27,10 +27,6 @@
       "peers": [
         {
           "address": "198.51.100.30",
-          "allowed_ips": [
-            "0.0.0.0/0",
-            "::/0"
-          ],
           "port": 21820,
           "pre_shared_key": "",
           "public_key": "Z29sZGVuLXdpcmVndWFyZC1wZWVyLXB1YmtleS0wMDE="

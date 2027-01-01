@@ -52,28 +52,21 @@ type URLTest struct {
 }
 
 func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.URLTestOutboundOptions) (adapter.Outbound, error) {
+	tags, err := bindMembers(ctx, options.Outbounds)
+	if err != nil {
+		return nil, err
+	}
 	outbound := &URLTest{
-		Adapter:                      outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.Outbounds),
+		Adapter:                      outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, tags),
 		ctx:                          ctx,
 		outbound:                     service.FromContext[adapter.OutboundManager](ctx),
 		logger:                       logger,
-		tags:                         options.Outbounds,
+		tags:                         tags,
 		link:                         options.URL,
 		interval:                     time.Duration(options.Interval),
 		tolerance:                    options.Tolerance,
 		idleTimeout:                  time.Duration(options.IdleTimeout),
 		interruptExternalConnections: options.InterruptExistConnections,
-	}
-	if len(outbound.tags) == 0 {
-		return nil, E.New("missing tags")
-	}
-	tagSet := make(map[string]struct{}, len(outbound.tags))
-	for _, tag := range outbound.tags {
-		_, loaded := tagSet[tag]
-		if loaded {
-			return nil, E.New("duplicate tag: ", tag)
-		}
-		tagSet[tag] = struct{}{}
 	}
 	return outbound, nil
 }
@@ -156,7 +149,7 @@ func (s *URLTest) PerformUpdateCheck() {
 
 func (s *URLTest) InterfaceUpdated(ctx context.Context) {
 	group := s.group
-	if group == nil {
+	if group == nil || !group.started.Load() {
 		return
 	}
 	if group.pause.IsDevicePaused() || group.pause.IsNetworkPaused() {
@@ -408,6 +401,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
 	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)
 	g.performUpdateCheck()
 	g.history.NotifyUpdated()
+	g.access.Lock()
+	if g.ticker != nil && !g.pause.IsPaused() {
+		g.ticker.Reset(g.interval)
+	}
+	g.access.Unlock()
 	return result, nil
 }
 

@@ -2,12 +2,18 @@ package libcore
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 // 合法长度（32 字节）的 WireGuard 密钥，fill 不同则密钥不同
@@ -74,8 +80,6 @@ func runWithin(t *testing.T, what string, limit time.Duration, fn func() error) 
 }
 
 // WireGuard 作链式代理的后一跳、前一跳连不上（这里是本机拒绝连接的 SOCKS）时，Start 与 Close 都要返回。
-// 原来 PostStart 那次 NetworkPause 让端点在 Start 里 Down，而 Up 时发 keepalive 的 ClientBind.Send 正持着
-// 设备状态锁在 WaitActive 里等网络恢复，Start 永不返回（见 pause.go）
 func TestBoxInstanceWireGuardBehindDeadDetour(t *testing.T) {
 	config := wireGuardTestConfig(t, 2, "dead-socks", 25, map[string]any{
 		"type": "socks", "tag": "dead-socks", "server": "127.0.0.1", "server_port": 1,
@@ -96,10 +100,7 @@ func heapInuseAfterGC() uint64 {
 	return stats.HeapInuse
 }
 
-// 盯住上游行为的哨兵：WireGuard 端点不能按 StdNetBind 的批量（128 × 64 KB，发送与 IPv4 / IPv6 接收各一份）预占缓冲。
-// sing-box 1.14 用的 wireguard-go 每个端点约占 24 MB，选择器分组里几十个成员同时启动就是上 GB 的堆，反复启停后
-// :bg 内存失控，曾靠补丁改走 ClientBind；1.15 起上游按需取缓冲，补丁已去掉。升级后这里失败，要把那条补丁加回来
-// （见 libcore/sing-box/NEKO.md）
+// 大分组中的端点不能按最大批量各自预分配收发缓冲区。
 func TestBoxInstanceWireGuardEndpointsHeap(t *testing.T) {
 	const endpointCount = 10
 	before := heapInuseAfterGC()
@@ -123,4 +124,102 @@ func TestBoxInstanceWireGuardEndpointsHeap(t *testing.T) {
 		t.Fatalf("%d WireGuard endpoints grew the heap by %d MB after Start, over 2 MB each", endpointCount, grown>>20)
 	}
 	t.Logf("%d WireGuard endpoints: heap +%.1f MB", endpointCount, float64(grown)/(1<<20))
+}
+
+type wireGuardPlatform struct {
+	boxPlatformInterfaceWrapper
+	protected atomic.Int32
+}
+
+func (p *wireGuardPlatform) AutoDetectInterfaceControl(fd int) error {
+	p.protected.Add(1)
+	return nil
+}
+
+// 两端都用内核的单 peer 默认路由。客户端重新绑定后，新的 UDP 套接字也必须经过平台保护。
+func TestBoxInstanceWireGuardRebind(t *testing.T) {
+	echo, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echo.Close()
+	go func() {
+		var packet [64]byte
+		for {
+			n, peer, err := echo.ReadFrom(packet[:])
+			if err != nil {
+				return
+			}
+			_, _ = echo.WriteTo(packet[:n], peer)
+		}
+	}()
+
+	key := func() *ecdh.PrivateKey {
+		k, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	serverKey, clientKey := key(), key()
+	port := freeUDPPort(t)
+	start := func(local, remote *ecdh.PrivateKey, server bool) *BoxInstance {
+		t.Helper()
+		peer := map[string]any{"public_key": base64.StdEncoding.EncodeToString(remote.PublicKey().Bytes())}
+		wg := map[string]any{"type": "wireguard", "tag": "wg", "private_key": base64.StdEncoding.EncodeToString(local.Bytes()), "peers": []any{peer}}
+		final := "wg"
+		if server {
+			wg["address"], wg["listen_port"] = "10.87.0.1/32", port
+			wg["inet4_bind_address"], wg["inet6_bind_address"] = "127.0.0.1", "::1"
+			final = "direct"
+		} else {
+			wg["address"] = "10.87.0.2/32"
+			peer["address"], peer["port"] = "127.0.0.1", port
+		}
+		cfg := trialJSON(map[string]any{
+			"log": map[string]any{"disabled": true}, "endpoints": []any{wg},
+			"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
+			"route":     map[string]any{"final": final, "auto_detect_interface": !server},
+		})
+		b, err := NewSingBoxInstance(cfg, nil)
+		if err != nil {
+			t.Fatal("WireGuard endpoint rejected")
+		}
+		t.Cleanup(func() { runWithin(t, "close", 5*time.Second, b.Close) })
+		runWithin(t, "start", 5*time.Second, b.Start)
+		return b
+	}
+	start(serverKey, clientKey, true)
+	platform := new(wireGuardPlatform)
+	original := boxPlatformInterfaceInstance
+	boxPlatformInterfaceInstance = platform
+	defer func() { boxPlatformInterfaceInstance = original }()
+	client := start(clientKey, serverKey, false)
+	dest := M.ParseSocksaddrHostPort("10.87.0.1", uint16(echo.LocalAddr().(*net.UDPAddr).Port))
+	var previous int32
+	for round := 0; round < 2; round++ {
+		if round > 0 {
+			client.Network().ResetNetwork(t.Context())
+		}
+		// InterfaceUpdated 异步重绑。重试到新套接字上收到回显，避免仅验证旧连接。
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			conn, err := client.Outbound().Default().DialContext(t.Context(), "udp", dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
+			_, err = conn.Write([]byte("ping"))
+			buf := make([]byte, 16)
+			n, readErr := conn.Read(buf)
+			_ = conn.Close()
+			if count := platform.protected.Load(); count > previous && err == nil && readErr == nil && string(buf[:n]) == "ping" {
+				previous = count
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: no protected UDP echo after rebind", round)
+			}
+		}
+	}
 }

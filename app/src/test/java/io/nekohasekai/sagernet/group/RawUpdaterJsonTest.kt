@@ -81,10 +81,15 @@ class RawUpdaterJsonTest {
         }
         val defaults = preserved(masque())
         assertEquals(HOST, defaults.getJSONObject("tls").getString("server_name"))
-        assertEquals("$HOST:8095", defaults.getJSONObject("headers").getString("Host"))
-        assertEquals(HOST, preserved(masque().put("server_port", 443)).getJSONObject("headers").getString("Host"))
+        assertFalse(defaults.has("headers"))
+        val sni = masque().apply { getJSONObject("tls").put("server_name", "other.example") }
+        assertFalse(preserved(sni).has("headers"))
+        assertEquals("other.example", preserved(sni).getJSONObject("tls").getString("server_name"))
+        val plain = masque().apply { remove("tls") }
+        assertEquals("$HOST:8095", preserved(plain).getJSONObject("headers").getString("Host"))
+        assertEquals(HOST, preserved(plain.put("server_port", 80)).getJSONObject("headers").getString("Host"))
         val blank = masque().put("headers", JSONObject().put("Host", JSONArray().put("")))
-        assertEquals("$HOST:8095", preserved(blank).getJSONObject("headers").getString("Host"))
+        assertEquals("", preserved(blank).getJSONObject("headers").getJSONArray("Host").getString(0))
         val explicit = masque().put("headers", JSONObject().put("host", "edge.example:443"))
         explicit.getJSONObject("tls").put("server_name", "other.example")
         assertEquals(JsonParser.parseString(explicit.toString()), JsonParser.parseString(preserved(explicit).toString()))

@@ -97,7 +97,6 @@ func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *Box
 	)
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	service.MustRegister[adapter.PlatformInterface](ctx, boxPlatformInterfaceInstance)
-	registerNoNetworkPauseManager(ctx)
 
 	var options option.Options
 	err = options.UnmarshalJSONContext(ctx, []byte(config))
@@ -153,8 +152,6 @@ func (b *BoxInstance) Start() (err error) {
 	if b.state == boxNew {
 		// 整段启动持锁。返回错误或 panic 时都不能重试，也不能对已拆除的核心重置连接。
 		b.state = boxStartFailed
-		// PostStart 那次因 interfaceMonitorStub 而起的 NetworkPause 已被
-		// noNetworkPauseManager 吞掉（见 pause.go），不需要再补发 NetworkWake
 		if err := b.Box.Start(); err != nil {
 			return err
 		}

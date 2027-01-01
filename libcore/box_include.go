@@ -108,16 +108,7 @@ func newMASQUEClientEndpoint(ctx context.Context, router adapter.Router, logger 
 	if strings.TrimSpace(options.Server) == "" || options.ServerPort == 0 {
 		return nil, errors.New("missing MASQUE server or port")
 	}
-	client, err := masque.NewClientEndpoint(ctx, router, logger, tag, options)
-	if err != nil {
-		return nil, err
-	}
-	// 客户端在 PostStart 开始拨号，引用管理器到 Started 才通知选中状态。
-	// 先挂起，避免未选成员在这两个阶段之间抢先连接。被引用或实际拨号时由核心唤醒。
-	if options.OnDemand {
-		client.(adapter.OnDemandEndpoint).SetKeepIdleConnections(false)
-	}
-	return client, nil
+	return masque.NewClientEndpoint(ctx, router, logger, tag, options)
 }
 
 func nekoboxAndroidDNSTransportRegistry(localTransport LocalDNSTransport) *dns.TransportRegistry {

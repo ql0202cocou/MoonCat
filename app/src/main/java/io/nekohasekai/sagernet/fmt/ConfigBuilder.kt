@@ -692,7 +692,7 @@ private class ConfigBuild(
 
             _hack_config_map["tag"] = tagOut
 
-            _hack_custom_config = bean.customOutboundJson
+            _hack_custom_config = outboundOverrides(bean)
         }
 
         var mappingInbound: String? = null

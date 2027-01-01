@@ -32,6 +32,8 @@ func trialKey(n int) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
+func zeroWireGuardKey() string { return base64.StdEncoding.EncodeToString(make([]byte, 32)) }
+
 func trialCert(t testing.TB) string {
 	t.Helper()
 	return anytlstest.NewCertificate(t, "trial.example", nil, false, false).CertPEM
@@ -116,6 +118,7 @@ func trialValidCases(t testing.TB) []trialCase {
 		ok("http-tls", "outbound", map[string]any{"type": "http", "server": "h.example", "server_port": 443, "tls": trialTLS()}),
 		ok("socks", "outbound", map[string]any{"type": "socks", "server": "s.example", "server_port": 1080}),
 		ok("ech-pem", "outbound", map[string]any{"type": "vmess", "server": "vm.example", "server_port": 443, "uuid": trialUUIDValue, "tls": map[string]any{"enabled": true, "server_name": "trial.example", "ech": map[string]any{"enabled": true, "config": []string{"-----BEGIN ECH CONFIGS-----", "AEX+DQBBpAAgACCm0Zk2fK0wzpe6kkZ8zVbGGQcLpb8YCnlaqXJcAkD0WgAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=", "-----END ECH CONFIGS-----"}}}}),
+		ok("wg-implicit-routes", "endpoint", trialWG(trialKey(32), map[string]any{"address": "198.51.100.1", "port": 51820, "public_key": trialKey(32)})),
 		ok("wireguard", "endpoint", trialWG(trialKey(32), trialWGPeerConfig(trialKey(32), trialKey(32)))),
 		ok("masque-client", "endpoint", masqueTestNode(t, 443, anytlstest.NewCertificate(t, "trial.example", nil, false, false))),
 		ok("domain-resolver-object", "outbound", map[string]any{"type": "trojan", "server": "tj.example", "server_port": 443, "password": "p", "tls": trialTLS(), "domain_resolver": map[string]any{"server": "dns-node-7", "strategy": "prefer_ipv4"}, "detour": "c-1-2"}),
@@ -205,6 +208,8 @@ func trialBadCases(t testing.TB) []trialCase {
 		bad("ssh-key-missing-passphrase", "outbound", trialSSHPrivateKeyPassphrase, map[string]any{"type": "ssh", "server": "ssh.example", "user": "u", "private_key": sshProtected}),
 		bad("ssh-key-wrong-passphrase", "outbound", trialSSHPrivateKeyPassphrase, map[string]any{"type": "ssh", "server": "ssh.example", "user": "u", "private_key": sshProtected, "private_key_passphrase": "wrong"}),
 		bad("ssh-host-key", "outbound", trialSSHHostKey, map[string]any{"type": "ssh", "server": "ssh.example", "user": "u", "password": "p", "host_key": []string{"ssh-ed25519 SECRETHOSTKEY"}}),
+		bad("wg-zero-private", "endpoint", trialWGPrivateKey, trialWG(zeroWireGuardKey(), trialWGPeerConfig(trialKey(32), ""))),
+		bad("wg-zero-public", "endpoint", trialWGPeerPublicKey, trialWG(trialKey(32), trialWGPeerConfig(zeroWireGuardKey(), ""))),
 		bad("wg-private-key-base64", "endpoint", trialWGPrivateKey, trialWG("not*base64", trialWGPeerConfig(trialKey(32), ""))),
 		bad("wg-private-key-length", "endpoint", trialWGPrivateKey, trialWG(trialKey(31), trialWGPeerConfig(trialKey(32), ""))),
 		bad("wg-private-key-missing", "endpoint", trialWGPrivateKey, trialWG("", trialWGPeerConfig(trialKey(32), ""))),
@@ -212,7 +217,7 @@ func trialBadCases(t testing.TB) []trialCase {
 		bad("wg-public-key-base64", "endpoint", trialWGPeerPublicKey, trialWG(trialKey(32), trialWGPeerConfig("zz*", ""))),
 		bad("wg-psk-base64", "endpoint", trialWGPreSharedKey, trialWG(trialKey(32), trialWGPeerConfig(trialKey(32), "zz*"))),
 		bad("wg-psk-length", "endpoint", trialWGPreSharedKey, trialWG(trialKey(32), trialWGPeerConfig(trialKey(32), trialKey(33)))),
-		bad("wg-allowed-ips-empty", "endpoint", trialWGPeer, wgPeer(map[string]any{"address": "198.51.100.1", "port": 51820, "public_key": trialKey(32)})),
+		bad("wg-allowed-ips-empty", "endpoint", trialWGPeer, wgPeer(map[string]any{"address": "198.51.100.1", "port": 51820, "public_key": trialKey(32), "allowed_ips": []string{}})),
 		bad("wg-reserved", "endpoint", trialWGPeer, wgPeer(map[string]any{"address": "198.51.100.1", "port": 51820, "public_key": trialKey(32), "allowed_ips": []string{"0.0.0.0/0"}, "reserved": []int{1, 2}})),
 		bad("tuic-uuid", "outbound", trialUUID, map[string]any{"type": "tuic", "server": "tu.example", "server_port": 443, "uuid": "secret-uuid-ish", "password": "p", "tls": trialTLS()}),
 		bad("vless-flow", "outbound", trialVLESSFlow, map[string]any{"type": "vless", "server": "vl.example", "server_port": 443, "uuid": trialUUIDValue, "flow": "xtls-rprx-direct"}),
@@ -346,8 +351,7 @@ func TestTrialRewriteDomainResolver(t *testing.T) {
 	}
 }
 
-// WireGuard 密钥的试建结论要与真实启动一致：试建拒绝的，NewSingBoxInstance + Start 确实失败；放过的能启动。
-// 对端公钥的长度在构造时就查出来，私钥与预共享密钥的要到 Start，libcore 的补查只为后两种而设。只看成败，不打印报错
+// 格式错误由端点构造拒绝，全零密钥由设备初始化拒绝。试建与真实启动必须一致，错误不能含密钥。
 func TestTrialWireGuardKeysMatchStart(t *testing.T) {
 	wgConfig := func(priv, pub, psk string) string {
 		return `{"log":{"level":"panic"},"endpoints":[` + trialJSON(map[string]any{
@@ -359,29 +363,33 @@ func TestTrialWireGuardKeysMatchStart(t *testing.T) {
 		name           string
 		priv, pub, psk string
 		want           trialCategory
-		atConstruct    bool
 	}{
-		{"valid", trialKey(32), trialKey(32), trialKey(32), "", false},
-		{"private-31", trialKey(31), trialKey(32), "", trialWGPrivateKey, false},
-		{"private-33", trialKey(33), trialKey(32), "", trialWGPrivateKey, false},
-		{"public-16", trialKey(32), trialKey(16), "", trialWGPeerPublicKey, true},
-		{"psk-31", trialKey(32), trialKey(32), trialKey(31), trialWGPreSharedKey, false},
+		{"valid", trialKey(32), trialKey(32), trialKey(32), ""},
+		{"private-31", trialKey(31), trialKey(32), "", trialWGPrivateKey},
+		{"private-33", trialKey(33), trialKey(32), "", trialWGPrivateKey},
+		{"public-16", trialKey(32), trialKey(16), "", trialWGPeerPublicKey},
+		{"psk-31", trialKey(32), trialKey(32), trialKey(31), trialWGPreSharedKey},
+		{"private-zero", zeroWireGuardKey(), trialKey(32), "", trialWGPrivateKey},
+		{"public-zero", trialKey(32), zeroWireGuardKey(), "", trialWGPeerPublicKey},
 	} {
 		endpoint := trialJSON(trialWG(c.priv, trialWGPeerConfig(c.pub, c.psk)))
 		if got := TrialSingBoxOutbound("endpoint", endpoint); got != string(c.want) {
 			t.Errorf("%s: 试建得到 %q，期望 %q", c.name, got, c.want)
 		}
 		instance, err := NewSingBoxInstance(wgConfig(c.priv, c.pub, c.psk), nil)
-		if (err != nil) != c.atConstruct {
-			t.Errorf("%s: 构造失败 = %v，期望 %v（构造查得出的长度不用补查，查不出的必须补查）", c.name, err != nil, c.atConstruct)
+		if err == nil {
+			err = instance.Start()
+			_ = instance.Close()
+		}
+		if (err != nil) != (c.want != "") {
+			t.Errorf("%s: 启动结果与试建结论 %q 不一致", c.name, c.want)
 		}
 		if err != nil {
-			continue
-		}
-		started := instance.Start() == nil
-		_ = instance.Close()
-		if started != (c.want == "") {
-			t.Errorf("%s: 真实启动成功 = %v，与试建结论 %q 不一致", c.name, started, c.want)
+			for _, key := range []string{c.priv, c.pub, c.psk} {
+				if key != "" && strings.Contains(err.Error(), key) {
+					t.Errorf("%s: 错误包含密钥", c.name)
+				}
+			}
 		}
 	}
 }

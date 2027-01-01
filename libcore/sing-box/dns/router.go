@@ -140,6 +140,10 @@ func (r *Router) Initialize(rules []option.DNSRule) error {
 func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	monitor := taskmonitor.New(r.logger, C.StartTimeout)
 	switch stage {
+	case adapter.StartStateInitialize:
+		monitor.Start("initialize DNS client")
+		r.client.Start()
+		monitor.Finish()
 	case adapter.StartStateStart:
 		scope.Add(func() error {
 			r.rulesAccess.Lock()
@@ -150,9 +154,6 @@ func (r *Router) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 			closeRules(runtimeRules)
 			return nil
 		})
-		monitor.Start("initialize DNS client")
-		r.client.Start()
-		monitor.Finish()
 
 		monitor.Start("initialize DNS rules")
 		newRules, legacyDNSMode, modeFlags, err := r.buildRules(true)
@@ -1150,10 +1151,7 @@ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, tra
 	if port, origin, found := strings.Cut(domain, "._https."); found && question.Qtype == mDNS.TypeHTTPS && strings.HasPrefix(port, "_") {
 		domain = origin
 	}
-	var (
-		addresses       []netip.Addr
-		foundPublicName bool
-	)
+	var foundPublicName bool
 	for _, answer := range response.Answer {
 		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
 		if record, isHTTPS := answer.(*mDNS.HTTPS); isHTTPS {
@@ -1170,20 +1168,30 @@ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, tra
 		if r.dnsReverseMapping == nil {
 			continue
 		}
-		addresses = adapter.AppendDNSRecordAddresses(addresses[:0], answer)
-		for _, address := range addresses {
-			mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
-			if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
-				continue
-			}
-			r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
+		var address netip.Addr
+		switch record := answer.(type) {
+		case *mDNS.A:
+			address = M.AddrFromIP(record.A)
+		case *mDNS.AAAA:
+			address = M.AddrFromIP(record.AAAA)
+		default:
+			continue
 		}
+		if !address.IsValid() {
+			continue
+		}
+		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
+		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
+			continue
+		}
+		r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
 	}
 	if question.Qtype == mDNS.TypeHTTPS && !foundPublicName {
 		r.dnsECHPublicNames.Remove(domain)
 	}
 }
 
+// 保留 beta.1 的公共名解析，避免使用 ECH 的连接按外层 SNI 分流。
 func echPublicName(record *mDNS.HTTPS) string {
 	const extensionEncryptedClientHello = 0xfe0d
 	for _, value := range record.Value {
@@ -1234,8 +1242,7 @@ func (r *Router) exchangeLegacy(ctx context.Context, exchangeCtx *dnsExchangeCon
 	for {
 		dnsCtx := adapter.OverrideContext(ctx)
 		dnsOptions := options
-		// neko: 只有 A / AAAA 查询能交给 fakeip。其余类型（HTTPS、TXT、SRV…）fakeip 只会报错，劫持的 DNS
-		// 出错时不回应答，客户端等到超时；这里跳过 fakeip 规则，让它们落到后面的规则拿真实应答
+		// 只有 A / AAAA 交给 fakeip。HTTPS、SVCB 需要保留真实记录和 ECH 配置，其余类型也继续匹配。
 		transport, rule, ruleIndex = r.matchDNS(ctx, exchangeCtx.rules, isFakeIPQuery(message), ruleIndex, isAddressQuery(message), &dnsOptions)
 		if rule != nil {
 			switch action := rule.Action().(type) {
@@ -1466,7 +1473,7 @@ func isResolverDiscoveryQuery(question mDNS.Question) bool {
 	return question.Qtype == mDNS.TypeSVCB && len(question.Name) > 5 && strings.EqualFold(question.Name[:5], "_dns.")
 }
 
-// neko: fakeip 能回答的查询（A / AAAA），与 fakeip.Transport.Exchange 的判断一致
+// 只让需要合成地址的查询进入 fakeip。
 func isFakeIPQuery(message *mDNS.Msg) bool {
 	if len(message.Question) == 0 {
 		return false
@@ -1544,7 +1551,7 @@ func defaultRuleNeedsLegacyDNSModeFromAddressFilter(rule option.DefaultDNSRule) 
 	if rule.RuleSetIPCIDRAcceptEmpty { //nolint:staticcheck
 		return true
 	}
-	return !rule.MatchResponse.IsEnabled() && (rule.IPAcceptAny || len(rule.IPCIDR) > 0 || rule.IPIsPrivate)
+	return !rule.MatchResponse.IsEnabled() && !rule.IPMatchPTR && (rule.IPAcceptAny || len(rule.IPCIDR) > 0 || rule.IPIsPrivate)
 }
 
 func hasResponseMatchFields(rule option.DefaultDNSRule) bool {
@@ -1556,6 +1563,7 @@ func hasResponseMatchFields(rule option.DefaultDNSRule) bool {
 
 func defaultRuleDisablesLegacyDNSMode(rule option.DefaultDNSRule) bool {
 	return rule.MatchResponse.IsEnabled() ||
+		rule.IPMatchPTR ||
 		hasResponseMatchFields(rule) ||
 		rule.Action == C.RuleActionTypeEvaluate ||
 		rule.Action == C.RuleActionTypeRespond ||
@@ -1777,14 +1785,21 @@ func validateLegacyDNSModeDisabledRuleTree(router adapter.Router, rule option.DN
 }
 
 func validateLegacyDNSModeDisabledDefaultRule(router adapter.Router, rule option.DefaultDNSRule, metadataOverrides map[string]adapter.RuleSetMetadata) (dnsRuleResponseUse, error) {
+	if rule.IPMatchPTR && rule.MatchResponse.IsEnabled() {
+		return dnsRuleResponseUse{}, E.New("`ip_match_ptr` and `match_response` are mutually exclusive")
+	}
+	if rule.IPMatchPTR && rule.RuleSetIPCIDRMatchSource {
+		return dnsRuleResponseUse{}, E.New("`ip_match_ptr` and `rule_set_ip_cidr_match_source` are mutually exclusive")
+	}
 	hasResponseRecords := hasResponseMatchFields(rule)
-	if (hasResponseRecords || len(rule.IPCIDR) > 0 || rule.IPIsPrivate || rule.IPAcceptAny) && !rule.MatchResponse.IsEnabled() {
+	hasAddressFields := !rule.IPMatchPTR && (len(rule.IPCIDR) > 0 || rule.IPIsPrivate || rule.IPAcceptAny)
+	if (hasResponseRecords || hasAddressFields) && !rule.MatchResponse.IsEnabled() {
 		return dnsRuleResponseUse{}, E.New("Response Match Fields (ip_cidr, ip_is_private, ip_accept_any, response_rcode, response_answer, response_ns, response_extra) require match_response to be enabled")
 	}
 	// rule_set entries are only rejected when every referenced set is pure-IP;
 	// mixed sets still fall through because their non-IP branches remain matchable
 	// before a DNS response is available.
-	if !rule.MatchResponse.IsEnabled() && len(rule.RuleSet) > 0 {
+	if !rule.MatchResponse.IsEnabled() && !rule.IPMatchPTR && !rule.RuleSetIPCIDRMatchSource && len(rule.RuleSet) > 0 {
 		for _, tag := range rule.RuleSet {
 			metadata, err := lookupDNSRuleSetMetadata(router, tag, metadataOverrides)
 			if err != nil {

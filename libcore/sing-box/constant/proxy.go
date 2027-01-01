@@ -28,6 +28,8 @@ const (
 	TypeHysteria2          = "hysteria2"
 	TypeIKEv2Client        = "ikev2-client"
 	TypeIKEv2Server        = "ikev2-server"
+	TypeSSTPClient         = "sstp-client"
+	TypeSSTPServer         = "sstp-server"
 	TypeOpenConnect        = "openconnect"
 	TypeOpenVPNClient      = "openvpn-client"
 	TypeOpenVPNServer      = "openvpn-server"
@@ -35,6 +37,7 @@ const (
 	TypeMASQUEServer       = "masque-server"
 	TypeTailscale          = "tailscale"
 	TypeTailcat            = "tailcat"
+	TypeNetBird            = "netbird"
 	TypeCloudflared        = "cloudflared"
 	TypeDERP               = "derp"
 	TypeResolved           = "resolved"
@@ -108,15 +111,19 @@ func ProxyDisplayName(proxyType string) string {
 	case TypeAnyTLS:
 		return "AnyTLS"
 	case TypeIKEv2Client:
-		return "IKEv2 Client"
+		return VPNIKEv2 + " Client"
 	case TypeIKEv2Server:
-		return "IKEv2 Server"
+		return VPNIKEv2 + " Server"
+	case TypeSSTPClient:
+		return VPNSSTP + " Client"
+	case TypeSSTPServer:
+		return VPNSSTP + " Server"
 	case TypeOpenConnect:
-		return "OpenConnect"
+		return VPNOpenConnect
 	case TypeOpenVPNClient:
-		return "OpenVPN Client"
+		return VPNOpenVPN + " Client"
 	case TypeOpenVPNServer:
-		return "OpenVPN Server"
+		return VPNOpenVPN + " Server"
 	case TypeMASQUEClient:
 		return "MASQUE Client"
 	case TypeMASQUEServer:
@@ -125,6 +132,8 @@ func ProxyDisplayName(proxyType string) string {
 		return "Tailscale"
 	case TypeTailcat:
 		return "Tailcat"
+	case TypeNetBird:
+		return "NetBird"
 	case TypeCloudflared:
 		return "Cloudflared"
 	case TypeSelector:

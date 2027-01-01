@@ -11,7 +11,7 @@ import (
 
 func DialContext(ctx context.Context, box *box.Box, stats *SbStatsService, network, addr string) (net.Conn, error) {
 	defOutboundTag := box.Outbound().Default().Tag()
-	conn, err := dialer.NewDetour(box.Outbound(), defOutboundTag, true).DialContext(ctx, network, metadata.ParseSocksaddr(addr))
+	conn, err := dialer.NewDefaultOutboundDetour(box.Outbound()).DialContext(ctx, network, metadata.ParseSocksaddr(addr))
 	if err != nil {
 		return nil, err
 	}

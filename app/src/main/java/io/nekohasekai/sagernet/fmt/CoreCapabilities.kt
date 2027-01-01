@@ -13,9 +13,9 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // 结论写回能力表、组合规则、已知差异、生成器和相关测试。CoreCapabilitiesTest 核对 DialCore.version
 // 与 buildScript/lib/plugins.sh 固定的 Xray 版本、仓内 sing-box 的上游版本是否一致。
 //
-// sing-box 1.15.0-beta.1-neko-3：上游 1.14.5 起 REALITY 不再去掉 X25519MLKEM768，randomized uTLS 首包同时提供混合组与密钥，协议名单沿用 1.14.4；
-// 1.15.0-beta.1 的 REALITY 客户端只改了验证失败后的回退请求，uTLS 版本与指纹名单、VMess / VLESS / Trojan 出站未变，sing-shadowsocks2 与
-// sing-vmess 未变，sing-quic 的 TUIC 拥塞控制名单未变；AnyTLS 与 HTTP 出站、HTTP/2 与 gRPC 传输换了实现，接受的取值不变。版本以 vendored libcore/sing-box、NEKO.md 与 libcore/go.mod 为准；生成器以 buildSingBoxOutbound*、
+// sing-box 1.15.0-beta.8-neko-1：REALITY 仍自报 1.8.2，保留模板的 X25519MLKEM768。uTLS 指纹、
+// SS 方法与插件、VMess 加密及 TUIC 拥塞控制名单未变。TLS 下 ws 的默认 Host 改为优先使用 SNI。
+// 版本以 libcore/sing-box、NEKO.md 与 libcore/go.mod 为准，生成器以 buildSingBoxOutbound*、
 // buildXrayOutbound 及其测试为准。uTLS 指纹名单、VLESS flow、ws early data 的上游源码位置写在各常量上。
 //
 // Xray：
@@ -96,15 +96,15 @@ import io.nekohasekai.sagernet.database.ProxyEntity.Companion.CORE_XRAY
 // Vision 流控的传输（XRAY_VISION_TRANSPORT / SING_BOX_VISION_TRANSPORT）：
 // 21. Xray 的 proxy/vless/outbound（与 inbound）是否仍只认直接的 TLS / REALITY 连接（VLESS Encryption 例外，本应用不支持）；
 //     sing-vmess 的 NewVisionConn 是否仍只认 TLS 连接本身（tlsRegistry），httpupgrade 是否仍把 TLS 连接原样交出。用
-//     experiments/core-probe/xray/vision/ 的 gen-transports.py + run-transports.sh 验证；v26.12.31 与 1.15.0-beta.1-neko-3 的 27 条回环中，23 条判定均符合预期，4 条只记录。
+//     experiments/core-probe/xray/vision/ 的 gen-transports.py + run-transports.sh 验证；v26.12.31 与 1.15.0-beta.8-neko-1 的 27 条回环中，23 条判定均符合预期，4 条只记录。
 //     VT-11 在 1.14.4 时为 FAIL（sing-box 的 REALITY 去掉 X25519MLKEM768，Xray v26.9.8 起的服务端拒绝）；1.14.5 起不再去掉，
-//     1.15.0-beta.1-neko-3 用 chrome 指纹连 v26.12.31 服务端实测通过。VT-27 同核对照证明 sing-box 的 RAW + REALITY + Vision 可用。
+//     1.15.0-beta.8-neko-1 用 chrome 指纹连 v26.12.31 服务端实测通过。VT-27 同核对照证明 sing-box 的 RAW + REALITY + Vision 可用。
 //     Xray 客户端在 ws / grpc / httpupgrade / http 伪装 / 不带 TLS 上每次连接都失败，UDP 由 Xray 服务端拒收；sing-box 在 ws / grpc /
 //     h2 / quic / http 伪装 / 不带 TLS 上初始化 Vision 失败，httpupgrade 对 sing-box 服务端能通、对 Xray 服务端被拒。
 
 // 能替节点拨号的核心。value 与 ProxyEntity.CORE_* 相同；version 是这张表核实时的版本
 enum class DialCore(val value: Int, val displayName: String, val version: String) {
-    SING_BOX(CORE_SING_BOX, "sing-box", "1.15.0-beta.1"),
+    SING_BOX(CORE_SING_BOX, "sing-box", "1.15.0-beta.8"),
     XRAY(CORE_XRAY, "Xray", "v26.12.31");
 
     companion object {

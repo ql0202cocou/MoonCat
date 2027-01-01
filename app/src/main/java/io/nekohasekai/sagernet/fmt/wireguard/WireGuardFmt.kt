@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.fmt.wireguard
 
+import com.google.gson.JsonParser
 import moe.matsuri.nb4a.SingBoxOptions
 import moe.matsuri.nb4a.utils.listByLineOrComma
 
@@ -28,15 +29,20 @@ fun buildSingBoxEndpointWireGuardBean(bean: WireGuardBean): SingBoxOptions.Endpo
             port = bean.serverPort
             public_key = bean.peerPublicKey
             pre_shared_key = bean.peerPreSharedKey
-            // 填了 AllowedIPs 就照用：目标不在范围内的包会被 WireGuard 丢弃，与官方客户端一致。
-            // 留空时放行全部——sing-box 不接受空的 allowed_ips（"missing allowed ips for
-            // peer"），旧的单 peer 出站隐含的就是默认路由。导入时已清洗，但旧版本存下的
-            // 值与备份恢复的行没经过校验，这里同样把关，免得 sing-box 启动时才报不知所云的错
+            // 显式范围不能丢失。未限制时交给内核的单 peer 默认路由，避免启用旧路由模式。
             val allowedIps = bean.peerAllowedIps.listByLineOrComma()
             if (!isWireGuardLocalAddressList(bean.peerAllowedIps)) {
                 error("WireGuard allowed IPs must be CIDR prefixes (e.g. 0.0.0.0/0)")
             }
-            allowed_ips = allowedIps.ifEmpty { listOf("0.0.0.0/0", "::/0") }
+            if (allowedIps.isNotEmpty()) {
+                allowed_ips = allowedIps
+            } else if (!bean.customOutboundJson.isNullOrBlank()) {
+                // 旧覆写若追加按地址分流的 peer，内核要求原 peer 也明确给出范围。
+                val overrides = JsonParser.parseString(bean.customOutboundJson).asJsonObject
+                if (overrides.has("+peers") || overrides.has("peers+")) {
+                    allowed_ips = listOf("0.0.0.0/0", "::/0")
+                }
+            }
             if (bean.peerKeepalive > 0) {
                 persistent_keepalive_interval = bean.peerKeepalive
             }

@@ -25,6 +25,8 @@ const (
 	// without taking a pooled buffer, and codecV2.Marshal fits the 16 KiB pool tier.
 	TaildropChunkSize = 16*1024 - 64
 
+	TaildropUnknownSize int64 = -1
+
 	TaildropProgressMinInterval = 200 * time.Millisecond
 
 	// Kept well below the sender's flow control window, so a sender that stops at
@@ -44,17 +46,17 @@ func resolveTailscaleProvider(instance *Instance, tag string) (adapter.Tailscale
 		}
 		return provider, endpoint.Tag(), nil
 	}
-	endpointManager := service.FromContext[adapter.EndpointManager](instance.ctx)
-	if endpointManager == nil {
-		return nil, "", status.Error(codes.FailedPrecondition, "endpoint manager not available")
+	outboundManager := service.FromContext[adapter.OutboundManager](instance.ctx)
+	if outboundManager == nil {
+		return nil, "", status.Error(codes.FailedPrecondition, "outbound manager not available")
 	}
-	for _, endpoint := range endpointManager.Endpoints() {
-		if endpoint.Type() != C.TypeTailscale {
+	for _, outbound := range outboundManager.Outbounds() {
+		if outbound.Type() != C.TypeTailscale {
 			continue
 		}
-		provider, loaded := endpoint.(adapter.TailscaleEndpoint)
+		provider, loaded := outbound.(adapter.TailscaleEndpoint)
 		if loaded {
-			return provider, endpoint.Tag(), nil
+			return provider, outbound.Tag(), nil
 		}
 	}
 	return nil, "", status.Error(codes.NotFound, "no Tailscale endpoint found")
@@ -189,6 +191,11 @@ func (s *StartedService) SendTaildropFiles(
 	if len(start.Files) == 0 {
 		return status.Error(codes.InvalidArgument, "no files to send")
 	}
+	for _, file := range start.Files {
+		if file.Size < TaildropUnknownSize {
+			return status.Error(codes.InvalidArgument, "invalid file size")
+		}
+	}
 	provider, _, err := resolveTailscaleProvider(boxService, start.EndpointTag)
 	if err != nil {
 		return err
@@ -209,6 +216,9 @@ func (s *StartedService) SendTaildropFiles(
 	}
 	for index, file := range start.Files {
 		fileIndex := int32(index)
+		if err = streamCtx.Err(); err != nil {
+			return err
+		}
 		chunkSource.beginFile()
 		var lastProgress time.Time
 		err = provider.SendTaildropFile(streamCtx, start.PeerStableID, file.Name, file.Size, chunkSource, func(sentBytes int64) {
@@ -314,7 +324,8 @@ func (s *StartedService) DownloadTaildropFile(
 	request *DownloadTaildropFileRequest,
 	server grpc.ServerStreamingServer[DownloadTaildropFileChunk],
 ) error {
-	err := s.waitForStarted(server.Context())
+	ctx := server.Context()
+	err := s.waitForStarted(ctx)
 	if err != nil {
 		return err
 	}
@@ -337,6 +348,9 @@ func (s *StartedService) DownloadTaildropFile(
 	}
 	buffer := make([]byte, TaildropChunkSize)
 	for {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		n, readErr := file.Read(buffer)
 		if n > 0 {
 			err = server.Send(&DownloadTaildropFileChunk{Data: buffer[:n]})
