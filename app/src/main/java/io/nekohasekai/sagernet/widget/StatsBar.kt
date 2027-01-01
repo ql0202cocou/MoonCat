@@ -4,9 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.RemoteException
-import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePaddingRelative
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
@@ -16,6 +13,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.TooltipCompat
 import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePaddingRelative
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
 import com.google.android.material.behavior.HideBottomViewOnScrollBehavior
@@ -24,10 +26,11 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProfileRepository
-import io.nekohasekai.sagernet.utils.isStreet
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.ui.MainActivity
+import io.nekohasekai.sagernet.ui.StatusColors.SLOW_THRESHOLD_MS
 import io.nekohasekai.sagernet.ui.StatusColors.latencyColor
+import io.nekohasekai.sagernet.utils.isStreet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +43,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * 主界面的状态卡片：悬浮在 Dock 上方，显示上下行速率与连接状态，点按测试连通性。
@@ -66,11 +70,13 @@ class StatsBar @JvmOverloads constructor(
     private val observedId = MutableStateFlow<Long?>(null)
     // 每次测速单独记录归属，后台在调用服务前写入，主线程刷新节点时读取。
     private var testProfile: AtomicReference<RunningProfile?>? = null
+    // 快速复测会暂时保留上次结果。它的归属和当前请求的归属可能不同。
+    private var resultProfile: RunningProfile? = null
     private var displayedProfile: RunningProfile? = null
     private enum class StreetLines {
-        NORMAL, SEPARATE_PROFILE, SINGLE, STACKED;
+        NORMAL, SEPARATE_PROFILE, NO_RATES, SINGLE, STACKED;
 
-        val separateProfile get() = this == SEPARATE_PROFILE || this == STACKED
+        val separateProfile get() = this == SEPARATE_PROFILE || this == NO_RATES || this == STACKED
         val compactStatus get() = this == SINGLE || this == STACKED
     }
     private var lines = StreetLines.NORMAL
@@ -81,7 +87,6 @@ class StatsBar @JvmOverloads constructor(
     private val labelSizes by lazy { listOf(profile, action, statusText).associateWith { it.textSize } }
     private var connected = false
     private var stopping = false
-    private var passed = false
 
     /**
      * 卡片收放进度：0 = 收起，1 = 展开，滑动中取卡片的实际位置。Snackbar 用它跟随卡片；列表留白独立于动画进度。
@@ -127,49 +132,73 @@ class StatsBar @JvmOverloads constructor(
             context.getString(R.string.street_tap), context.getString(R.string.street_testing),
             context.getString(R.string.street_latency, 8888),
         ))
-        // 速率文字会随宽度自动缩放，预留最大字号的一行，避免重新测量时高度随上次字号波动。
-        (txText.parent as View).minimumHeight = maxOf(context.streetDp(22), ceil(txText.textSize * 1.6f).toInt())
+        // 保留系统字号作为上限。大字号时只放宽缩小的下限，让窄屏也能完整显示速率单位。
+        val maxSize = txText.textSize
+        val minSize = context.streetDp(9)
+        if (TextViewCompat.getAutoSizeMinTextSize(txText) > minSize) {
+            val step = (resources.displayMetrics.density / 2).roundToInt().coerceAtLeast(1)
+            for (label in listOf(txText, rxText)) {
+                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    label, minSize, maxSize.roundToInt(), step, TypedValue.COMPLEX_UNIT_PX
+                )
+            }
+        }
+        // 预留最大字号的一行，避免重新测量时高度随上次字号波动。
+        (txText.parent as View).minimumHeight = maxOf(context.streetDp(22), ceil(maxSize * 1.6f).toInt())
     }
 
     // 宽度已经减去两侧系统栏和并排的导航。跨断点时复用控件，保留测速和连接状态。
-    internal fun arrangeStreet(width: Int, height: Int, columnWidth: Int, singleRow: Boolean) {
-        val end = context.streetDp(if (singleRow) 2 else 10)
-        val room = columnWidth - end
-        // 第二行除去测速图案、结果和间隔，两列速率各需至少 68dp。
-        val ratesFit = room - action.minWidth - testIcon.layoutParams.width >= context.streetDp(2 * 68 + 4)
+    internal fun arrangeStreet(
+        width: Int, columnWidth: Int, singleRow: Boolean, tightHeight: Boolean, beside: Boolean,
+    ) {
+        // 两列速率各留 68dp，列间距 4dp。各段尺寸独立取整的误差由尾部留白吸收。
+        val spare = columnWidth - action.minWidth - testIcon.layoutParams.width - context.streetDp(2 * 68 + 4)
         // 底栏并排时，扣除电源、圆点和间距后，两列文字各自可能连省略号都放不下。
         // 改成上下两行，节点名和测速提示共用触摸区，电源保持独立。
         val next = when {
             singleRow && (width < context.streetDp(70) + 6 * labelSizes.getValue(profile) ||
-                    room - context.streetDp(14) < action.minWidth * 2) -> StreetLines.STACKED
+                    columnWidth - context.streetDp(16) < action.minWidth * 2) -> StreetLines.STACKED
             singleRow -> StreetLines.SINGLE
-            ratesFit && width >= context.streetDp(350) * resources.configuration.fontScale -> StreetLines.NORMAL
-            height < context.streetDp(320) -> StreetLines.SINGLE
+            spare >= context.streetDp(4) && width >= context.streetDp(350) * resources.configuration.fontScale ->
+                StreetLines.NORMAL
+            tightHeight -> if (beside) StreetLines.SINGLE else StreetLines.NO_RATES
             else -> StreetLines.SEPARATE_PROFILE
         }
+        val end = when {
+            singleRow -> context.streetDp(2)
+            next == StreetLines.NORMAL -> minOf(context.streetDp(10), spare)
+            else -> context.streetDp(10)
+        }
+        val room = columnWidth - end
         // 同样是单行，底栏并排时文字列可能只剩 70dp。先收缩间距，保留节点名和测速文字。
         val margin = context.streetDp(if (singleRow) 2 else 7)
         // 大字号下节点名已独占一行。给圆点和间距留 22dp，按状态和测速的总宽度调整字号。
-        val scale = if (next == StreetLines.SEPARATE_PROFILE) {
-            ((room - context.streetDp(22)).toFloat() / (connectedWidth + action.minWidth)).coerceIn(0.65f, 1f)
+        val noRates = next == StreetLines.NO_RATES
+        val scale = if (next == StreetLines.SEPARATE_PROFILE || noRates) {
+            // 双倍字号下，长提示即使缩到 65% 也可能被截断，允许继续缩到常规字号。
+            val minScale = minOf(0.65f, 1f / resources.configuration.fontScale)
+            ((room - context.streetDp(22)).toFloat() / (connectedWidth + action.minWidth)).coerceIn(minScale, 1f)
         } else 1f
-        if (next == lines && inlineProfileParams.marginStart == margin && scale == headerScale) return
         val row = statusText.parent as LinearLayout
         val column = row.parent as LinearLayout
+        if (column.paddingEnd != end) column.updatePaddingRelative(end = end)
+        if (next == lines && inlineProfileParams.marginStart == margin && scale == headerScale) return
         val speeds = txText.parent as LinearLayout
-        column.updatePaddingRelative(end = end)
         dot.updateLayoutParams<LinearLayout.LayoutParams> {
             marginEnd = context.streetDp(if (singleRow) 2 else 8)
         }
         inlineProfileParams.marginStart = margin
         inlineProfileParams.marginEnd = if (next == StreetLines.NORMAL) 0 else margin
         val stacked = next == StreetLines.STACKED
-        if (stacked != (lines == StreetLines.STACKED) || headerScale != scale) {
+        if (next != lines || headerScale != scale) {
             headerScale = scale
+            // 紧凑卡片保留状态、节点名和测速。固定首行高度，避免切换文字时把第二行推来推去。
+            row.minimumHeight = context.streetDp(if (noRates) 28 else 22)
             for ((text, size) in labelSizes) {
-                // 两行各占一半高度，大字体只在超出行高时缩小，离开窄窗口恢复系统字号。
-                text.includeFontPadding = !stacked
-                text.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (text == profile) size else size * scale)
+                text.includeFontPadding = !stacked && !noRates
+                val scaled = if (text == profile) size else size * scale
+                val target = if (noRates) minOf(scaled, context.streetDp(18).toFloat()) else scaled
+                text.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
                 if (stacked && text.paint.fontSpacing > context.streetDp(24)) {
                     text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * context.streetDp(24) / text.paint.fontSpacing)
                 }
@@ -206,8 +235,8 @@ class StatsBar @JvmOverloads constructor(
         action.layoutParams = textParams(next != StreetLines.NORMAL)
         action.gravity = if (stacked) Gravity.START else Gravity.END
         statusText.layoutParams = textParams(next.compactStatus)
-        speeds.isVisible = !next.compactStatus
-        if (!passed && testJob?.isActive != true) showTestHint()
+        speeds.isVisible = !next.compactStatus && !noRates
+        if (resultProfile == null && testJob?.isActive != true) showTestHint()
         refreshCat()
         updateStreetStatus()
     }
@@ -410,6 +439,9 @@ class StatsBar @JvmOverloads constructor(
                     return@launch
                 }
                 resetTest()
+            } else if (resultProfile?.matches(current) == false) {
+                // 新节点已开始测速，名称先于波纹更新。只撤下旧结果，保留新请求。
+                showTesting(showWave = false)
             }
             displayedProfile = current
             showProfile(current.name)
@@ -456,7 +488,31 @@ class StatsBar @JvmOverloads constructor(
     }
 
     fun refreshCat() {
+        val passed = resultProfile != null
         if (pinned) cat.showIcon(passed && DataStore.streetCat, fade = passed)
+    }
+
+    private fun showTesting(showWave: Boolean) {
+        resultProfile = null
+        cat.showIcon(false, fade = showWave)
+        if (action.text != context.getText(R.string.street_testing)) {
+            action.setText(R.string.street_testing)
+            action.setTextColor(wave.ink)
+            action.fadeIn(true)
+        }
+        if (showWave) wave.showIcon(true, fade = true)
+    }
+
+    // 藤月紫的卡片比节点列表深，列表用色对比度不足时只在卡片上改用浅色。
+    private fun panelLatencyColor(elapsed: Int): Int {
+        val color = context.latencyColor(elapsed)
+        val background = cardBackgroundColor.defaultColor
+        if (ColorUtils.calculateContrast(color, background) >= 4.5) return color
+        val fallback = context.getColorAttr(
+            if (elapsed > SLOW_THRESHOLD_MS) R.attr.fabColorBackground else R.attr.streetPanelDetail
+        )
+        return if (ColorUtils.calculateContrast(fallback, background) >= 4.5) fallback
+            else context.getColorAttr(R.attr.streetOnPanel)
     }
 
     private fun showTestHint() {
@@ -468,7 +524,7 @@ class StatsBar @JvmOverloads constructor(
     private fun resetTest() {
         testJob?.cancel()
         testProfile = null
-        passed = false
+        resultProfile = null
         wave.showIcon(false, fade = false)
         refreshCat()
         showTestHint()
@@ -583,12 +639,7 @@ class StatsBar @JvmOverloads constructor(
             // 只延后显示等待提示，不推迟探测。快速复测直接更新数字，原有小猫不闪烁。
             val waiting = if (pinned) launch {
                 delay(150L)
-                passed = false
-                cat.showIcon(false, fade = true)
-                action.setText(R.string.street_testing)
-                action.setTextColor(wave.ink)
-                action.fadeIn(true)
-                wave.showIcon(true, fade = true)
+                showTesting(showWave = true)
             } else null
             try {
                 val elapsed = withContext(Dispatchers.Default) {
@@ -605,12 +656,12 @@ class StatsBar @JvmOverloads constructor(
                     refreshProfile()
                     return@launch
                 }
-                if (pinned) {
+                if (test != null) {
                     wave.showIcon(false, fade = true)
                     action.text = context.getString(R.string.street_latency, elapsed)
-                    action.setTextColor(context.latencyColor(elapsed))
+                    action.setTextColor(panelLatencyColor(elapsed))
                     action.fadeIn(true)
-                    passed = true
+                    resultProfile = test.get()
                     refreshCat()
                     return@launch
                 }

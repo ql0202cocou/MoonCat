@@ -63,33 +63,36 @@ class StreetFooter @JvmOverloads constructor(
         if (tightWidth != available || tightHeight != height) {
             tightHeight = -1
             val beside = short && available >= context.streetDp(600)
-            arrange(available, height, short, if (beside) side else 0)
+            arrange(available, short, if (beside) side else 0)
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             if (measuredHeight <= limit) return
             tightWidth = available
             tightHeight = height
         }
-        // 纵向实测放不下时，矮窗口始终并排。优先给测速和电源各留 48dp，
-        // 导航先收掉边距，剩余宽度不足四个 48dp 时由四项均分，避免退回遮住列表的纵向布局。
+        // 三行卡片放不下时，窄屏先保留整行宽度。紧凑卡片和导航纵向只需 56dp + 48dp。
         val maxDock = available - context.streetDp(320)
         val minDock = 4 * context.streetDp(48) + 2 * resources.getDimensionPixelSize(R.dimen.nav_dock_padding)
-        val slim = short && (maxDock < minDock || limit - paddingBottom < context.streetDp(72))
+        val room = limit - paddingBottom
+        val vertical = !short || (maxDock < minDock && room >= context.streetDp(56) + context.streetDp(48))
+        // 必须并排时优先给测速和电源各留 48dp，导航先收掉边距，再由四项均分。
+        val slim = !vertical && (maxDock < minDock || room < context.streetDp(72))
         val width = when {
-            !short -> 0
+            vertical -> 0
             slim -> maxOf(side, minOf(minDock, available - 2 * context.streetDp(48)))
             else -> minOf(side, maxDock)
         }
-        arrange(available, height, true, width, slim)
+        arrange(available, true, width, slim, tight = short)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    private fun arrange(available: Int, windowHeight: Int, small: Boolean, side: Int, slim: Boolean = false) {
+    private fun arrange(available: Int, small: Boolean, side: Int, slim: Boolean = false, tight: Boolean = false) {
         val beside = side > 0
         val x = context.streetDp(if (slim) 0 else if (beside) 4 else 12)
         val start = context.streetDp(if (slim) 4 else 16)
         val buttonWidth = context.streetDp(if (slim) 48 else 78)
         val column = available - side - 2 * x - start - context.streetDp(1) - buttonWidth
-        stats.arrangeStreet(available - side, windowHeight, column, slim)
+        // 窄屏先尝试让节点名独占一行，实测高度不足时才收起速率。
+        stats.arrangeStreet(available - side, column, singleRow = slim, tightHeight = tight, beside = beside)
         if (compact == small && dockWidth == side && singleRow == slim) return
         compact = small
         singleRow = slim
