@@ -42,6 +42,68 @@ class StreetStatusCardTest : UiTestBase() {
         return listOf(xy[0], xy[1], width, height)
     }
 
+    @Test fun japaneseStatusKeepsTheNodeStill() = checkLocalizedRows("ja-rJP")
+
+    @Test fun arabicStatusKeepsTheNodeStill() = checkLocalizedRows("ar-rEG-ldrtl")
+
+    @Test fun enlargedJapaneseKeepsTheCardStill() = checkLocalizedRows("ja-rJP", 2f)
+
+    @Test fun enlargedArabicKeepsTheCardStill() = checkLocalizedRows("ar-rEG-ldrtl", 2f)
+
+    // 未连接、连接和测速结果会使用不同的字体。逐帧检查同一节点的实际位置与文字基线。
+    private fun checkLocalizedRows(language: String, fontScale: Float = 1f) {
+        val main = launch(1f, "${language}-w390dp-h800dp-port-notnight-xhdpi", fontScale)
+        val bar = main.binding.stats
+        val profile = main.findViewById<TextView>(R.id.street_profile)
+        val dot = main.findViewById<View>(R.id.street_dot)
+        val action = main.findViewById<TextView>(R.id.street_action)
+        val icon = main.findViewById<View>(R.id.street_test_icon)
+        val release = CountDownLatch(1)
+        main.connection.service = object : ISagerNetService.Default() {
+            override fun urlTest(): Int {
+                check(release.await(5, TimeUnit.SECONDS))
+                return 1234
+            }
+        }
+        fun positions() = listOf(profile, dot, bar, main.binding.fab, main.binding.tx.parent as View)
+            .map { it.box() } to profile.baseline
+        val before = positions()
+        fun checkFrames() {
+            repeat(18) {
+                advanceFrames(1)
+                assertEquals(before, positions())
+            }
+        }
+        fun update(state: State) {
+            main.stateChanged(state, null, null)
+            UiSettle.settle()
+            checkFrames()
+        }
+        try {
+            update(State.Stopped)
+            update(State.Connecting)
+            update(State.Connected)
+            val anchor = icon.box()
+            val prompt = action.box()
+            bar.performClick()
+            checkFrames()
+            assertTrue(main.findViewById<View>(R.id.street_wave).isShown)
+            assertEquals(anchor, icon.box())
+            release.countDown()
+            UiSettle.settle()
+            checkFrames()
+            assertEquals(main.getString(R.string.street_latency, 1234), action.text)
+            assertEquals(prompt, action.box())
+            assertEquals(anchor, icon.box())
+            assertTrue(main.findViewById<View>(R.id.street_cat).isShown)
+            update(State.Stopping)
+            update(State.Stopped)
+        } finally {
+            release.countDown()
+            main.connection.service = null
+        }
+    }
+
     @Test fun moonLatencyStaysReadableOnTheDarkPanel() {
         DataStore.streetTheme = Theme.STREET_MOON
         val main = launch(0f)

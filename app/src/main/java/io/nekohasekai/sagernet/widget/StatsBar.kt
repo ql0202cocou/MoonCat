@@ -85,6 +85,22 @@ class StatsBar @JvmOverloads constructor(
     private var headerScale = 1f
     private val inlineProfileParams by lazy { profile.layoutParams as LinearLayout.LayoutParams }
     private val labelSizes by lazy { listOf(profile, action, statusText).associateWith { it.textSize } }
+    private val statusLabels by lazy {
+        listOf(R.string.not_connected, R.string.street_connecting, R.string.street_connected, R.string.street_stopping)
+            .map { context.getString(it) }
+    }
+    private val testLabels by lazy {
+        listOf(
+            context.getString(R.string.street_tap), context.getString(R.string.street_test_short),
+            context.getString(R.string.street_testing), context.getString(R.string.street_latency, 8888),
+        )
+    }
+    private val lineProbe by lazy {
+        TextView(context).apply {
+            maxLines = 1
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
     private var connected = false
     private var stopping = false
 
@@ -117,21 +133,41 @@ class StatsBar @JvmOverloads constructor(
         if (!pinned) behavior.slideDown(this, false)
     }
 
+    // 同一字号的日文、阿拉伯文和拉丁文字可能使用不同的回退字体。用单行控件测量实际行高，
+    // 既保留字形上下留白，也避免在正在显示的控件上轮换文字。
+    private fun TextView.heightFor(labels: List<String>): Int = with(lineProbe) {
+        paint.set(this@heightFor.paint)
+        includeFontPadding = this@heightFor.includeFontPadding
+        labels.maxOf { label ->
+            text = label
+            measure(0, 0)
+            measuredHeight
+        }
+    }
+
+    private fun reserveLabelHeights(mode: StreetLines) {
+        val statusHeight = statusText.heightFor(statusLabels)
+        val testHeight = action.heightFor(testLabels)
+        statusText.minHeight = statusHeight
+        action.minHeight = testHeight
+        // 紧凑布局的状态和测速提示共用首行，隐藏其中一项也不改变节点名的位置。
+        val base = context.streetDp(if (mode == StreetLines.NO_RATES) 28 else 22)
+        (statusText.parent as View).minimumHeight =
+            if (mode == StreetLines.NORMAL) base else maxOf(base, statusHeight, testHeight)
+    }
+
     override fun onFinishInflate() {
         super.onFinishInflate()
         if (!pinned) return
         // 按当前语言和字号给状态、测速各留一列。切换连接状态或显示四位延迟时，其余文字不挪位。
-        fun TextView.widthFor(vararg labels: String) = ceil(labels.maxOf { paint.measureText(it) }).toInt()
-        statusWidth = statusText.widthFor(
-            context.getString(R.string.not_connected), context.getString(R.string.street_connecting),
-            context.getString(R.string.street_connected), context.getString(R.string.street_stopping),
-        )
+        fun TextView.widthFor(labels: List<String>) = ceil(labels.maxOf { paint.measureText(it) }).toInt()
+        statusWidth = statusText.widthFor(statusLabels)
         statusText.minWidth = statusWidth
-        connectedWidth = statusText.widthFor(context.getString(R.string.street_connected))
-        action.minWidth = maxOf(context.streetDp(57), action.widthFor(
-            context.getString(R.string.street_tap), context.getString(R.string.street_testing),
-            context.getString(R.string.street_latency, 8888),
-        ))
+        connectedWidth = ceil(statusText.paint.measureText(context.getString(R.string.street_connected))).toInt()
+        action.minWidth = maxOf(context.streetDp(57), action.widthFor(testLabels))
+        statusText.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        action.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        reserveLabelHeights(lines)
         // 保留系统字号作为上限。大字号时只放宽缩小的下限，让窄屏也能完整显示速率单位。
         val maxSize = txText.textSize
         val minSize = context.streetDp(9)
@@ -144,7 +180,11 @@ class StatsBar @JvmOverloads constructor(
             }
         }
         // 预留最大字号的一行，避免重新测量时高度随上次字号波动。
-        (txText.parent as View).minimumHeight = maxOf(context.streetDp(22), ceil(maxSize * 1.6f).toInt())
+        val rateHeight = txText.heightFor(listOf(
+            context.formatSpeed(0), context.getString(R.string.street_rate_idle),
+            context.getString(R.string.street_connect_hint), context.getString(R.string.street_cancel_hint),
+        ))
+        (txText.parent as View).minimumHeight = maxOf(context.streetDp(22), ceil(maxSize * 1.6f).toInt(), rateHeight)
     }
 
     // 宽度已经减去两侧系统栏和并排的导航。跨断点时复用控件，保留测速和连接状态。
@@ -192,8 +232,6 @@ class StatsBar @JvmOverloads constructor(
         val stacked = next == StreetLines.STACKED
         if (next != lines || headerScale != scale) {
             headerScale = scale
-            // 紧凑卡片保留状态、节点名和测速。固定首行高度，避免切换文字时把第二行推来推去。
-            row.minimumHeight = context.streetDp(if (noRates) 28 else 22)
             for ((text, size) in labelSizes) {
                 text.includeFontPadding = !stacked && !noRates
                 val scaled = if (text == profile) size else size * scale
@@ -203,6 +241,7 @@ class StatsBar @JvmOverloads constructor(
                     text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * context.streetDp(24) / text.paint.fontSpacing)
                 }
             }
+            reserveLabelHeights(next)
         }
         if (next.separateProfile && !lines.separateProfile) {
             val profileRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -233,7 +272,7 @@ class StatsBar @JvmOverloads constructor(
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         } else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         action.layoutParams = textParams(next != StreetLines.NORMAL)
-        action.gravity = if (stacked) Gravity.START else Gravity.END
+        action.gravity = Gravity.CENTER_VERTICAL or if (stacked) Gravity.START else Gravity.END
         statusText.layoutParams = textParams(next.compactStatus)
         speeds.isVisible = !next.compactStatus && !noRates
         if (resultProfile == null && testJob?.isActive != true) showTestHint()
